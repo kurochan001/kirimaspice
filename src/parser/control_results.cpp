@@ -30,6 +30,7 @@
 #include <span>
 #include <stdexcept>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 namespace kirimaspice::parser {
@@ -61,7 +62,7 @@ std::string without_outer_parentheses(std::string text) {
 }
 
 bool begins_name(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
-bool in_name(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; }
+bool in_name(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '#'; }
 
 /// Whether a word is an operator, as in x gt (y), and no function or value
 bool is_operator(const std::string& name) {
@@ -97,6 +98,10 @@ std::vector<Part> parts_of(const std::string& text) {
             i = end;
         } else if (begins_name(c)) {
             while (end < text.size() && in_name(text[end])) ++end;
+            // m1:vto of sens, but not in x>1?a:b
+            if (end + 1 < text.size() && text[end] == ':' && begins_name(text[end + 1]) && !text.contains('?')) {
+                for (++end; end < text.size() && in_name(text[end]);) ++end;
+            }
             const std::string name = text.substr(i, end - i);
             const auto open = std::min(text.find_first_not_of(" \t", end), text.size());
             if (open == text.size() || text[open] != '(') {
@@ -244,11 +249,11 @@ private:
     }
 
     /// A signal or the scale of a plot. Those of the current plot stay in the
-    /// text but in AC, where they are complex.
+    /// text but where they come as waveforms (PlotResult::gives_waveforms).
     Item signal(const std::string& text, const std::string& plot) {
         const auto& result = plot.empty() ? sources_.result() : sources_.plot(plot);
         const std::string written = plot.empty() ? text : plot + "." + text;
-        if (plot.empty() && !result.is_complex() && result.points() > 1) return {text, written, true, {}, {}, result.points(), result.plot()};
+        if (plot.empty() && !result.gives_waveforms() && result.points() > 1) return {text, written, true, {}, {}, result.points(), result.plot()};
         auto values = result.values(text, 0, result.points());
         if (solvers::ac_part_of(text.substr(0, text.find('('))) == "p") {
             for (auto& value : values.values) value *= sources_.functions->radian();
@@ -327,7 +332,7 @@ private:
             return of_waveforms(circuit, config);
         }
         // Signals of the plot may stand in the text
-        if (!result->is_complex() && result->points() == item.points) return result->values(text, first, count, waveforms_).values;
+        if (!result->gives_waveforms() && result->points() == item.points) return result->values(text, first, count, waveforms_).values;
         return of_waveforms(*result->netlist().circuit, *result->netlist().config);
     }
 
@@ -575,10 +580,12 @@ private:
         }
     }
 
+    Item item_of_result(const CommandResult& known, const std::string& written) {
+        return known.waveform ? waveform_item(known.waveform, known.plot, written) : number_item(*known.number, written);
+    }
+
     Item name(const std::string& text) {
-        if (const auto known = sources_.variable(text)) {
-            return known->waveform ? waveform_item(known->waveform, known->plot, text) : number_item(*known->number, text);
-        }
+        if (const auto known = sources_.variable(text)) return item_of_result(*known, text);
         const bool scale = util::equals_icase(text, "time") || util::equals_icase(text, "frequency");
         if (scale && sources_.result().is_scale(text)) return signal(text, "");
         return {text, text, !is_operator(text)};
@@ -612,6 +619,7 @@ private:
             }
             return of_waveform(*kind, part, written);
         }
+        if (const auto known = own ? std::nullopt : sources_.result_with_brackets(written)) return item_of_result(*known, written);
         if (!own && is_row_function(part.text)) return row(part, written);
         if (!own && is_unknown_waveform_function(part.text)) {
             throw std::runtime_error(fmt::format("the function {}() of ngspice is not implemented here", part.text));
@@ -675,7 +683,7 @@ private:
 
     /// A complex value where a real one is needed
     [[noreturn]] void refuse(const Item& x, const std::string& written) const {
-        refuse_complex(written, x.number ? "" : x.plot.empty() || sources_.plot(x.plot).is_ac() ? " in AC" : " of a spectrum");
+        refuse_complex(written, x.number ? "" : x.plot.empty() ? " in AC" : sources_.plot(x.plot).place_of_complex());
     }
 
     Item times_i(const Item& x, const std::string& written) {
@@ -858,7 +866,8 @@ ExpressionNames names_of_expression(const std::string& expression) {
     for (const auto& part : parts) {
         if (part.kind == NAME) found.names.push_back(part.text);
         found.signals = found.signals || part.kind == SIGNAL;
-        found.points = found.points || part.kind == POINT || !part.plot.empty();
+        found.points = found.points || part.kind == POINT || !part.plot.empty() ||
+            (part.kind == FUNCTION && part.text.contains('.'));  // pz1.pole(1)
         found.functions = found.functions || part.kind == FUNCTION;
         found.of_waveforms = found.of_waveforms ||
             (part.kind == FUNCTION &&
@@ -878,7 +887,8 @@ ExpressionNames names_of_expression(const std::string& expression) {
 }
 
 std::string replace_names_of_expression(const std::string& expression,
-                                        const std::function<std::string(const std::string&, bool)>& text_of) {
+                                        const std::function<std::string(const std::string&, bool)>& text_of,
+                                        const std::function<bool(const std::string&)>& stays) {
     using enum Part::Kind;
     std::vector<Part> parts;
     try {
@@ -892,10 +902,12 @@ std::string replace_names_of_expression(const std::string& expression,
     for (const auto& part : parts) {
         if (part.kind == NAME) {
             out += is_operator(part.text) ? part.text : text_of(part.text, alone);
+        } else if (const auto call = part.text + "(" + part.inside + ")"; part.kind == FUNCTION && stays(call)) {
+            out += call;
         } else if (part.kind == GROUP || part.kind == FUNCTION || part.kind == POINT) {
             const bool index = part.kind == POINT;
             out += part.kind == FUNCTION ? part.text : "";
-            out += (index ? "[" : "(") + replace_names_of_expression(part.inside, text_of) + (index ? "]" : ")");
+            out += (index ? "[" : "(") + replace_names_of_expression(part.inside, text_of, stays) + (index ? "]" : ")");
         } else {
             out += (part.plot.empty() ? "" : part.plot + ".") + part.text;
         }
@@ -998,10 +1010,11 @@ std::string control_comparisons(const std::string& expression) {
 }
 
 PlotResult::PlotResult(std::string plot, NetlistReading netlist, std::shared_ptr<const solvers::RequestedAnalysis> result,
-                       const DCSweepConfig* sweep)
-    : plot_(std::move(plot)), netlist_(std::move(netlist)), result_(std::move(result)),
+                       const DCSweepConfig* sweep, std::optional<solvers::NamedResults> named, std::size_t part)
+    : plot_(std::move(plot)), netlist_(std::move(netlist)), result_(std::move(result)), named_(std::move(named)), part_(part),
       names_{std::holds_alternative<solvers::TransientResult>(result_->values) ? WaveformScale{plot_, "time", "Time (s)", {}}
-             : is_complex() ? WaveformScale{plot_, "frequency", "Frequency (Hz)", {}} : WaveformScale{plot_, "op", "op", {}}} {
+             : is_scale("frequency") ? WaveformScale{plot_, "frequency", "Frequency (Hz)", {}}
+             : named_ ? WaveformScale{plot_, named_->scale, named_->scale, {}} : WaveformScale{plot_, "op", "op", {}}} {
     if (!sweep) return;
     names_.name = sweep->scale_name();
     names_.title = sweep->source_name;
@@ -1013,27 +1026,31 @@ std::size_t PlotResult::points() const {
                                  [](const DCSweepResult& dc) { return dc.points.size(); },
                                  [](const solvers::TransientResult& tran) { return tran.timepoints.size(); },
                                  [](const solvers::ACResult& ac) { return ac.frequency_points.size(); },
-                                 [](const solvers::Spectrum& spectrum) { return spectrum.frequencies.size(); }}, result_->values);
+                                 [](const solvers::DistortionResult& disto) { return disto.frequencies.size(); },
+                                 [&](const auto&) { return named_->points(); }}, result_->values);
 }
 
 bool PlotResult::is_scale(const std::string& name) const {
     return (util::equals_icase(name, "time") && std::holds_alternative<solvers::TransientResult>(result_->values)) ||
-           (util::equals_icase(name, "frequency") && is_complex());
+           (util::equals_icase(name, "frequency") && gives_waveforms() && !(named_ && named_->frequencies.empty()));
 }
 
 bool PlotResult::is_ac() const { return std::holds_alternative<solvers::ACResult>(result_->values); }
 
-bool PlotResult::is_complex() const { return is_ac() || std::holds_alternative<solvers::Spectrum>(result_->values); }
+bool PlotResult::gives_waveforms() const {
+    return is_ac() || named_ || std::holds_alternative<solvers::DistortionResult>(result_->values);
+}
 
-std::shared_ptr<const ComputedWaveform> PlotResult::spectrum_of(const std::string& signal) const {
-    const auto* spectrum = std::get_if<solvers::Spectrum>(&result_->values);
-    if (!spectrum) return nullptr;
-    const auto plain = [](std::string text) {
-        std::erase_if(text, [](unsigned char c) { return std::isspace(c); });
-        return util::to_lower_copy(text);
-    };
-    const auto found = std::ranges::find(spectrum->signals, plain(signal), [&](const auto& known) { return plain(known->title); });
-    return found == spectrum->signals.end() ? nullptr : *found;
+const char* PlotResult::place_of_complex() const {
+    return is_ac() ? " in AC" : std::holds_alternative<solvers::NamedResults>(result_->values) ? " of a spectrum" : "";
+}
+
+std::string PlotResult::known_names() const {
+    constexpr std::size_t kMost = 12;
+    auto names = named_->names();
+    const bool more = names.size() > kMost;
+    if (more) names.resize(kMost);
+    return names.empty() ? "none" : fmt::format("{}{}", fmt::join(names, ", "), more ? ", ..." : "");
 }
 
 WaveformScale PlotResult::scale() const {
@@ -1052,7 +1069,8 @@ WaveformScale PlotResult::scale() const {
         [&](const solvers::ACResult& ac) {
             for (const auto& point : ac.frequency_points) scale.x.push_back(point.frequency);
         },
-        [&](const solvers::Spectrum& spectrum) { scale.x = spectrum.frequencies; }}, result_->values);
+        [&](const solvers::DistortionResult& disto) { scale.x = disto.frequencies; },
+        [&](const auto&) { scale.x = named_->frequencies.empty() ? std::vector{0.0} : named_->frequencies; }}, result_->values);
     scale.whole = true;
     return scale;
 }
@@ -1066,6 +1084,14 @@ ComputedWaveform PlotResult::values(const std::string& given, std::size_t first,
     out.values.reserve(count);
     const auto each = [&](const auto& points, const auto& value_at) {
         for (std::size_t k = first; k < first + count; ++k) out.values.push_back(value_at(points.at(k), k));
+    };
+    // A signal of small-signal solutions
+    const auto each_of = [&](const solvers::AnalysisSignal& signal, const auto& points, const auto& solution_of) {
+        out.complex = signal.part.empty();
+        each(points, [&](const auto& point, std::size_t k) {
+            const Complex value = signal.value_in(solution_of(point), circuit.num_nodes() - 1, k);
+            return out.complex ? value : Complex(solvers::ac_part(value, signal.part));
+        });
     };
     // An expression stands without par('...') but in AC, where it is another thing
     const auto real_signal = [&](const char* analysis) {
@@ -1091,31 +1117,36 @@ ComputedWaveform PlotResult::values(const std::string& given, std::size_t first,
                 each(ac.frequency_points, [](const auto& point, std::size_t) { return point.frequency; });
                 return;
             }
-            const auto signal = solvers::read_analysis_signal("AC", text, circuit, config, &ac.operating_point);
-            out.complex = signal.part.empty();
-            each(ac.frequency_points, [&](const auto& point, std::size_t k) {
-                const Complex value = signal.value_in(point.solution, circuit.num_nodes() - 1, k);
-                return out.complex ? value : Complex(solvers::ac_part(value, signal.part));
-            });
+            each_of(solvers::read_analysis_signal("AC", text, circuit, config, &ac.operating_point), ac.frequency_points,
+                    [](const auto& point) -> const auto& { return point.solution; });
         },
-        [&](const solvers::Spectrum& spectrum) {
+        [&](const solvers::DistortionResult& disto) {
             if (is_scale(text)) {
-                each(spectrum.frequencies, [](Real frequency, std::size_t) { return Complex(frequency); });
+                each(disto.frequencies, [](Real frequency, std::size_t) { return Complex(frequency); });
                 return;
             }
-            // vdb(b) is a part of v(b), as in AC
-            const auto open = std::min(text.find('('), text.size());
-            const auto part = solvers::ac_part_of(text.substr(0, open)).value_or("");
-            auto whole = spectrum_of(text);
-            if (!whole && !part.empty()) whole = spectrum_of(text.front() + text.substr(open));
-            if (!whole) {
-                std::string known;
-                for (const auto& signal : spectrum.signals) known += (known.empty() ? "" : ", ") + signal->title;
-                throw std::runtime_error(fmt::format("{} is not in the spectrum {}, which has {}", text, plot_, known));
+            each_of(solvers::read_analysis_signal("DISTO", text, circuit, config), disto.products.at(part_).phasors,
+                    [](const auto& phasors) -> const auto& { return phasors; });
+        },
+        [&](const auto& result) {
+            if (is_scale(text)) {
+                each(named_->frequencies, [](Real frequency, std::size_t) { return Complex(frequency); });
+                return;
             }
-            out.complex = part.empty();
+            // vdb(b) is a part of v(b), as in AC, and vdb(S_2_1) of S_2_1
+            const auto open = std::min(text.find('('), text.size());
+            auto part = solvers::ac_part_of(text.substr(0, open)).value_or("");
+            auto whole = named_->find(text);
+            if (whole) part.clear();
+            else if (!part.empty()) whole = named_->find(text.front() + text.substr(open));
+            if (!whole && open < text.size()) whole = named_->find(text.substr(open + 1, text.size() - open - 2));
+            if (!whole) {
+                const bool spectrum = std::is_same_v<std::decay_t<decltype(result)>, solvers::NamedResults>;
+                throw std::runtime_error(fmt::format("{} is not in {}{}, which has {}", text, spectrum ? "the spectrum " : "", plot_, known_names()));
+            }
+            out.complex = part.empty() && whole->complex;
             each(whole->values, [&](const Complex& value, std::size_t) {
-                return out.complex ? value : Complex(solvers::ac_part(value, part));
+                return part.empty() ? value : Complex(solvers::ac_part(value, part));
             });
         }}, result_->values);
     return out;
@@ -1131,7 +1162,7 @@ Real PlotResult::measure(const std::vector<MeasureConfig>& measures, const std::
         [&](const DCSweepResult& dc) { return measure::dc_sweep_measures(measures, circuit, dc, names, waveforms); },
         [&](const solvers::TransientResult& tran) { return measure::transient_measures(measures, circuit, tran, names, waveforms); },
         [&](const solvers::ACResult& ac) { return measure::ac_measures(measures, circuit, ac, names, waveforms); },
-        [&](const solvers::Spectrum&) { return std::vector<MeasureResult>(); }}, result_->values);
+        [&](const auto&) { return std::vector<MeasureResult>(); }}, result_->values);
     const MeasureResult* found = nullptr;
     for (const auto& result : all) {
         if (!util::equals_icase(result.name, name)) continue;

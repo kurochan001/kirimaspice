@@ -76,14 +76,8 @@ struct SpectrumWindow {
     std::vector<Real> factors(std::size_t points) const;
 };
 
-/// The spectra of signals over the frequencies k / (points x step), from 0 to half
-/// the rate of the points
-struct Spectrum {
-    std::vector<Real> frequencies;
-    ComputedWaveforms signals;  ///< complex amplitudes, by their titles
-};
-
-/// The frequencies of the spectrum of so many points
+/// The frequencies of the spectrum of so many points: k / (points x step), from 0 to
+/// half the rate of the points
 std::vector<Real> spectrum_frequencies(std::size_t points, Real step);
 
 /// The complex amplitude of each of these frequencies in values at even times, each

@@ -310,7 +310,7 @@ public:
 
         // Add thermal noise source (C-E current noise)
         NoiseSource thermal;
-        thermal.name = is_n_channel ? "IGBT_N_thermal" : "IGBT_P_thermal";
+        thermal.name = name() + "_thermal";
         thermal.node_p = collector_;
         thermal.node_n = emitter_;
         thermal.spectral_density = thermal_psd;
@@ -322,7 +322,7 @@ public:
             Real flicker_noise = kf_ * std::pow(std::abs(ic), af_) / frequency;
 
             NoiseSource flicker;
-            flicker.name = is_n_channel ? "IGBT_N_flicker" : "IGBT_P_flicker";
+            flicker.name = name() + "_flicker";
             flicker.node_p = collector_;
             flicker.node_n = emitter_;
             flicker.spectral_density = flicker_noise;

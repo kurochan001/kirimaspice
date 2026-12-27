@@ -876,6 +876,7 @@ struct DataFileRequest {
     std::optional<std::string> plot_name = {}, plot_title = {};
     std::string text = {};
     bool of_variables = false;         ///< from setplot new: its waveforms have scales of their own
+    std::size_t part = 0;              ///< of which plot of the analysis: 0 the densities of a noise, 1 its totals
 };
 
 /// What the points of a waveform stand for: the times of a transient, the
@@ -904,6 +905,7 @@ struct ComputedWaveform {
     std::vector<Complex> values;
     bool complex = false;         ///< whether the imaginary parts count
     std::shared_ptr<const WaveformScale> scale = {};
+    std::string quantity = {};    ///< voltage, impedance, notype: when the title does not tell it
 };
 
 /// Those of one analysis. Where a line names a signal, v(@#<k>) is the one at
@@ -922,7 +924,7 @@ struct AnalysisRequest {
         AC_SENS,  ///< ac_sensitivity[index]
         TRAN,     ///< control_sweeps.tran[index]
         AC,       ///< control_sweeps.ac[index]
-        SP,
+        SP,       ///< control_sweeps.sp[index], between the ports of sparam
         DISTO,    ///< control_sweeps.disto[index]
         NOISE,    ///< earlier_noise[index], or noise
         SPECTRUM  ///< of the command fft
@@ -1188,6 +1190,7 @@ struct SimulationConfig {
         std::vector<ControlWaveformSweep<Transient>> tran;
         std::vector<ControlWaveformSweep<AC>> ac;
         std::vector<ControlWaveformSweep<Distortion>> disto;
+        std::vector<SParameterConfig> sp;  ///< their frequencies
         // A single history belongs to the circuit, even when a solver copies the config.
         std::shared_ptr<parser::ControlAlterations> alterations;
         /// The netlist as it was read before each `reset` or `option` of the .CONTROL
@@ -1242,6 +1245,8 @@ struct SimulationConfig {
         std::string reference_node;  ///< <ref>, ground when not given
         std::string input_source;    ///< the independent source the noise is referred to
         AC sweep;                    ///< the frequencies, read as .AC reads them
+        /// The number behind them, which asks for the parts of each element: `all` has them
+        bool with_parts = false;
     } noise;
 
     // Fourier analysis

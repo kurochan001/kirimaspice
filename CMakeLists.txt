@@ -384,7 +384,8 @@ add_library(kirimaspice_lib STATIC
     src/solvers/parameter_sweep.cpp
     src/solvers/operating_point_table.cpp
     src/solvers/output_signal.cpp
-    src/solvers/requested_analysis.cpp  # One operating point, sweep, transient or AC sweep of the order
+    src/solvers/requested_analysis.cpp  # One analysis of the order
+    src/solvers/named_results.cpp  # The results of noise, tf, pz, sens and sp by their names
     src/solvers/spectrum.cpp  # Even times, windows and the Fourier transform of linearize and fft
     src/solvers/sensitivity_analyzer.cpp
     src/solvers/ac_sensitivity.cpp

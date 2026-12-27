@@ -36,20 +36,24 @@ struct CommandResult {
     std::string plot;                                  ///< that the waveform belongs to; empty for a row, vector(5)
 };
 
-/// The result of one op, dc, tran or ac, or of the command fft
+/// The result of one plot of an analysis, or of the command fft
 class PlotResult {
 public:
     /// @param plot the name of ngspice, tran1
     /// @param netlist in which it was computed; result: its values, SUCCESS
     /// @param sweep that of a DC sweep, which names the scale, else null
+    /// @param named those of solvers::named_results, or none when its results are signals of the circuit
+    /// @param part the product of a distortion
     PlotResult(std::string plot, NetlistReading netlist, std::shared_ptr<const solvers::RequestedAnalysis> result,
-               const DCSweepConfig* sweep);
+               const DCSweepConfig* sweep, std::optional<solvers::NamedResults> named, std::size_t part = 0);
 
     const std::string& plot() const { return plot_; }
     std::size_t points() const;
     bool is_ac() const;
-    /// Whether its signals are complex: those of AC and of fft
-    bool is_complex() const;
+    /// Whether an expression has its signals as waveforms: complex ones, and results with names of their own
+    bool gives_waveforms() const;
+    /// Where a complex value of it stands, for a message: " in AC"
+    const char* place_of_complex() const;
 
     /// Whether the name is that of the scale: time of a transient, frequency of AC and of fft
     bool is_scale(const std::string& name) const;
@@ -63,8 +67,10 @@ public:
     ComputedWaveform values(const std::string& text, std::size_t first, std::size_t count,
                             const ComputedWaveforms& waveforms = {}) const;
 
-    /// The spectrum that fft has given the signal or expression, or null
-    std::shared_ptr<const ComputedWaveform> spectrum_of(const std::string& signal) const;
+    /// Its results that have names of their own, or null
+    const solvers::NamedResults* named() const { return named_ ? &*named_ : nullptr; }
+    /// Which of them it has, for a message
+    std::string known_names() const;
 
     /// The netlist in which it was computed
     const NetlistReading& netlist() const { return netlist_; }
@@ -80,6 +86,8 @@ private:
     std::string plot_;
     NetlistReading netlist_;
     std::shared_ptr<const solvers::RequestedAnalysis> result_;
+    std::optional<solvers::NamedResults> named_;
+    std::size_t part_;
     WaveformScale names_;  // of the scale
 };
 
@@ -88,6 +96,7 @@ struct ExpressionSources {
     std::function<const PlotResult&()> result;                                      ///< of the current plot
     std::function<const PlotResult&(const std::string& name)> plot;                 ///< of one by its name
     std::function<std::optional<CommandResult>(const std::string& name)> variable;  ///< of let or meas; dc1.p of another plot
+    std::function<std::optional<CommandResult>(const std::string& name)> result_with_brackets;  ///< pole(1) of pz
     std::function<bool(const std::string& name)> is_function;                       ///< a .FUNC of the netlist
     std::function<Real(const std::string& expression)> evaluate;                    ///< with numbers and parameters
     std::function<std::pair<const circuit::CircuitGraph&, const SimulationConfig&>()> netlist;  ///< as read last
@@ -122,8 +131,10 @@ ExpressionNames names_of_expression(const std::string& expression);
 
 /// `expression` with the text that `text_of` gives for each name in it but those
 /// of functions. `alone`: nothing but its points stands beside the name, b or b[3].
+/// `stays`: whether what looks like the call of a function stays as it is, pole(1)
 std::string replace_names_of_expression(const std::string& expression,
-                                        const std::function<std::string(const std::string& name, bool alone)>& text_of);
+                                        const std::function<std::string(const std::string& name, bool alone)>& text_of,
+                                        const std::function<bool(const std::string& call)>& stays);
 
 /// `expression` with the text that `text_of` gives for each call of a function in it, or
 /// with the call when it gives none. The arguments have their own calls replaced.

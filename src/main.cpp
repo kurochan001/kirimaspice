@@ -9,14 +9,9 @@
 #include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
-#include "kirimaspice/solvers/distortion_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
-#include "kirimaspice/solvers/sensitivity_analyzer.hpp"
-#include "kirimaspice/solvers/transfer_function_solver.hpp"
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
-#include "kirimaspice/solvers/noise_solver.hpp"
-#include "kirimaspice/solvers/sparam_solver.hpp"
 #include "kirimaspice/solvers/operating_point_table.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/solvers/requested_analysis.hpp"
@@ -585,11 +580,11 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         spdlog::info("No analysis specified, running the operating point as for .OP");
     }
 
-    // The result of an op, dc, tran or ac request: that which a command of the
-    // .CONTROL block has read already, or computed here
+    // The result of a request: that which a command of the .CONTROL block has read
+    // already, or computed here
     const auto result_of = [&](const AnalysisRequest& request) {
         return request.result ? std::move(*request.result)
-                              : solvers::run_requested_analysis(*circuit, config, control_sweeps, request);
+                              : solvers::run_requested_analysis(*circuit, config, config, control_sweeps, request);
     };
 
     // The files of wrdata and write with the results of op, dc and tran
@@ -606,6 +601,17 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
             return values;
         });
+    };
+
+    // A signal of ac or disto in them, from the solution at each point
+    const auto small_signal_column = [&](const solvers::AnalysisSignal& column, std::size_t points, const auto& solution_at) {
+        output::DataTable::Column values{column.title, {}};
+        for (std::size_t k = 0; k < points; ++k) {
+            const Complex value = column.value_in(solution_at(k), circuit->num_nodes() - 1, k);
+            values.values.push_back(column.part.empty() ? value.real() : solvers::ac_part(value, column.part));
+            if (column.part.empty()) values.imaginary.push_back(value.imag());
+        }
+        return values;
     };
 
     const auto run_dc = [&](const AnalysisRequest& request) {
@@ -770,38 +776,62 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return true;
     };
 
-    const auto run_pz = [&](std::size_t index) {
-        const auto& request = index < config.earlier_pz.size() ? config.earlier_pz[index] : config.pz;
-        const auto result = PoleZeroSolver::analyze(*circuit, request, config);
-        if (!result.success) {
+    // The files of wrdata and write with results that have names of their own, and of
+    // the plots of setplot new behind them
+    const auto write_named_files = [&](const AnalysisRequest& request, const solvers::RequestedAnalysis& result) {
+        if (request.data_files.empty()) return;
+        const auto plots = solvers::named_results(*circuit, config, request, result);
+        const auto titles = solvers::plot_titles(config, control_sweeps, request);
+        for (const auto& file : request.data_files) {
+            const auto& plot = plots.at(file.part);
+            const bool complex = std::ranges::any_of(plot.signals, [](const auto& signal) { return signal->complex; });
+            FileScale scale{plot.scale, plot.frequencies, {titles.at(file.part), plot.scale, plot.scale, complex}};
+            if (plot.frequencies.empty()) scale = {plot.scale, {0.0}, {titles.at(file.part), "", "", complex}};
+            write_data_files({file}, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
+                auto known = solvers::computed_waveform(request.waveforms, signal);
+                if (!known) known = plot.find(signal);
+                if (!known) throw std::runtime_error("it is no result of the analysis");
+                output::DataTable::Column column{known->title, {}, {}, {}, known->quantity.empty() ? "notype" : known->quantity};
+                for (const auto& value : known->values) {
+                    column.values.push_back(value.real());
+                    if (known->complex) column.imaginary.push_back(value.imag());
+                }
+                return column;
+            });
+        }
+    };
+
+    const auto run_pz = [&](const AnalysisRequest& request) {
+        const auto computed = result_of(request);
+        const auto& result = std::get<PoleZeroResult>(computed.values);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             std::cerr << "Pole-zero analysis failed: " << result.error_message << "\n";
             return false;
         }
         PoleZeroSolver::print_result(result);
+        write_named_files(request, computed);
         return true;
     };
 
     // .TF <output> <source>: the small-signal DC gain from the source to
     // the output, and the input and output resistances, at the operating
     // point (TransferFunctionSolver), as ngspice-45.2 prints them
-    const auto run_tf = [&](std::size_t index) {
-        spdlog::info("Running transfer function analysis...");
-        SimulationConfig tf_config = config;
-        if (index < config.earlier_tf.size()) tf_config.tf = config.earlier_tf[index];
-        const auto& request = tf_config.tf;
-        TransferFunctionSolver tf_solver(*circuit, tf_config);
-        const TransferFunctionResult tf = tf_solver.analyze();
-        if (!tf.success) {
+    const auto run_tf = [&](const AnalysisRequest& request) {
+        const auto computed = result_of(request);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("Transfer function analysis failed");
             return false;
         }
+        const auto& tf = std::get<TransferFunctionResult>(computed.values);
+        const auto& asked = solvers::one_of(config.earlier_tf, config.tf, request.index);
         std::cout << "\n=== Transfer Function ===\n";
-        std::cout << "Transfer function " << request.output_signal << "/" << request.input_source << " = "
+        std::cout << "Transfer function " << asked.output_signal << "/" << asked.input_source << " = "
                   << tf.transfer_gain << "\n";
-        std::cout << "Input resistance at " << request.input_source << " = " << tf.input_resistance
+        std::cout << "Input resistance at " << asked.input_source << " = " << tf.input_resistance
                   << " Ohm\n";
-        std::cout << "Output resistance at " << request.output_signal << " = " << tf.output_resistance
+        std::cout << "Output resistance at " << asked.output_signal << " = " << tf.output_resistance
                   << " Ohm\n";
+        write_named_files(request, computed);
         return true;
     };
 
@@ -810,19 +840,15 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // point (SensitivityAnalyzer), one table per output with the largest
     // normalized sensitivity first. ngspice-45.2 prints nothing for .SENS in
     // batch mode and writes these derivatives to its raw file.
-    // The outputs of one request share its operating point.
-    const auto run_sens = [&](std::size_t first_output, std::size_t count) {
-        const auto outputs = config.sensitivity.outputs.begin() + static_cast<std::ptrdiff_t>(first_output);
-        SimulationConfig group = config;
-        group.sensitivity.outputs.assign(outputs, outputs + static_cast<std::ptrdiff_t>(count));
-        spdlog::info("Running sensitivity analysis...");
-        solvers::SensitivityAnalyzer analyzer(*circuit, group);
-        const SensitivityAnalysisResult sens = analyzer.analyze();
-        if (!sens.success) {
+    const auto run_sens = [&](const AnalysisRequest& request) {
+        const auto computed = result_of(request);
+        const auto& sens = std::get<SensitivityAnalysisResult>(computed.values);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("Sensitivity analysis failed: {}", sens.error_message);
             return false;
         }
-        for (const auto& output : group.sensitivity.outputs) {
+        for (std::size_t k = 0; k < request.count; ++k) {
+            const auto& output = config.sensitivity.outputs[request.index + k];
             std::cout << "\n=== Sensitivity of " << output << " ===\n";
             bool first = true;
             for (const auto& row : sens.sensitivities) {
@@ -840,18 +866,18 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
         print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
+        write_named_files(request, computed);
         return true;
     };
 
-    const auto run_ac_sens = [&](std::size_t index) {
-        const auto& request = config.ac_sensitivity[index];
-        solvers::SensitivityAnalyzer analyzer(*circuit, config);
-        const auto sens = analyzer.analyze_ac(request.sweep, request.outputs);
-        if (!sens.success) {
+    const auto run_ac_sens = [&](const AnalysisRequest& request) {
+        const auto computed = result_of(request);
+        const auto& sens = std::get<solvers::ACSensitivityResult>(computed.values);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("AC sensitivity analysis failed: {}", sens.error_message);
             return false;
         }
-        for (const auto& output : request.outputs) {
+        for (const auto& output : config.ac_sensitivity[request.index].outputs) {
             std::cout << "\n=== AC sensitivity of " << output << " ===\n"
                       << "Frequency (Hz)\tElement\tParameter\tValue\tdRe/dP\tdIm/dP\n";
             for (const auto& row : sens.rows) {
@@ -863,6 +889,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
         print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
+        write_named_files(request, computed);
         return true;
     };
 
@@ -954,16 +981,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         FileScale frequencies{"frequency", {}, {solvers::plot_title(Kind::AC), "frequency", "frequency", true}};
         for (const auto& point : result.frequency_points) frequencies.values.push_back(point.frequency);
         write_data_files(request.data_files, request.waveforms, files, *circuit, saved_for(request), frequencies, [&](const std::string& signal) {
-            const auto column = solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point,
-                                                              request.waveforms);
-            const std::size_t nodes = circuit->num_nodes() - 1;
-            output::DataTable::Column values{column.title, {}};
-            for (std::size_t k = 0; k < result.frequency_points.size(); ++k) {
-                const Complex value = column.value_in(result.frequency_points[k].solution, nodes, k);
-                values.values.push_back(column.part.empty() ? value.real() : solvers::ac_part(value, column.part));
-                if (column.part.empty()) values.imaginary.push_back(value.imag());
-            }
-            return values;
+            return small_signal_column(
+                solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point, request.waveforms),
+                result.frequency_points.size(), [&](std::size_t k) -> const auto& { return result.frequency_points[k].solution; });
         });
         if (last) {
             spdlog::info("Writing AC results to CSV: {}", files.ac_csv);
@@ -976,30 +996,41 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     // .DISTO <sweep> [<f2overf1>]: the products of the tones of DISTOF1 and
     // DISTOF2 (DistortionSolver)
-    const auto run_disto = [&](std::size_t index, bool last) {
+    const auto run_disto = [&](const AnalysisRequest& request, bool last) {
         using Request = ControlWaveformSweep<SimulationConfig::Distortion>;
-        const auto& requests = control_sweeps.disto;
-        const auto signals = solvers::commands_of(requests, index, &Request::first_print, config.output.print_disto_signals);
-        spdlog::info("Running distortion analysis...");
-        const auto result = solvers::DistortionSolver(*circuit, config).solve(requests[index].sweep);
-        if (result.status != ConvergenceStatus::SUCCESS) {
+        const auto signals = solvers::commands_of(control_sweeps.disto, request.index, &Request::first_print,
+                                                  config.output.print_disto_signals);
+        const auto computed = result_of(request);
+        const auto& result = std::get<solvers::DistortionResult>(computed.values);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("Distortion analysis failed: {}", result.error_message);
             return false;
         }
         print_distortion_tables(signals, *circuit, config, result);
+        const auto titles = solvers::plot_titles(config, control_sweeps, request);
+        for (const auto& file : request.data_files) {
+            const auto& phasors = result.products.at(file.part).phasors;
+            const FileScale scale{"frequency", result.frequencies, {titles.at(file.part), "frequency", "frequency", true}};
+            write_data_files({file}, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
+                return small_signal_column(solvers::read_analysis_signal("DISTO", signal, *circuit, config, nullptr, request.waveforms),
+                                           phasors.size(), [&](std::size_t k) -> const auto& { return phasors[k]; });
+            });
+        }
         if (last) output::write_distortion_csv(files.disto_csv, *circuit, result);
         return true;
     };
 
     // .SP <sweep>: the S-parameters between the ports, in a Touchstone file
-    const auto run_sp = [&] {
-        spdlog::info("Running S-parameter analysis...");
-        const auto sparam = solvers::SParameterSolver(*circuit, config).solve();
-        if (!sparam.success) {
+    const auto run_sp = [&](const AnalysisRequest& request, bool last) {
+        const auto computed = result_of(request);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("S-parameter analysis failed");
             return false;
         }
+        write_named_files(request, computed);
+        if (!last) return true;
         using output::TouchstoneWriter;
+        const auto& sparam = std::get<SParameterResult>(computed.values);
         const std::string path =
             files.touchstone + TouchstoneWriter::get_extension(static_cast<std::uint32_t>(sparam.ports.size()));
         if (!TouchstoneWriter::write(path, sparam, TouchstoneWriter::Format::RI)) {
@@ -1012,29 +1043,14 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // input-referred noise at each frequency (NoiseSolver), then their
     // totals over the sweep (solvers::integrated_noise), as ngspice-45.2
     // gives onoise_spectrum, inoise_spectrum, onoise_total and inoise_total
-    const auto run_noise = [&](const AnalysisRequest& asked) {
-        spdlog::info("Running noise analysis...");
-        auto node_of = [&](const std::string& name) -> std::optional<NodeId> {
-            if (!circuit->has_node(name)) return std::nullopt;
-            return circuit->get_node_id(name);
-        };
-        SimulationConfig noise_config = config;
-        const auto& request = asked.index < config.earlier_noise.size() ? config.earlier_noise[asked.index] : config.noise;
-        const auto output = node_of(request.output_node);
-        const auto reference = node_of(request.reference_node);
-        if (!output || !reference) {
-            spdlog::error(".NOISE: V({},{}) names no node of the circuit", request.output_node,
-                          request.reference_node);
-            return false;
-        }
-        noise_config.ac = request.sweep;
-        solvers::NoiseSolver noise_solver(*circuit, noise_config);
-        const auto noise = noise_solver.solve(request.input_source, *output, *reference);
-        if (noise.status != ConvergenceStatus::SUCCESS) {
+    const auto run_noise = [&](const AnalysisRequest& request) {
+        const auto computed = result_of(request);
+        if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("Noise analysis failed");
             return false;
         }
-        const auto source = circuit->get_device(request.input_source);
+        const auto& noise = std::get<solvers::NoiseResult>(computed.values);
+        const auto source = circuit->get_device(solvers::one_of(config.earlier_noise, config.noise, request.index).input_source);
         const std::string input_unit =
             std::dynamic_pointer_cast<devices::VoltageSource>(source) ? "V" : "A";
         std::cout << "\n=== Noise Analysis ===\n";
@@ -1043,53 +1059,16 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             std::cout << noise.frequency_points[k] << "\t" << noise.output_noise[k] << "\t"
                       << noise.input_referred_noise[k] << "\n";
         }
-        const Real output_total = solvers::integrated_noise(noise.frequency_points, noise.output_noise);
-        const Real input_total = solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise);
-        std::cout << "onoise_total = " << output_total << " V\n";
-        std::cout << "inoise_total = " << input_total << " " << input_unit << "\n";
-
-        // wrdata and write after noise: the densities, or the totals, which ngspice-47
-        // keeps in a plot of their own
-        const std::string input_quantity = input_unit == "V" ? "voltage" : "current";
-        for (const auto& request : asked.data_files) {
-            const bool totals = std::ranges::any_of(request.signals, [](const std::string& signal) {
-                return util::to_upper_copy(signal).ends_with("NOISE_TOTAL");
-            });
-            const auto scale = totals ? FileScale{"noise", {0.0}, {"Integrated Noise", "", ""}}
-                                      : FileScale{"frequency", noise.frequency_points,
-                                                  {solvers::plot_title(Kind::NOISE), "frequency", "frequency"}};
-            write_data_files({request}, asked.waveforms, files, *circuit, saved_for(asked), scale, [&](const std::string& signal) {
-                const std::string name = util::to_upper_copy(signal);
-                const auto column = [&](const std::vector<Real>& values, const std::string& quantity) {
-                    return output::DataTable::Column{signal, values, {}, {}, totals ? quantity : quantity + "-density"};
-                };
-                if (name == (totals ? "ONOISE_TOTAL" : "ONOISE_SPECTRUM")) {
-                    return column(totals ? std::vector{output_total} : noise.output_noise, "voltage");
-                }
-                if (name == (totals ? "INOISE_TOTAL" : "INOISE_SPECTRUM")) {
-                    return column(totals ? std::vector{input_total} : noise.input_referred_noise, input_quantity);
-                }
-                throw std::runtime_error("the noise is onoise_spectrum and inoise_spectrum, or onoise_total and "
-                                         "inoise_total in a file of their own");
-            });
-        }
+        std::cout << "onoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.output_noise) << " V\n";
+        std::cout << "inoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
+                  << input_unit << "\n";
+        write_named_files(request, computed);
         return true;
     };
 
     // The files of a spectrum of fft, which the command has computed
     const auto write_spectrum = [&](const AnalysisRequest& request) {
-        const auto& spectrum = std::get<solvers::Spectrum>(request.result->values);
-        const FileScale scale{"frequency", spectrum.frequencies, {solvers::plot_title(Kind::SPECTRUM), "frequency", "frequency", true}};
-        write_data_files(request.data_files, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
-            const auto computed = solvers::computed_waveform(request.waveforms, signal);
-            if (!computed) throw std::runtime_error("it is not in the spectrum");
-            output::DataTable::Column values{computed->title, {}, {}, {}, "notype"};
-            for (const auto& value : computed->values) {
-                values.values.push_back(value.real());
-                if (computed->complex) values.imaginary.push_back(value.imag());
-            }
-            return values;
-        });
+        write_named_files(request, *request.result);
         return true;
     };
 
@@ -1104,14 +1083,14 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             switch (request.kind) {
                 case Kind::DC: return run_dc(request);
                 case Kind::OP: return run_op(k);
-                case Kind::PZ: return run_pz(request.index);
-                case Kind::TF: return run_tf(request.index);
-                case Kind::SENS: return run_sens(request.index, request.count);
-                case Kind::AC_SENS: return run_ac_sens(request.index);
+                case Kind::PZ: return run_pz(request);
+                case Kind::TF: return run_tf(request);
+                case Kind::SENS: return run_sens(request);
+                case Kind::AC_SENS: return run_ac_sens(request);
                 case Kind::TRAN: return run_tran(request, last);
                 case Kind::AC: return run_ac(request, last);
-                case Kind::SP: return !last || run_sp();
-                case Kind::DISTO: return run_disto(request.index, last);
+                case Kind::SP: return run_sp(request, last);
+                case Kind::DISTO: return run_disto(request, last);
                 case Kind::NOISE: return run_noise(request);
                 case Kind::SPECTRUM: return write_spectrum(request);
             }
@@ -1119,9 +1098,6 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }();
         if (!success) return kExitAnalysisFailed;
         std::cout << request.text;
-        // The others have written them with their files of wrdata and write, in the order of the commands
-        static const std::set<Kind> kWithoutSignals = {Kind::PZ, Kind::TF, Kind::SENS, Kind::AC_SENS, Kind::SP, Kind::DISTO};
-        if (kWithoutSignals.contains(request.kind)) write_text_files(request.data_files, files);
     }
 
     print_measures("Measurements of Several Analyses",

@@ -7,6 +7,7 @@ of voltage dividers and of one RC element, computed here; the names, the
 quantities and the plots are those of ngspice-47 (run 2026-12-27)."""
 
 import argparse
+import math
 import re
 import struct
 import subprocess
@@ -137,6 +138,69 @@ class ControlWrite(unittest.TestCase):
             self.assertIn(frequency, (1e3, 2e3))
             self.assertAlmostEqual(out / root, 1.0, delta=1e-5)
             self.assertAlmostEqual(into / (root / 1e3), 1.0, delta=1e-5)
+
+    def test_results_with_names_of_their_own(self):
+        # The plots, names and quantities of ngspice-47 (run 2026-12-27), but the quantities
+        # of tf, pz and sens, which are all voltages there
+        ports = "p\nV1 a 0 ac 1 portnum 1 z0 50\nV2 b 0 portnum 2 z0 50\nR1 a b 100\n"
+        self.assertEqual(self.run_deck(ports, "tf v(b) V1\nwrite tf.raw\npz a 0 b 0 vol pz\nsp lin 2 1k 2k\nwrite sp.raw S_2_1 Y_1_1\n"
+                                       "let gain = db(S_2_1)\nwrdata sp.txt S_2_1 gain\nprint S_2_1 gain > sp.out"), [])
+        (tf,), (sp,) = self.plots("tf.raw"), self.plots("sp.raw")
+        self.assertEqual(tf[:3], ("Transfer Function", "real", [("transfer_function", "notype"), ("output_impedance_at_v(b)", "impedance"),
+                                                                ("v1#input_impedance", "impedance")]))
+        self.assert_values(tf[3], [[0.25, 37.5, 200.0]])  # the ports have their 50 ohms in series
+        self.assertEqual(sp[:3], ("SP Analysis", "complex", [("frequency", "frequency"), ("s_2_1", "s-param"), ("y_1_1", "admittance")]))
+        self.assert_values(sp[3], [[1e3, 0.5, 0.01], [2e3, 0.5, 0.01]])
+        for row, frequency in zip((self.folder / "sp.txt").read_text().splitlines(), (1e3, 2e3), strict=True):
+            for value, exact in zip(map(float, row.split()), (frequency, 0.5, 0.0, frequency, -20.0 * math.log10(2.0)), strict=True):
+                self.assertAlmostEqual(value, exact, delta=1e-7 * max(abs(exact), 1.0))
+        self.assertEqual((self.folder / "sp.out").read_text().split("\n")[1:4],
+                         ["=== SP Analysis ===", "Frequency (Hz)\tS_2_1_real\tS_2_1_imag\tgain", "1000\t0.5\t0\t-6.0206"])
+
+    def test_sensitivities_and_poles(self):
+        circuit = "s\nV1 a 0 1 ac 1\nR1 a b 1k\nR2 b 0 1k\nC1 b 0 1n\n"
+        self.assertEqual(self.run_deck(circuit, "sens v(b)\nwrite dc.raw\nsens v(b) ac lin 1 1k 1k\nwrite ac.raw v1_acmag r1\n"
+                                       "pz a 0 b 0 vol pz\nwrite pz.raw\nwrdata pz.txt pole(1)"), [])
+        (dc,), (ac,), (pz,) = (self.plots(name + ".raw") for name in ("dc", "ac", "pz"))
+        self.assertEqual((dc[0], dc[1], [name for name, _ in dc[2]]), ("Sensitivity Analysis", "real", ["v1", "r1", "r2", "c1"]))
+        for value, exact in zip(dc[3][0], (0.5, -0.25e-3, 0.25e-3, 0.0), strict=True):
+            self.assertAlmostEqual(value, exact, delta=1e-9)
+        self.assertEqual((ac[1], [name for name, _ in ac[2]]), ("complex", ["frequency", "v1_acmag", "r1"]))
+        exact = 1.0 / (2.0 + 2e-6j * math.pi * 1e3 * 1e3 * 1e-9 * 1e6)
+        self.assertAlmostEqual(abs(ac[3][0][1] - exact), 0.0, delta=1e-9)
+        self.assertEqual(pz[:3], ("Pole-Zero Analysis", "complex", [("pole(1)", "notype")]))
+        self.assertAlmostEqual(pz[3][0][0] / -2e6, 1.0, delta=1e-9)
+        self.assertAlmostEqual(float((self.folder / "pz.txt").read_text().split()[1]) / -2e6, 1.0, delta=1e-7)
+
+    def test_the_parts_of_a_noise(self):
+        circuit = "n\nV1 a 0 ac 1\nR1 a b 1k\nR2 b 0 1k\n"
+        self.assertEqual(self.run_deck(circuit, "noise v(b) V1 lin 2 1k 2k 1\nwrite all.raw\nwrite two.raw onoise_r1 onoise_total\n"
+                                       "wrdata one.txt onoise_r1 db(onoise_r1)\nwrdata no.txt onoise_r1 onoise_total"),
+                         ["wrdata no.txt is not written: onoise_r1 is of noise1 and onoise_total of noise2: write them in files of their own"])
+        self.assertEqual([name for name, _ in self.plots("all.raw")[0][2]],
+                         [f"v({name}{part})" for part in
+                          ("", "_r1", "_r1_thermal", "_r2", "_r2_thermal") for name in ("onoise_total", "inoise_total")])
+        densities, totals = self.plots("two.raw")
+        self.assertEqual((densities[2][1], totals[2]), (("onoise_r1", "voltage-density"), [("v(onoise_total)", "voltage")]))
+        root = (4.0 * 1.380649e-23 * 300.15 * 250.0) ** 0.5
+        for frequency, part in densities[3]:
+            self.assertAlmostEqual(part / root, 1.0, delta=1e-6, msg=frequency)
+        for row in (self.folder / "one.txt").read_text().splitlines():
+            self.assertAlmostEqual(float(row.split()[3]), 20.0 * math.log10(root), delta=1e-5)
+        self.assertFalse((self.folder / "no.txt").exists())
+
+    def test_the_products_of_a_distortion(self):
+        # i = 1m v + 1m v^2 at 0.01 V: 1e-4 V at f1+f2 and f1-f2, and half of it at 2f1
+        circuit = "d\nV1 a 0 0 distof1 0.01 distof2 0.01\nB1 0 b I=1m*v(a)+1m*v(a)^2\nR1 b 0 1k\n"
+        self.assertEqual(self.run_deck(circuit, "disto lin 1 1k 1k\nwrite one.raw v(b)\nsetplot disto1\nwrite one.raw v(b)\n"
+                                       "disto lin 1 1k 1k 0.9\nwrite two.raw disto3.v(b) disto4.v(b) disto5.v(b)\nwrdata d.txt v(b)"), [])
+        (one,), two = self.plots("one.raw"), self.plots("two.raw")
+        self.assertEqual(one[:3], ("DISTORTION - 2nd harmonic", "complex", [("frequency", "frequency"), ("v(b)", "voltage")]))
+        self.assertAlmostEqual(abs(one[3][0][1]), 0.5e-4, delta=1e-12)
+        self.assertEqual([plot[0] for plot in two], ["DISTORTION - IM: f1+f2", "DISTORTION - IM: f1-f2", "DISTORTION - IM: 2f1-f2"])
+        for plot, exact in zip(two, (1e-4, 1e-4, 0.0), strict=True):
+            self.assertAlmostEqual(abs(plot[3][0][1]), exact, delta=1e-12, msg=plot[0])
+        self.assertAlmostEqual(float((self.folder / "d.txt").read_text().split()[1]), 0.0, delta=1e-12)
 
     def test_signals_of_several_plots(self):
         self.assertEqual(self.run_deck(DIVIDER, "tran 1u 2u\nlet p = 2*v(b)\nac lin 2 1k 2k\nwrite two.raw v(b) tran1.v(b) tran1.p\n"

@@ -147,7 +147,8 @@ std::optional<WordReference> WordReference::at(const std::string& text, std::siz
     const Kind kind = mark == '&' ? Kind::NUMBER : mark == '#' ? Kind::COUNT : mark == '?' ? Kind::KNOWN : Kind::WORD;
     if (kind != Kind::WORD) ++begin;
     std::size_t end = begin;
-    while (end < text.size() && in_name(text[end])) ++end;
+    // $&v1#input_impedance is a result of tf
+    while (end < text.size() && (in_name(text[end]) || (kind == Kind::NUMBER && end > begin && text[end] == '#'))) ++end;
     if (end == begin) return std::nullopt;
     WordReference reference{kind, text.substr(begin, end - begin), dollar, end, std::nullopt, end};
     if (kind == Kind::WORD && end < text.size() && text[end] == '[') {

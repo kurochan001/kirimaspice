@@ -7,7 +7,11 @@
 #include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
-#include "kirimaspice/solvers/spectrum.hpp"
+#include "kirimaspice/solvers/distortion_solver.hpp"
+#include "kirimaspice/solvers/named_results.hpp"
+#include "kirimaspice/solvers/noise_solver.hpp"
+#include "kirimaspice/solvers/sensitivity_analyzer.hpp"
+#include "kirimaspice/solvers/transfer_function_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 
 #include <cstddef>
@@ -21,8 +25,7 @@ class CircuitGraph;
 
 namespace kirimaspice::solvers {
 
-/// What an operating point, a DC sweep, a transient or an AC sweep has given, or
-/// the command fft.
+/// What an analysis has given, or the command fft (NamedResults).
 /// The values count when the status is SUCCESS.
 struct RequestedAnalysis {
     struct OperatingPoint {
@@ -31,21 +34,33 @@ struct RequestedAnalysis {
         DCSweepPoint point;    ///< the same as a point of a DC sweep has it
     };
     ConvergenceStatus status = ConvergenceStatus::MAX_ITERATIONS;
-    std::variant<OperatingPoint, DCSweepResult, TransientResult, ACResult, Spectrum> values;
+    std::variant<OperatingPoint, DCSweepResult, TransientResult, ACResult, NamedResults, NoiseResult, TransferFunctionResult,
+                 PoleZeroResult, SensitivityAnalysisResult, ACSensitivityResult, SParameterResult, DistortionResult> values;
 };
 
-/// Runs an AnalysisRequest of the kind OP, DC, TRAN or AC: the program does so
-/// for its output, and a command of a .CONTROL block that needs the result
-/// before that (AnalysisRequest::result). The devices of the circuit have the
-/// settings of the request already. It prints nothing: .FOUR is
-/// run_fourier_analyses.
-/// @throws std::invalid_argument for another kind
-RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config,
+/// The request at `index` of those before the last one and that
+template <class T>
+const T& one_of(const std::vector<T>& earlier, const T& last, std::size_t index) {
+    return index < earlier.size() ? earlier[index] : last;
+}
+
+/// Runs an AnalysisRequest: the program does so for its output, and a command of a
+/// .CONTROL block that needs the result before that (AnalysisRequest::result). The
+/// devices of the circuit have the settings of the request already. It prints
+/// nothing: .FOUR is run_fourier_analyses.
+/// @param asked,sweeps whose lists hold the request, by AnalysisRequest::Kind
+/// @throws std::invalid_argument for the kind SPECTRUM, which only a command computes
+RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config, const SimulationConfig& asked,
                                          const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request);
 
 /// What an analysis is called in a raw file and by $curplotname, as in
 /// ngspice-47 (run 2026-12-27). `derived`: that of linearize
 std::string plot_title(AnalysisRequest::Kind kind, bool derived = false);
+
+/// Those of all plots of a request: a noise has one of its densities and one of its
+/// totals, a distortion one for each product, and a sensitivity one for each output
+std::vector<std::string> plot_titles(const SimulationConfig& asked, const SimulationConfig::ControlSweeps& sweeps,
+                                     const AnalysisRequest& request);
 
 /// Of `all`, the first `common` ones and those of [first, end)
 template <class T>

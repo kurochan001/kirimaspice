@@ -122,14 +122,13 @@ void parse_ac_directive(const std::vector<std::string>& tokens, ParseState& stat
 // S-parameters between the ports, which .PORT lines and voltage sources with
 // PORTNUM define (SParameterSolver). The noise parameters that donoise 1 asks
 // for are not computed.
-void parse_sp_directive(const std::vector<std::string>& tokens, ParseState& state) {
+static void read_sp_sweep(const std::vector<std::string>& tokens, ParseState& state) {
     if (tokens.size() < 5) {
         throw ParseError("Invalid .SP syntax: .SP <DEC|LIN|OCT> <num_points> <start_freq> <stop_freq>",
                          state.line_number);
     }
     const auto sweep = read_ac_sweep(tokens, 1, {}, state);
     auto& sparam = state.config->sparam;
-    if (sparam.enabled) spdlog::warn("Line {}: only the last .SP is run", state.line_number);
     sparam.sweep_type = util::to_upper_copy(tokens[1]);
     sparam.num_points = sweep.num_points;
     sparam.start_freq = sweep.start_freq;
@@ -140,11 +139,16 @@ void parse_sp_directive(const std::vector<std::string>& tokens, ParseState& stat
     }
 }
 
+void parse_sp_directive(const std::vector<std::string>& tokens, ParseState& state) {
+    if (state.config->sparam.enabled) spdlog::warn("Line {}: only the last .SP is run", state.line_number);
+    read_sp_sweep(tokens, state);
+}
+
 // .NOISE V(<out>[,<ref>]) <source> <DEC|LIN|OCT> <points> <fstart> <fstop>
 // [<points per summary>], as ngspice's: the output noise at V(out, ref) and
 // the input-referred noise at the source over the sweep (NoiseSolver).
-// The points per summary, which ngspice uses for its per-device summary,
-// are not used.
+// With points per summary above 0 the results named `all` have the parts of
+// each element, as in ngspice-47.
 void parse_noise_directive(const std::vector<std::string>& tokens, ParseState& state) {
     if (tokens.size() < 7) {
         throw ParseError("Invalid .NOISE syntax: .NOISE V(<out>[,<ref>]) <source> <DEC|LIN|OCT> <points> "
@@ -177,6 +181,7 @@ void parse_noise_directive(const std::vector<std::string>& tokens, ParseState& s
     }
     noise.input_source = tokens[input];
     noise.sweep = read_ac_sweep(tokens, input + 1, noise.sweep, state);
+    noise.with_parts = tokens.size() > input + 5 && safe_stod(tokens[input + 5], "points per summary").value_or(0.0) > 0.0;
     noise.enabled = true;
     if (state.config->noise.enabled)
         state.config->earlier_noise.push_back(std::move(state.config->noise));
@@ -396,8 +401,9 @@ bool run_control_analysis(const std::string& directive, const std::vector<std::s
         parse_pz_directive(tokens, state);
         record(Kind::PZ, config.earlier_pz.size());
     } else if (directive == ".SP") {
-        parse_sp_directive(tokens, state);
-        LineAnalyses::request_sparam(config, edits.size());
+        read_sp_sweep(tokens, state);
+        record(Kind::SP, config.control_sweeps.sp.size());
+        config.control_sweeps.sp.push_back(config.sparam);
     } else if (directive == ".DC") {
         if (!parse_dc_directive(tokens, state)) return false;
         record(Kind::DC, config.control_sweeps.dc.size());

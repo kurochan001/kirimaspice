@@ -1355,6 +1355,10 @@ add_executable(test_control_results unit/test_control_results.cpp)
 target_link_libraries(test_control_results PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_control_results PROPERTIES TIMEOUT 1200)
 
+add_executable(test_control_named_results unit/test_control_named_results.cpp)
+target_link_libraries(test_control_named_results PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_control_named_results PROPERTIES TIMEOUT 1200)
+
 add_executable(test_control_language unit/test_control_language.cpp)
 target_link_libraries(test_control_language PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_control_language PROPERTIES TIMEOUT 1200)

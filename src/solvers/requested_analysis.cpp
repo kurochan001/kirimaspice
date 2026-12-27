@@ -6,6 +6,8 @@
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/solvers/pole_zero_solver.hpp"
+#include "kirimaspice/solvers/sparam_solver.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -50,6 +52,26 @@ static RequestedAnalysis run_transient(circuit::CircuitGraph& circuit, const Sim
     return {status, std::move(result)};
 }
 
+static RequestedAnalysis run_noise(circuit::CircuitGraph& circuit, const SimulationConfig& config, const SimulationConfig::Noise& asked) {
+    spdlog::info("Running noise analysis...");
+    if (!circuit.has_node(asked.output_node) || !circuit.has_node(asked.reference_node)) {
+        spdlog::error(".NOISE: V({},{}) names no node of the circuit", asked.output_node, asked.reference_node);
+        return {ConvergenceStatus::NUMERICAL_ERROR, NoiseResult{}};
+    }
+    SimulationConfig own = config;
+    own.ac = asked.sweep;
+    auto result = NoiseSolver(circuit, own).solve(asked.input_source, circuit.get_node_id(asked.output_node),
+                                                  circuit.get_node_id(asked.reference_node));
+    return {result.status, std::move(result)};
+}
+
+/// Of a solver that says whether it has succeeded
+template <class Result>
+static RequestedAnalysis finished(Result&& result) {
+    const auto status = result.success ? ConvergenceStatus::SUCCESS : ConvergenceStatus::NUMERICAL_ERROR;
+    return {status, std::forward<Result>(result)};
+}
+
 std::string plot_title(AnalysisRequest::Kind kind, bool derived) {
     using Kind = AnalysisRequest::Kind;
     switch (kind) {
@@ -69,7 +91,24 @@ std::string plot_title(AnalysisRequest::Kind kind, bool derived) {
     return "";
 }
 
-RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config,
+std::vector<std::string> plot_titles(const SimulationConfig& asked, const SimulationConfig::ControlSweeps& sweeps,
+                                     const AnalysisRequest& request) {
+    using Kind = AnalysisRequest::Kind;
+    const auto title = plot_title(request.kind, request.derived);
+    switch (request.kind) {
+        case Kind::NOISE: return {title, "Integrated Noise"};
+        case Kind::DISTO:
+            if (sweeps.disto.at(request.index).sweep.f2_over_f1) {
+                return {"DISTORTION - IM: f1+f2", "DISTORTION - IM: f1-f2", "DISTORTION - IM: 2f1-f2"};
+            }
+            return {"DISTORTION - 2nd harmonic", "DISTORTION - 3rd harmonic"};
+        case Kind::SENS: return std::vector(request.count, title);
+        case Kind::AC_SENS: return std::vector(asked.ac_sensitivity.at(request.index).outputs.size(), title);
+        default: return {title};
+    }
+}
+
+RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config, const SimulationConfig& asked,
                                          const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request) {
     using Kind = AnalysisRequest::Kind;
     switch (request.kind) {
@@ -92,9 +131,46 @@ RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const S
             }
             return {status, std::move(result)};
         }
-        default:
-            throw std::invalid_argument("the result of this analysis is no waveform");
+        case Kind::NOISE:
+            return run_noise(circuit, config, one_of(asked.earlier_noise, asked.noise, request.index));
+        case Kind::TF: {
+            spdlog::info("Running transfer function analysis...");
+            SimulationConfig own = config;
+            own.tf = one_of(asked.earlier_tf, asked.tf, request.index);
+            return finished(TransferFunctionSolver(circuit, own).analyze());
+        }
+        case Kind::PZ:
+            return finished(PoleZeroSolver::analyze(circuit, one_of(asked.earlier_pz, asked.pz, request.index), config));
+        case Kind::SENS: {
+            spdlog::info("Running sensitivity analysis...");
+            // The outputs of one request share its operating point
+            const auto first = asked.sensitivity.outputs.begin() + static_cast<std::ptrdiff_t>(request.index);
+            SimulationConfig own = config;
+            own.sensitivity = asked.sensitivity;
+            own.sensitivity.outputs.assign(first, first + static_cast<std::ptrdiff_t>(request.count));
+            return finished(SensitivityAnalyzer(circuit, own).analyze());
+        }
+        case Kind::AC_SENS: {
+            const auto& sens = asked.ac_sensitivity.at(request.index);
+            return finished(SensitivityAnalyzer(circuit, config).analyze_ac(sens.sweep, sens.outputs));
+        }
+        case Kind::SP: {
+            spdlog::info("Running S-parameter analysis...");
+            SimulationConfig own = config;
+            own.sparam = sweeps.sp.at(request.index);
+            own.sparam.ports = config.sparam.ports;
+            return finished(SParameterSolver(circuit, own).solve());
+        }
+        case Kind::DISTO: {
+            spdlog::info("Running distortion analysis...");
+            auto result = DistortionSolver(circuit, config).solve(sweeps.disto.at(request.index).sweep);
+            const auto status = result.status;
+            return {status, std::move(result)};
+        }
+        case Kind::SPECTRUM:
+            break;
     }
+    throw std::invalid_argument("the spectrum of a command is not computed again");
 }
 
 }  // namespace kirimaspice::solvers

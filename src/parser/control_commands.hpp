@@ -41,19 +41,6 @@ public:
           outputs_(config.sensitivity.outputs.size()), ac_sensitivities_(config.ac_sensitivity.size()),
           sparam_(config.sparam) {}
 
-    // There is one S-parameter request: the last. What print and echo wrote
-    // behind the one before it stays in its place.
-    static void request_sparam(SimulationConfig& config, std::size_t alterations) {
-        auto& order = config.control_sweeps.order;
-        std::string text;
-        if (const auto earlier = std::ranges::find(order, Kind::SP, &AnalysisRequest::kind); earlier != order.end()) {
-            (earlier == order.begin() ? text : std::prev(earlier)->text) += earlier->text;
-            order.erase(earlier);
-        }
-        order.push_back({Kind::SP, 0, 1, alterations});
-        order.back().text = std::move(text);
-    }
-
     // The run command, after `alterations` of them
     bool run(SimulationConfig& config, std::size_t alterations) {
         const auto before = config.control_sweeps.order.size();
@@ -101,7 +88,8 @@ private:
         add_sweeps(Kind::TRAN, tran_, runs.tran, config.transient, config.output.print_tran_signals);
         add_sweeps(Kind::AC, ac_, runs.ac, config.ac, config.output.print_ac_signals);
         if (sparam_.enabled && wanted(Kind::SP)) {
-            request_sparam(config, alterations);
+            add(Kind::SP, runs.sp.size());
+            runs.sp.push_back(sparam_);
             config.sparam = sparam_;
         }
         add_sweeps(Kind::DISTO, disto_, runs.disto, config.distortion, config.output.print_disto_signals);
