@@ -14,6 +14,8 @@ namespace kirimaspice::parser {
 
 bool keep_card_for_instances(const std::vector<std::string>& tokens, const std::string& line,
                              ParseState& state);
+DeviceType model_card_type(const std::vector<std::string>& tokens, std::size_t line_number);
+void use_subcircuit_models(SimulationConfig& config, const std::string& subcircuit);
 void parse_model_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_subckt_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_ends_directive(const std::vector<std::string>& tokens, ParseState& state);

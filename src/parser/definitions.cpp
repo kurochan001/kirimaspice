@@ -37,6 +37,17 @@ static ModelTable& model_scope(ParseState& state) {
                                    : state.config->models;
 }
 
+// Puts the cards of a subcircuit's own .MODEL lines in place of the cards of
+// the netlist with their names
+void use_subcircuit_models(SimulationConfig& config, const std::string& subcircuit) {
+    const auto own = config.subcircuit_models.find(subcircuit);
+    if (own == config.subcircuit_models.end()) return;
+    for (const auto& [name, model] : own->second) {
+        config.models.erase(name);
+        config.models.emplace(name, model).first->second.of_subcircuit = true;
+    }
+}
+
 // Whether the scope of a .MODEL line has a card of that name already, which
 // is then used; the line is named in a warning
 static bool warn_if_model_defined(const std::string& model_name, ParseState& state) {
@@ -99,17 +110,8 @@ static bool is_told_to_the_reader(DeviceType type, const std::string& key, const
     }
 }
 
-void parse_model_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .MODEL directive (Device model definitions)
-    // Syntax: .MODEL <model_name> <type>(<param1>=<value1> <param2>=<value2> ...)
-    // Example: .MODEL 2N3904 NPN(IS=1e-14 BF=200 VAF=100)
-    if (tokens.size() < 3) {
-        throw ParseError("Invalid .MODEL syntax: .MODEL <name> <type>(<params>)",
-                        state.line_number);
-    }
-
-    std::string model_name = tokens[1];
-
+// The type of a .MODEL card, by the word behind its name
+DeviceType model_card_type(const std::vector<std::string>& tokens, std::size_t line_number) {
     // Extract device type (may have parameters attached like "NPN(IS=1e-14")
     std::string device_type_str = tokens[2];
     size_t paren_pos = device_type_str.find('(');
@@ -172,8 +174,23 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
         device_type = DeviceType::JFET_P;
     } else {
         throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected R, C, L, NPN, PNP, D, NMOS, PMOS, VDMOS, NMF, PMF, NJF, PJF, SW, CSW, LTRA, DAC_BRIDGE, ADC_BRIDGE)",
-                                    device_type_str), state.line_number);
+                                    device_type_str), line_number);
     }
+    return device_type;
+}
+
+void parse_model_directive(const std::vector<std::string>& tokens, ParseState& state) {
+    // Parse .MODEL directive (Device model definitions)
+    // Syntax: .MODEL <model_name> <type>(<param1>=<value1> <param2>=<value2> ...)
+    // Example: .MODEL 2N3904 NPN(IS=1e-14 BF=200 VAF=100)
+    if (tokens.size() < 3) {
+        throw ParseError("Invalid .MODEL syntax: .MODEL <name> <type>(<params>)",
+                        state.line_number);
+    }
+
+    std::string model_name = tokens[1];
+
+    DeviceType device_type = model_card_type(tokens, state.line_number);
 
     // Parse parameters from parentheses or space-separated
     std::map<std::string, Real> params;
@@ -394,8 +411,7 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
     if (state.altered_models && !state.inside_subcircuit) alter_model_card(model, "", *state.altered_models);
     model_scope(state)[model_name] = model;
 
-    spdlog::debug("Parsed .MODEL {} {} ({} parameters)",
-                 model_name, device_type_str, params.size());
+    spdlog::debug("Parsed .MODEL {} ({} parameters)", model_name, params.size());
 }
 
 void parse_subckt_directive(const std::vector<std::string>& tokens, ParseState& state) {

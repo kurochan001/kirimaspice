@@ -9,6 +9,7 @@
 #include "current_probes.hpp"
 #include "definitions.hpp"
 #include "directives.hpp"
+#include "element_words.hpp"
 #include "elements.hpp"
 #include "netlist_text.hpp"
 #include "parse_state.hpp"
@@ -472,107 +473,23 @@ void process_line(const std::string& raw_line, ParseState& state) {
 // element's name, and those of the elements it names (the controlling source
 // of F and H, the inductors of K, the sources in the I(name) of a B
 // expression), prefixed with the instance's name, X1.R1; each node mapped by
-// map_node; the nodes in the V(node) of a B expression mapped too. Which tokens are nodes is decided as each element parser reads
-// its line.
+// map_node; the nodes in the V(node) of a B expression mapped too. Which
+// tokens are nodes and names: element_words.
 static std::vector<std::string> rename_body_line(
     std::vector<std::string> tokens, const std::string& instance,
     const std::function<std::string(const std::string&)>& map_node,
     const SimulationConfig& config, std::size_t line_number) {
     const std::string prefix = instance + ".";
-    const char type = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
-    auto nodes = [&](std::size_t first, std::size_t last) {
-        for (std::size_t k = first; k <= last && k < tokens.size(); ++k) {
-            tokens[k] = map_node(tokens[k]);
-        }
-    };
-    auto names = [&](std::size_t first, std::size_t last) {
-        for (std::size_t k = first; k <= last && k < tokens.size(); ++k) {
-            tokens[k] = prefix + tokens[k];
-        }
-    };
-    if (circuit::behavioral_form(tokens, type)) {
-        nodes(1, 2);
-        rewrite_behavioral_expression(tokens, type, [&](const std::string& expression) {
+    ElementWords words = element_words(std::move(tokens), config, line_number);
+    for (const std::size_t k : words.nodes) words.tokens[k] = map_node(words.tokens[k]);
+    for (const std::size_t k : words.elements) words.tokens[k] = prefix + words.tokens[k];
+    if (words.expression) {
+        rewrite_behavioral_expression(words.tokens, words.type, [&](const std::string& expression) {
             return map_node_voltages(expression, map_node, [&](const std::string& name) { return prefix + name; });
         });
-        tokens[0] = prefix + tokens[0];
-        return tokens;
     }
-    switch (type) {
-        case 'A': {
-            auto pins = bridge_pins(tokens, line_number);
-            const auto model = tokens.back();
-            tokens.resize(1);
-            for (auto& group : pins) {
-                tokens.emplace_back("[");
-                for (const auto& pin : group) tokens.push_back(map_node(pin));
-                tokens.emplace_back("]");
-            }
-            tokens.push_back(model);
-            break;
-        }
-        case 'R': case 'C': case 'L': case 'V': case 'I': case 'B':
-            nodes(1, 2);
-            break;
-        case 'D':
-            nodes(1, diode_model_index(tokens, config) - 1);
-            break;
-        case 'E': case 'G':
-            if (auto form = read_poly_form(tokens, type, line_number)) {
-                tokens = std::move(form->tokens);
-                nodes(1, 2);
-                nodes(4, form->first_coefficient - 1);
-                break;
-            }
-            nodes(1, 4);
-            break;
-        case 'T': case 'O':
-            nodes(1, 4);
-            break;
-        case 'F': case 'H':
-            if (auto form = read_poly_form(tokens, type, line_number)) {
-                tokens = std::move(form->tokens);
-                nodes(1, 2);
-                names(4, form->first_coefficient - 1);
-                break;
-            }
-            nodes(1, 2);
-            names(3, 3);
-            break;
-        case 'W':
-            nodes(1, 2);
-            names(3, 3);
-            break;
-        case 'S':
-            nodes(1, is_switch_line(tokens) ? 4 : 3);
-            break;
-        case 'K':
-            // The inductors, two or more, before the coefficient
-            for (std::size_t k = 1; k < tokens.size() && element_letter(tokens[k]) == 'L'; ++k) names(k, k);
-            break;
-        case 'Q':
-            nodes(1, bjt_model_index(tokens, config) - 1);
-            break;
-        case 'Z': case 'Y': case 'J':
-            nodes(1, 3);
-            break;
-        case 'M':
-            if (tokens.size() < 5) {
-                throw ParseError(fmt::format("Invalid MOSFET line in a subcircuit: '{}'",
-                                             fmt::join(tokens, " ")), line_number);
-            }
-            nodes(1, mosfet_model_index(tokens, config) - 1);
-            break;
-        case 'X': {
-            const circuit::InstanceLineParts parts = circuit::split_instance_line(tokens);
-            nodes(1, parts.nodes.size());
-            break;
-        }
-        default:
-            throw unknown_element_letter(type, tokens[0], line_number);
-    }
-    tokens[0] = prefix + tokens[0];
-    return tokens;
+    words.tokens[0] = prefix + words.tokens[0];
+    return std::move(words.tokens);
 }
 
 // The SubcircuitLineReader of the parser: a body line, renamed into its
@@ -692,13 +609,7 @@ private:
     /// The configuration of one subcircuit's bodies, apart from the netlist's
     SimulationConfig& own_config(const std::string& subcircuit_name) {
         auto [it, inserted] = scoped_configs_.try_emplace(subcircuit_name, config_);
-        const auto local = config_.subcircuit_models.find(subcircuit_name);
-        if (inserted && local != config_.subcircuit_models.end()) {
-            for (const auto& [name, model] : local->second) {
-                it->second.models.erase(name);
-                it->second.models.emplace(name, model).first->second.of_subcircuit = true;
-            }
-        }
+        if (inserted) use_subcircuit_models(it->second, subcircuit_name);
         return it->second;
     }
 

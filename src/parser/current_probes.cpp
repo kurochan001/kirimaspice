@@ -5,6 +5,7 @@
 #include "current_probes.hpp"
 
 #include "directives.hpp"
+#include "element_words.hpp"
 #include "elements.hpp"
 #include "semiconductors.hpp"
 
@@ -135,12 +136,12 @@ Scopes read_scopes(const std::string& content) {
 
 /// The letters by which SPICE calls the terminals of an element, in the order
 /// of its line, or "" where they have none
-std::string_view terminal_letters(char element) {
-    switch (element) {
-        case 'M': case 'J': case 'Z': return "dgsb";
-        case 'Q': return "cbes";
-        default: return "";
+std::string terminal_letters(char element) {
+    std::string letters;
+    if (element == 'M' || element == 'J' || element == 'Z' || element == 'Q') {
+        for (const auto name : terminal_names(element)) letters += name;
     }
+    return letters;
 }
 
 /// One terminal of an element of the circuit
