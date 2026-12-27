@@ -1136,6 +1136,18 @@ ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, Solv
         }
 
         if (!step_converged) {
+            // Go on from the last step that converged by half of the way to
+            // this conductance, on the logarithmic scale
+            constexpr Real kSmallestRatio = 1.001;
+            constexpr std::size_t kMostSteps = 200;
+            if (step > 0 && gmin_values[step - 1] > kSmallestRatio * gmin && gmin_values.size() < kMostSteps) {
+                gmin_values.insert(gmin_values.begin() + step, std::sqrt(gmin_values[step - 1] * gmin));
+                spdlog::info("Gmin Stepping: Step {} did not converge; trying {:.3e} S first", step + 1,
+                             gmin_values[step]);
+                num_steps = static_cast<std::uint32_t>(gmin_values.size());
+                --step;
+                continue;
+            }
             spdlog::warn("Gmin Stepping: Step {} failed to converge", step + 1);
             return ConvergenceStatus::MAX_ITERATIONS;
         }

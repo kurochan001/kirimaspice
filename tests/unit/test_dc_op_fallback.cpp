@@ -113,3 +113,25 @@ TEST(DCOperatingPointFallback, GminByDecadesIsTheLastAid) {
     ASSERT_EQ(solve(trigger + ".end\n", c2), ConvergenceStatus::SUCCESS);
     EXPECT_NEAR(c2, 5.0, 2e-3);
 }
+
+// An amplifier of two transistors with feedback. On the way down from 10 mS
+// Newton's iteration fails at a step of a decade, and goes on by half of it
+// (solve_with_gmin_stepping). The voltages are those of ngspice-47 (run
+// 2026-12-27, RELTOL=1e-9).
+TEST(DCOperatingPointFallback, GminStepThatFailsIsHalved) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(
+        "amplifier\nVDD vcc 0 5\nVIN in 0 1\nRI in b1 10k\nRE1 e1 0 47\nRC1 b2 vcc 470\nQ1 b2 b1 e1 qn\n"
+        "RE2 e2 vcc 10\nRC2 out 0 470\nQ2 out b2 e2 qp\nRF out b1 100k\n"
+        ".model qn NPN(IS=1e-15 BF=200 VAF=100)\n.model qp PNP(IS=1e-15 BF=100 VAF=50)\n"
+        ".options RELTOL=1e-6\n.end\n");
+    DenseVector x;
+    SolverStats stats;
+    ASSERT_EQ(solvers::DCSolver(*parsed.circuit, parsed.config).solve(x, stats), ConvergenceStatus::SUCCESS);
+    const auto v = [&](const char* node) { return x[parsed.circuit->get_node_id(node) - 1]; };
+    EXPECT_NEAR(v("b1"), 1.064252, 1e-5);
+    EXPECT_NEAR(v("b2"), 4.062385, 1e-5);
+    EXPECT_NEAR(v("out"), 4.814282, 1e-5);
+    EXPECT_NEAR(v("e1"), 0.3023239, 1e-5);
+    EXPECT_NEAR(v("e2"), 4.853129, 1e-5);
+}
