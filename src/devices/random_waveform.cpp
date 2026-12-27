@@ -3,6 +3,7 @@
 
 // src/devices/random_waveform.cpp
 #include "kirimaspice/devices/random_waveform.hpp"
+#include "kirimaspice/util/random_sequence.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -10,10 +11,7 @@
 #include <cmath>
 #include <complex>
 #include <limits>
-#include <optional>
-#include <random>
 #include <stdexcept>
-#include <utility>
 
 namespace kirimaspice::devices {
 
@@ -22,41 +20,6 @@ namespace {
 // The numbers of a transient are held in memory. More of them than this means
 // an error in the interval: the transient sets a time point on each.
 constexpr Real kMostSamples = 1e7;
-
-/// The generator std::mt19937_64 is the same everywhere, but the distributions
-/// of the standard library are not, so the numbers are formed here
-class Numbers {
-public:
-    explicit Numbers(std::uint64_t seed) : generator_(seed) {}
-
-    /// In (0, 1)
-    Real uniform() { return (static_cast<Real>(generator_() >> 12) + 0.5) * 0x1p-52; }
-
-    /// Normal with the mean 0 and the standard deviation 1 (Box and Muller)
-    Real normal() {
-        if (spare_) return *std::exchange(spare_, std::nullopt);
-        const Real radius = std::sqrt(-2.0 * std::log(uniform())), angle = 2.0 * M_PI * uniform();
-        spare_ = radius * std::sin(angle);
-        return radius * std::cos(angle);
-    }
-
-    Real exponential(Real mean) { return -mean * std::log(uniform()); }
-
-    /// By the times between events, which are exponential; a large mean in
-    /// parts, as the sum of two Poisson numbers is one
-    Real poisson(Real mean) {
-        Real count = 0.0;
-        for (; mean > 0.0; mean -= 500.0) {
-            const Real limit = std::exp(-std::min(mean, 500.0));
-            for (Real product = uniform(); product > limit; product *= uniform()) count += 1.0;
-        }
-        return count;
-    }
-
-private:
-    std::mt19937_64 generator_;
-    std::optional<Real> spare_;
-};
 
 /// How many intervals reach over `length`
 std::size_t intervals(Real length, Real interval, const char* source) {
@@ -126,7 +89,7 @@ std::shared_ptr<const Waveform> NoiseWaveform::for_transient(Real, Real stop, st
     auto drawn = std::make_shared<NoiseWaveform>(*this);
     drawn->samples_.clear();
     drawn->switches_.clear();
-    Numbers numbers(seed);
+    util::RandomSequence numbers(seed);
     if (p_.step > 0.0 && (p_.white > 0.0 || p_.flicker > 0.0)) {
         const std::size_t count = intervals(stop, p_.step, "TRNOISE") + 2;
         auto& samples = drawn->samples_;
@@ -181,7 +144,7 @@ void NoiseWaveform::breakpoints(Real t_stop, std::size_t periods, std::vector<Re
 
 std::shared_ptr<const Waveform> RandomLevelsWaveform::for_transient(Real, Real stop, std::uint64_t seed) const {
     auto drawn = std::make_shared<RandomLevelsWaveform>(*this);
-    Numbers numbers(seed);
+    util::RandomSequence numbers(seed);
     drawn->levels_.assign(intervals(stop - delay_, duration_, "TRRANDOM") + 1, second_);
     for (Real& level : drawn->levels_) {
         switch (type_) {
