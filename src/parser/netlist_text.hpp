@@ -31,7 +31,7 @@ struct SourceLines {
     struct File {
         std::filesystem::path path;
         std::filesystem::path canonical;
-        std::string bytes;  ///< as it stands on the disk
+        std::string bytes;  ///< as they were read
     };
     struct Line {
         std::size_t file;    ///< in `files`
@@ -51,7 +51,7 @@ std::string_view statement_of(std::string_view line);
 std::string with_letter_for_micro(std::string_view line);
 std::string with_waveform_files(const std::string& content, const std::filesystem::path& dir,
                                 SourceLines* source = nullptr);
-std::string read_netlist_file(std::ifstream& file, const std::filesystem::path& path, bool has_title,
+std::string read_netlist_file(std::istream& file, const std::filesystem::path& path, bool has_title,
                               SourceLines* source = nullptr);
 std::string preprocess_continuations(const std::string& content);
 std::string braces_for_quotes(const std::string& content);

@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) · [README](README.ja.md) · [既知の問題](KNOWN_ISSUES.ja.md)
 
+## 未リリース
+
+- **`kirimaspice inspect --stdin deck.cir`** は、ネットリストの文章を標準入力から読みます。まだ保存していない文章を、エディターから
+  渡すためのものです。出力には、各回路のモデルの一覧と、素子、`.SUBCKT`、モデルのカードの終わりの位置も加わりました
+  （[形式](docs/INSPECT.ja.md)）。
+
 ## v0.0.4 — 2026-12-28
 
 ngspice 用に書いた `.control` ブロックのコマンドのうち、動くものが大きく増えました（`write`、`option`、`fft`、`altermod`、`load` など）。

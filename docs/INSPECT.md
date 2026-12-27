@@ -10,7 +10,7 @@ kirimaspice inspect --format=json examples/cmos_inverter.sp
 draws it or leads to its lines. It solves nothing, runs no command of a
 `.control` block and writes no file. This page describes the format
 `kirimaspice.inspect/1`. [kirimasim-vscode](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.md)
-is planned to show and edit schematics with it.
+draws schematics with it.
 
 ## Command line
 
@@ -18,12 +18,26 @@ is planned to show and edit schematics with it.
 | --- | --- |
 | `inspect` | must be the first word. A netlist of that name is `./inspect` |
 | `--format=json` | required; there is no other form yet |
+| `--stdin` | read the text of the netlist from standard input ([below](#a-text-that-is-not-saved)) |
 | `--log-level <level>` | messages on standard error, as for a run; `warning` without it |
 | `<netlist>` | one netlist |
 
 The exit code is 0 when the netlist was read, and 2 when it cannot be read or the
 command line is wrong. A netlist that cannot be read still gives a document, with
 [`error`](#errors); a wrong command line gives none. The document is one line of UTF-8.
+
+### A text that is not saved
+
+```sh
+kirimaspice inspect --format=json --stdin deck.cir < edited-text
+```
+
+With `--stdin` the netlist is the text on standard input, up to its end, as an
+editor holds it before it is saved. `<netlist>` is still required: it names the text in
+`files`, and the names of `.INCLUDE`, `.LIB` and `PWL FILE=` start from its folder. The
+file itself is not read and need not exist. The document is the one that a file with
+this text would give, and `sha256` is the digest of the text. The files that the netlist
+includes are read from the disk. Releases up to 0.0.4 do not know `--stdin`.
 
 ## Example
 
@@ -41,14 +55,17 @@ MN out in 0 0 NCH W=2u L=1u
 .end
 ```
 
-Its output, with line breaks added, one of the four elements and one of its four terminals:
+Its output, with line breaks added, one of the two models, one of the four elements and one of its four terminals:
 
 ```json
 {"schema": "kirimaspice.inspect/1",
  "tool": {"name": "kirimaspice", "version": "0.0.4"},
  "files": [{"path": "inverter.sp", "sha256": "…"}],
- "circuits": [{"name": "", "ports": [], "elements": [
+ "circuits": [{"name": "", "ports": [], "models": [
+   {"name": "NCH", "kind": "nmos", "location": {"file": 0, "line": 6, "column": 8},
+    "end": {"file": 0, "line": 6, "column": 25}}], "elements": [
    {"name": "MP", "kind": "pmos", "location": {"file": 0, "line": 4, "column": 1},
+    "end": {"file": 0, "line": 4, "column": 32},
     "terminals": [{"name": "d", "net": "out", "location": {"file": 0, "line": 4, "column": 4}}],
     "model": {"name": "PCH", "location": {"file": 0, "line": 4, "column": 19}},
     "value": {"text": "W=5u L=1u", "location": {"file": 0, "line": 4, "column": 23},
@@ -82,6 +99,11 @@ line of the original file, also for a line that `.INCLUDE` or `.LIB` brings in, 
 continuation line and for the body of a subcircuit. `location` is `null` for a word
 that does not stand in the file as the program reads it.
 
+`end` is the place behind the last character of something. That of an element, a
+`.SUBCKT` or a model card is the end of its last continuation line, without the
+comment. A program can therefore replace a line or add one behind it without reading the
+netlist itself. Releases up to 0.0.4 give `end` for a value only.
+
 ### Circuits
 
 `circuits` holds the subcircuits that the netlist itself defines and those that
@@ -91,9 +113,25 @@ they or the top level use. The others, such as the rest of a library, are named 
 | Field | Content |
 | --- | --- |
 | `name` | as written after `.SUBCKT` |
-| `location` | file and line of the `.SUBCKT`; the top level has none |
+| `location`, `end` | file and line of the `.SUBCKT`, and the [end](#places) of its pins and parameters; the top level has none |
 | `ports` | the nets of its pins, in order |
+| `models` | the [models](#models) that it defines |
 | `elements` | its [elements](#elements) in the order of the lines. Those in a branch of `.IF` that is not taken are left out |
+
+### Models
+
+An entry of `models` is a model that an element line can name. Those of the top level
+are for every circuit, and those of a subcircuit only for its own elements, where they go
+first. Releases up to 0.0.4 do not have this list.
+
+| Field | Content |
+| --- | --- |
+| `name` | as written. The cards for the sizes of a MOSFET, `nch.1`, `nch.2`, … with `LMIN`, `LMAX`, `WMIN` and `WMAX`, are one model `nch` with the place of the first card |
+| `kind` | the [kind](#kinds) of the elements that it is for. A card of type `SW` is for a `voltage_switch`, `CSW` for a `current_switch`, `LTRA` for a `lossy_line` |
+| `location`, `end` | of its name on the `.MODEL` line, and the end of the card |
+
+Of two cards with one name the first counts, as in the simulation. A card in a branch of
+`.IF` that is not taken is left out.
 
 ### Elements
 
@@ -101,7 +139,7 @@ they or the top level use. The others, such as the rest of a library, are named 
 | --- | --- |
 | `name` | as written |
 | `kind` | what it is, for its symbol ([below](#kinds)) |
-| `location` | of its name |
+| `location`, `end` | of its name, and the [end](#places) of the element |
 | `terminals` | in the order of the line: `name` of the terminal ([below](#kinds)), `net`, and `location` of the word that names the net |
 | `elements` | of `F`, `H` and `W` the controlling voltage sources, of `K` the inductors: `name` and `location` |
 | `model` | `name` as written, and `location` |

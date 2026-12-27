@@ -17,7 +17,8 @@ namespace kirimaspice::parser {
 struct InspectedLines {
     struct Line {
         std::string text;
-        std::size_t number;  ///< in the netlist with its included files
+        std::size_t number;          ///< in the netlist with its included files
+        std::size_t subcircuit = 0;  ///< the line of the .SUBCKT around it; 0 at the top level
     };
     std::vector<Line> elements;
     std::vector<Line> directives;  ///< also those inside a .SUBCKT

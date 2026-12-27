@@ -24,9 +24,9 @@ INVERTER = ("inverter\nVDD vdd 0 1.8\nVIN in 0 PULSE(0 1.8 1n)\nMP out in vdd vd
             "MN out in 0 0 NCH W=2u L=1u\n.model NCH NMOS(LEVEL=1)\n.model PCH PMOS(LEVEL=1)\n.tran 1n 10n\n.end\n")
 
 
-def run(path, *options, code=0, cwd=None):
+def run(path, *options, code=0, cwd=None, text=b""):
     result = subprocess.run([BINARY, "inspect", "--format=json", *options, str(path)], capture_output=True, timeout=60,
-                            check=False, cwd=cwd)
+                            check=False, cwd=cwd, input=text)
     if result.returncode != code:
         raise AssertionError(f"{path}: exit code {result.returncode}: {result.stderr!r}")
     return json.loads(result.stdout), result.stderr.decode()
@@ -72,6 +72,37 @@ def wrong_places(document, folder=Path(".")):
     return wrong, count
 
 
+def repository_netlists():
+    return sorted(p for pattern in ("*.sp", "*.cir") for folder in ("examples", "tests", "validation")
+                  for p in (ROOT / folder).rglob(pattern) if ".template" not in p.name)
+
+
+def wrong_ends(document):
+    """The statements that go on behind the place that the document gives as their end"""
+    texts = [Path(f["path"]).read_bytes().split(b"\n") for f in document["files"]]
+    wrong, count = [], 0
+    for circuit in document["circuits"]:
+        header = [{"name": circuit["name"], "location": circuit["location"], "end": circuit["end"]}] if circuit["name"] else []
+        for item in header + circuit["models"] + circuit["elements"]:
+            count += 1
+            start, end = item["location"], item["end"]
+            lines = texts[end["file"]]
+            last, following = start["line"], start["line"] + 1
+            while following <= len(lines):
+                text = lines[following - 1].strip()
+                if text.startswith(b"+"):
+                    last = following
+                elif text and not text.startswith(b"*"):
+                    break
+                following += 1
+            behind = lines[end["line"] - 1][end["column"] - 1:].strip()
+            before = lines[end["line"] - 1][:end["column"] - 1]
+            if (start["file"], last) != (end["file"], end["line"]) or before != before.rstrip() or \
+                    (behind and not behind.startswith((b";", b"$", b"//"))):
+                wrong.append((item, last, behind))
+    return wrong, count
+
+
 class Inspect(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -114,8 +145,7 @@ class Inspect(unittest.TestCase):
 
     def test_the_netlists_of_the_repository(self):
         # Every netlist that the program can read, with each name in its place
-        netlists = sorted(p for pattern in ("*.sp", "*.cir") for folder in ("examples", "tests", "validation")
-                          for p in (ROOT / folder).rglob(pattern) if ".template" not in p.name)
+        netlists = repository_netlists()
         self.assertGreater(len(netlists), 60)
         with ThreadPoolExecutor(4) as pool:
             documents = list(pool.map(run, netlists))
@@ -127,6 +157,66 @@ class Inspect(unittest.TestCase):
             for file in document["files"]:
                 self.assertEqual(file["sha256"], hashlib.sha256(Path(file["path"]).read_bytes()).hexdigest())
         self.assertGreater(places, 10000)
+
+    def test_the_ends_and_the_text_of_an_editor(self):
+        # Of the same netlists: nothing of a statement stands behind its end, and
+        # the text on standard input gives the document that the file gives
+        def both(path):
+            document, messages = run(path)
+            return document, messages, run(path, "--stdin", text=path.read_bytes())
+        with ThreadPoolExecutor(4) as pool:
+            results = list(pool.map(both, repository_netlists()))
+        ends = 0
+        for document, messages, given in results:
+            wrong, count = wrong_ends(document)
+            self.assertEqual(wrong, [], document["files"][0]["path"])
+            ends += count
+            self.assertEqual(given, (document, messages))
+        self.assertGreater(ends, 3000)
+
+    def test_a_text_that_is_not_saved(self):
+        self.write("parts/r.inc", "R2 b 0 1k\n")
+        self.write("deck.cir", "saved\nR1 a 0 1k\n.op\n")
+        text = b"edited\nV1 b 0 1\n.include parts/r.inc\n.op\n"
+        for path in (self.folder / "deck.cir", self.folder / "new.cir"):  # the second has never been saved
+            document, _ = run(path, "--stdin", text=text)
+            self.assertEqual(document["files"][0], {"path": str(path), "sha256": hashlib.sha256(text).hexdigest()})
+            self.assertEqual([e["name"] for e in document["circuits"][0]["elements"]], ["V1", "R2"])
+        self.assertFalse((self.folder / "new.cir").exists())
+        # A name without a folder leads to files beside the working directory
+        document, _ = run("new.cir", "--stdin", text=text, cwd=self.folder)
+        self.assertEqual(Path(document["files"][1]["path"]).name, "r.inc")
+        document, messages = run("new.cir", "--stdin", code=2, text=b"edited\nV1 b 0 1\nR1 b\n")
+        self.assertEqual(document["error"]["location"], {"file": 0, "line": 3})
+        self.assertIn("R1", messages)
+        self.assertIn("Empty netlist", run("new.cir", "--stdin", code=2)[0]["error"]["message"])
+
+    def test_the_model_cards(self):
+        self.write("cards.inc", ".model sw1 SW(VT=1)\n")
+        document = self.inspect("cards\n.include cards.inc\n.model Dx D\n+ IS=1e-14 ; the end\n.model dX D IS=2e-14\n"
+                                ".model low AKO:Dx D(RS=1)\n.model rm R(RSH=1)\n.model lt LTRA(R=1 L=1n C=1p LEN=1)\n"
+                                ".model p2 VDMOS(PCHAN VTO=-3)\n.if (0)\n.model never D\n.endif\n"
+                                "V1 a 0 1\n.subckt s a w=1\n.model own NPN(IS={w*1e-15})\n.model Dx PNP\nQ1 a a 0 own\n.ends\n"
+                                ".subckt empty a\n+ b\n.ends\nX1 a s\n.op\n")
+        top, body, empty = document["circuits"]
+        self.assertEqual([(m["name"], m["kind"]) for m in top["models"]],
+                         [("sw1", "voltage_switch"), ("Dx", "diode"), ("low", "diode"), ("rm", "resistor"),
+                          ("lt", "lossy_line"), ("p2", "power_pmos")])
+        self.assertEqual([(m["name"], m["kind"]) for m in body["models"]], [("own", "npn"), ("Dx", "pnp")])
+        self.assertEqual(empty["models"], [])
+        self.assertEqual(top["models"][0]["location"], {"file": 1, "line": 1, "column": 8})
+        self.assertEqual((top["models"][1]["location"], top["models"][1]["end"]),
+                         ({"file": 0, "line": 3, "column": 8}, {"file": 0, "line": 4, "column": 11}))
+        self.assertEqual(empty["end"], {"file": 0, "line": 20, "column": 4})
+
+    def test_the_cards_for_the_sizes_of_a_mosfet(self):
+        # An element names nch, and not nch.1; a number behind a dot alone makes no such card
+        sizes = "LMIN={}u LMAX={}u WMIN=1u WMAX=10u"
+        document = self.inspect(f"sizes\nM1 d d 0 0 nch L=0.2u W=2u\nV1 d 0 1\n.model nch.1 NMOS(LEVEL=8 {sizes.format(0.1, 1)})\n"
+                                f".model NCH.2 NMOS LEVEL=8 {sizes.format(1, 10)}\n.model irf.5 NMOS(LEVEL=1 VTO=1)\n.op\n")
+        models = document["circuits"][0]["models"]
+        self.assertEqual([(m["name"], m["kind"], m["location"]["line"]) for m in models], [("nch", "nmos", 4), ("irf.5", "nmos", 6)])
+        self.assertEqual(self.elements(document)["M1"]["model"]["name"], "nch")
 
     def test_lines_from_other_files(self):
         self.write("sub/parts.inc", "* no title\n.subckt div in\tout  PARAMS: r=1k\nR1 in out {r}   ; in out\nR2 out\n"
@@ -361,6 +451,7 @@ Rt t2 0 1
                                 (("--format=text", "deck.cir"), "--format=json"), (("--format",), "requires a value"),
                                 (("--format=json", "deck.cir", "x.cir"), "more than one"),
                                 (("--format=json", "--raw-out", "x", "deck.cir"), "--raw-out"),
+                                (("--format=json", "--stdin"), "no netlist"), (("--format=json", "--stdin=x", "deck.cir"), "--stdin=x"),
                                 (("--format=json", "--log-level=loud", "deck.cir"), "--log-level")):
             result = call("inspect", *arguments)
             self.assertEqual((result.returncode, result.stdout), (2, ""), arguments)

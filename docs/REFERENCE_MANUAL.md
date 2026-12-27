@@ -37,7 +37,7 @@ the [User Manual](USER_MANUAL.md); for what is wrong or missing, see
 
 ```text
 kirimaspice [options] <netlist>
-kirimaspice inspect --format=json <netlist>
+kirimaspice inspect --format=json [--stdin] <netlist>
 kirimaspice --version | --help
 ```
 

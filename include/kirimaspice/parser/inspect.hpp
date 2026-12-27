@@ -6,6 +6,7 @@
 // draws it (docs/INSPECT.md)
 #pragma once
 
+#include <iosfwd>
 #include <optional>
 #include <string>
 
@@ -17,7 +18,9 @@ struct Inspection {
 };
 
 /// Reads the netlist and solves nothing: no command of a .CONTROL block runs,
-/// and no file is written.
-Inspection inspect_netlist(const std::string& path);
+/// and no file is written. With `text`, the netlist is what stands there, as
+/// an editor holds it before it is saved. `path` then only names it and leads
+/// to the files that it includes.
+Inspection inspect_netlist(const std::string& path, std::istream* text = nullptr);
 
 } // namespace kirimaspice::parser

@@ -339,7 +339,10 @@ void process_line(const std::string& raw_line, ParseState& state) {
         // Use to_upper_inplace utility
         std::string directive = tokens[0];
         util::to_upper_inplace(directive);
-        if (state.inspected) state.inspected->directives.push_back({line, state.line_number});
+        if (state.inspected) {
+            state.inspected->directives.push_back(
+                {line, state.line_number, state.inside_subcircuit ? state.current_subcircuit->definition_line : 0});
+        }
 
         state.config->directives_read.insert(directive);
         if (directive == ".OP") { state.config->op_requested = true; return; }

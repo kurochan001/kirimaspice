@@ -184,7 +184,7 @@ std::size_t SourceLines::add(const std::filesystem::path& path, std::string byte
 
 // The text of a netlist or of a file that it includes. `source`, if given,
 // gets the file, and its lines become those of `source`.
-std::string read_netlist_file(std::ifstream& file, const std::filesystem::path& path, bool has_title, SourceLines* source) {
+std::string read_netlist_file(std::istream& file, const std::filesystem::path& path, bool has_title, SourceLines* source) {
     std::stringstream buffer;
     buffer << file.rdbuf();
     std::string text = buffer.str();

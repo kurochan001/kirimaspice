@@ -9,7 +9,7 @@ kirimaspice inspect --format=json examples/cmos_inverter.sp
 `inspect` は、ネットリストの回路を標準出力に書きます。回路図を描いたり、元の行へ移動したりするプログラムのための
 コマンドです。解析はせず、`.control` のコマンドも実行せず、ファイルも書きません。このページは、形式
 `kirimaspice.inspect/1` を説明します。[kirimasim-vscode](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.ja.md)
-が、これを使って回路図の表示と作図をする計画です。
+は、これを使って回路図を描きます。
 
 ## コマンドライン
 
@@ -17,11 +17,24 @@ kirimaspice inspect --format=json examples/cmos_inverter.sp
 | --- | --- |
 | `inspect` | 最初の語に限ります。同じ名前のネットリストは `./inspect` と書きます |
 | `--format=json` | 必須です。ほかの形式はまだありません |
+| `--stdin` | ネットリストの文章を標準入力から読みます（[下の説明](#保存していない文章)） |
 | `--log-level <レベル>` | 標準エラーに出すメッセージ。解析のときと同じ指定で、省くと `warning` です |
 | `<ネットリスト>` | 一つだけ |
 
 終了コードは、ネットリストを読めれば 0、読めないときとコマンドラインの誤りは 2 です。読めないネットリストでも、
 [`error`](#エラー) の入った文書を出します。コマンドラインの誤りでは何も出しません。文書は UTF-8 の 1 行です。
+
+### 保存していない文章
+
+```sh
+kirimaspice inspect --format=json --stdin deck.cir < edited-text
+```
+
+`--stdin` を付けると、標準入力の文章を終わりまで読み、それをネットリストとします。エディターで編集し、まだ
+保存していない文章を渡せます。`<ネットリスト>` はこのときも必要です。`files` での名前になり、`.INCLUDE`、`.LIB`、
+`PWL FILE=` のファイル名は、そのフォルダーから探します。このファイル自体は読まないので、なくてもかまいません。
+出力は、同じ文章のファイルを読んだときと同じで、`sha256` は文章のダイジェストです。ネットリストが取り込む
+ファイルは、ディスクから読みます。0.0.4 までのリリースには `--stdin` がありません。
 
 ## 例
 
@@ -39,14 +52,17 @@ MN out in 0 0 NCH W=2u L=1u
 .end
 ```
 
-出力です。見やすいように改行を入れ、四つの素子のうち一つと、その四つの端子のうち一つだけを示します。
+出力です。見やすいように改行を入れ、二つのモデルのうち一つ、四つの素子のうち一つと、その四つの端子のうち一つだけを示します。
 
 ```json
 {"schema": "kirimaspice.inspect/1",
  "tool": {"name": "kirimaspice", "version": "0.0.4"},
  "files": [{"path": "inverter.sp", "sha256": "…"}],
- "circuits": [{"name": "", "ports": [], "elements": [
+ "circuits": [{"name": "", "ports": [], "models": [
+   {"name": "NCH", "kind": "nmos", "location": {"file": 0, "line": 6, "column": 8},
+    "end": {"file": 0, "line": 6, "column": 25}}], "elements": [
    {"name": "MP", "kind": "pmos", "location": {"file": 0, "line": 4, "column": 1},
+    "end": {"file": 0, "line": 4, "column": 32},
     "terminals": [{"name": "d", "net": "out", "location": {"file": 0, "line": 4, "column": 4}}],
     "model": {"name": "PCH", "location": {"file": 0, "line": 4, "column": 19}},
     "value": {"text": "W=5u L=1u", "location": {"file": 0, "line": 4, "column": 23},
@@ -78,6 +94,10 @@ MN out in 0 0 NCH W=2u L=1u
 kirimasim と同じくバイト単位です。`.INCLUDE` や `.LIB` で取り込んだ行、継続行、サブサーキットの中の行でも、
 元のファイルの行を示します。プログラムが読む形ではファイルに書かれていない語の `location` は `null` です。
 
+`end` は、最後の文字の次の位置です。素子、`.SUBCKT`、モデルのカードでは、最後の継続行の、コメントを除いた終わりです。
+これを使うと、ネットリストを自分で解釈しなくても、行を置き換えたり、後ろに行を加えたりできます。0.0.4 までの
+リリースでは、`end` は値にだけあります。
+
 ### 回路
 
 `circuits` には、ネットリスト自身が定義するサブサーキットと、それらや最上位の回路が使うものが入ります。
@@ -86,9 +106,23 @@ kirimasim と同じくバイト単位です。`.INCLUDE` や `.LIB` で取り込
 | 項目 | 内容 |
 | --- | --- |
 | `name` | `.SUBCKT` の後に書かれたとおり |
-| `location` | `.SUBCKT` のファイルと行。最上位の回路にはありません |
+| `location`、`end` | `.SUBCKT` のファイルと行と、ピンとパラメーターの[終わり](#位置)。最上位の回路にはありません |
 | `ports` | ピンのネットを、並びの順に |
+| `models` | その回路が定義する[モデル](#モデル) |
 | `elements` | [素子](#素子)を、行の順に。`.IF` で選ばれなかった側の素子は入りません |
+
+### モデル
+
+`models` には、素子の行に名前を書けるモデルが入ります。最上位の回路のモデルは、どの回路でも使えます。
+サブサーキットのモデルは、その中の素子だけが使い、同じ名前なら最上位のものより優先します。0.0.4 までのリリースには、この一覧がありません。
+
+| 項目 | 内容 |
+| --- | --- |
+| `name` | 書かれたとおり。寸法ごとに分かれた MOSFET のカード `nch.1`、`nch.2`、…（`LMIN`、`LMAX`、`WMIN`、`WMAX` のあるもの）は、一つのモデル `nch` とし、位置は最初のカードのものです |
+| `kind` | そのモデルを使う素子の[種類](#種類)。`SW` のカードは `voltage_switch`、`CSW` は `current_switch`、`LTRA` は `lossy_line` です |
+| `location`、`end` | `.MODEL` の行の名前の位置と、カードの終わり |
+
+同じ名前のカードが二つあれば、解析のときと同じく、最初のものを使います。`.IF` で選ばれなかった側のカードは入りません。
 
 ### 素子
 
@@ -96,7 +130,7 @@ kirimasim と同じくバイト単位です。`.INCLUDE` や `.LIB` で取り込
 | --- | --- |
 | `name` | 書かれたとおり |
 | `kind` | 記号を選ぶための種類（[下の表](#種類)） |
-| `location` | 名前の位置 |
+| `location`、`end` | 名前の位置と、素子の[終わり](#位置) |
 | `terminals` | 行の順に、端子の名前 `name`（[下の表](#種類)）、`net`、ネットを書いた語の `location` |
 | `elements` | `F`、`H`、`W` では制御元の電圧源、`K` ではインダクターの `name` と `location` |
 | `model` | 書かれたとおりの `name` と、`location` |

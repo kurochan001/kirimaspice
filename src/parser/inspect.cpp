@@ -23,10 +23,12 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <istream>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -42,7 +44,7 @@ using Json = nlohmann::ordered_json;
 
 constexpr std::string_view kBlank = " \t\r";
 
-/// The lines of the files as they stand on the disk
+/// The lines of the files as they were read
 class FileLines {
 public:
     explicit FileLines(const SourceLines& source) : source_(source) {
@@ -128,6 +130,9 @@ public:
         return nullptr;
     }
 
+    /// The place behind its last character
+    Json end() const { return files_.location(parts_.back().number, parts_.back().text.size()); }
+
     /// What stands behind the last word found, as it is written; null if nothing does
     Json rest() const {
         std::size_t p = part_, offset = offset_;
@@ -207,6 +212,29 @@ std::string_view card_kind(DeviceType type) {
     }
 }
 
+/// The kind of the elements that a card is for
+std::string_view kind_of_card(DeviceType type) {
+    switch (type) {
+        case DeviceType::RESISTOR: return "resistor";
+        case DeviceType::CAPACITOR: return "capacitor";
+        case DeviceType::INDUCTOR: return "inductor";
+        case DeviceType::DIODE: return "diode";
+        case DeviceType::VSWITCH: return "voltage_switch";
+        case DeviceType::ISWITCH: return "current_switch";
+        case DeviceType::TLINE_LOSSY: return "lossy_line";
+        default: return card_kind(type);
+    }
+}
+
+/// Whether the .MODEL line gives all limits of a range of sizes
+bool has_size_limits(std::string line) {
+    std::ranges::replace_if(line, [](char c) { return c == '(' || c == ')' || c == ','; }, ' ');
+    const auto words = util::split_netlist_line(line);
+    return std::ranges::all_of(std::array{"LMIN=", "LMAX=", "WMIN=", "WMAX="}, [&](const char* limit) {
+        return std::ranges::any_of(words, [&](const auto& word) { return util::starts_with_icase(word, limit); });
+    });
+}
+
 /// What the element is, for its symbol
 std::string_view kind_of(const ElementWords& words, const SimulationConfig& config) {
     if (words.expression && (words.type == 'B' || words.type == 'E' || words.type == 'G')) {
@@ -261,10 +289,13 @@ public:
     Inspector(const SourceLines& source, const NetlistParseResult& netlist, const InspectedLines& lines)
         : files_(source), netlist_(netlist), registry_(netlist.circuit->subcircuits()), lines_(lines) {
         choose_circuits();
+        for (const auto& line : lines.directives) {
+            if (util::starts_with_icase(line.text, ".model")) cards_[line.subcircuit].push_back(&line);
+        }
     }
 
     void write(Json& out) const {
-        Json top = {{"name", ""}, {"ports", Json::array()}, {"elements", Json::array()}};
+        Json top = {{"name", ""}, {"ports", Json::array()}, {"models", models(0, netlist_.config)}, {"elements", Json::array()}};
         for (const auto& line : lines_.elements) {
             top["elements"].push_back(element(line.text, line.number, netlist_.config));
         }
@@ -338,10 +369,34 @@ private:
         }
         const SimulationConfig& config = has_cards ? own : netlist_.config;
         Json out = {{"name", definition.name}, {"location", files_.location(definition.definition_line)},
-                    {"ports", Json::array()}, {"elements", Json::array()}};
+                    {"end", Statement(files_, definition.definition_line).end()}, {"ports", Json::array()},
+                    {"models", models(definition.definition_line, config)}, {"elements", Json::array()}};
         for (const auto& pin : definition.pins) out["ports"].push_back(net_name(pin));
         for (std::size_t k = 0; k < lines.size(); ++k) {
             if (is_element(lines[k])) out["elements"].push_back(element(lines[k], definition.internal_line_numbers[k], config));
+        }
+        return out;
+    }
+
+    /// The models that the cards of a scope define, by the names that an element
+    /// line may give. Of two cards with one name the first counts, as in the
+    /// simulation, and the cards for the sizes of a MOSFET are one model.
+    Json models(std::size_t subcircuit, const SimulationConfig& config) const {
+        Json out = Json::array();
+        const auto cards = cards_.find(subcircuit);
+        if (cards == cards_.end()) return out;
+        std::set<std::string> known;
+        for (const auto* line : cards->second) {
+            const auto written = util::split_netlist_line(line->text).at(1);
+            const auto* card = config.find_model(written);
+            if (!card) continue;
+            const auto kind = kind_of_card(card->device_type);
+            const auto base = binned_model_base(written);
+            const bool one_of_several = !base.empty() && (kind == "nmos" || kind == "pmos") && has_size_limits(line->text);
+            const std::string name(one_of_several ? base : written);
+            if (!known.insert(util::to_upper_copy(name)).second) continue;
+            Statement statement(files_, line->number);
+            out.push_back({{"name", name}, {"kind", kind}, {"location", statement.find(written)}, {"end", statement.end()}});
         }
         return out;
     }
@@ -350,7 +405,7 @@ private:
         Statement statement(files_, number);
         const auto tokens = util::split_netlist_line(line);
         Json out = {{"name", tokens[0]}, {"kind", "unknown"}, {"location", statement.find(tokens[0])},
-                    {"terminals", Json::array()}};
+                    {"end", statement.end()}, {"terminals", Json::array()}};
         ElementWords words;
         try {
             words = element_words(tokens, config, number);
@@ -468,15 +523,17 @@ private:
     const InspectedLines& lines_;
     std::vector<const circuit::SubcircuitDefinition*> shown_;
     std::map<std::string, std::size_t> places_;  // in "circuits", by the name in upper case
+    std::map<std::size_t, std::vector<const InspectedLines::Line*>> cards_;  // of the models, by the line of their .SUBCKT
 };
 
 /// The netlist with the files that it includes in place of the lines that name them
-std::string whole_text(const std::string& path, SourceLines& source) {
-    std::ifstream file(path, std::ios::binary);
+std::string whole_text(const std::string& path, std::istream* given, SourceLines& source) {
+    std::ifstream file;
+    if (!given) file.open(path, std::ios::binary);
     if (!file) throw std::runtime_error("Cannot open file: " + path);
     const std::filesystem::path file_path(path);
     const auto folder = file_path.has_parent_path() ? file_path.parent_path() : std::filesystem::current_path();
-    std::string text = read_netlist_file(file, file_path, true, &source);
+    std::string text = read_netlist_file(given ? *given : file, file_path, true, &source);
     std::set<std::filesystem::path> included;
     text = preprocess_includes(text, folder, included, 0, &source);
     LibraryChain inserting;
@@ -487,7 +544,7 @@ std::string whole_text(const std::string& path, SourceLines& source) {
 
 } // namespace
 
-Inspection inspect_netlist(const std::string& path) {
+Inspection inspect_netlist(const std::string& path, std::istream* text) {
     Json out = {{"schema", "kirimaspice.inspect/1"},
                 {"tool", {{"name", "kirimaspice"}, {"version", KIRIMASPICE_VERSION}}},
                 {"files", Json::array()}};
@@ -508,7 +565,7 @@ Inspection inspect_netlist(const std::string& path) {
     try {
         InspectedLines lines;
         NetlistParser parser;
-        NetlistParseResult netlist = parser.parse_for_inspection(whole_text(path, source), lines);
+        NetlistParseResult netlist = parser.parse_for_inspection(whole_text(path, text, source), lines);
         netlist.circuit->set_simulation_config(&netlist.config);
         netlist.circuit->expand_all_subcircuits();
         add_files();

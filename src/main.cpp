@@ -1287,9 +1287,10 @@ static std::uint32_t read_positive_integer_option(const std::string& value,
 
 static void print_usage(std::ostream& os, const char* program) {
     os << "\nUsage: " << program << " [options] <netlist.cir>\n"
-       << "       " << program << " inspect --format=json [--log-level <level>] <netlist.cir>\n\n"
+       << "       " << program << " inspect --format=json [--stdin] [--log-level <level>] <netlist.cir>\n\n"
        << "inspect writes the circuit of the netlist to standard output for another program,\n"
-       << "without solving anything (docs/INSPECT.md).\n\n";
+       << "without solving anything (docs/INSPECT.md). With --stdin it reads the text of the\n"
+       << "netlist from standard input, and the name only leads to the files that it includes.\n\n";
     os << "Options:\n";
     os << "  (an option with a value also takes it as <option>=<value>)\n";
     os << "  -h, --help                  Show this help message and exit\n";
@@ -1315,16 +1316,21 @@ static void set_log_level(const std::string& name) {
     spdlog::set_level(level->second);
 }
 
-// kirimaspice inspect --format=json [--log-level <level>] <netlist.cir>
+// kirimaspice inspect --format=json [--stdin] [--log-level <level>] <netlist.cir>
 static int run_inspect(int argc, char* argv[]) {
     spdlog::set_level(spdlog::level::warn);
     std::string netlist, format;
+    bool from_stdin = false;
     try {
         for (int i = 2; i < argc; ++i) {
             const std::string arg = argv[i];
             if (!arg.starts_with('-')) {
                 if (!netlist.empty()) throw std::invalid_argument("more than one netlist: " + netlist + " and " + arg);
                 netlist = arg;
+                continue;
+            }
+            if (arg == "--stdin") {
+                from_stdin = true;
                 continue;
             }
             const auto eq = arg.find('=');
@@ -1347,7 +1353,7 @@ static int run_inspect(int argc, char* argv[]) {
         return kExitInputError;
     }
     try {
-        const auto inspection = parser::inspect_netlist(netlist);
+        const auto inspection = parser::inspect_netlist(netlist, from_stdin ? &std::cin : nullptr);
         if (inspection.error) spdlog::error("Error: {}", *inspection.error);
         std::cout << inspection.json << "\n";
         if (!std::cout.flush()) {

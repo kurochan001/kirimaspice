@@ -33,7 +33,7 @@ ngspice-47 を挙げた項目は ngspice-47 も実行して確かめました。
 
 ```text
 kirimaspice [オプション] <ネットリスト>
-kirimaspice inspect --format=json <ネットリスト>
+kirimaspice inspect --format=json [--stdin] <ネットリスト>
 kirimaspice --version | --help
 ```
 

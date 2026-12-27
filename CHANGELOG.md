@@ -2,6 +2,12 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
+## Unreleased
+
+- **`kirimaspice inspect --stdin deck.cir`** reads the text of the netlist from standard input, for an editor that has not
+  saved it. The document also lists the models of each circuit, and says where each element, `.SUBCKT` and model card
+  ends ([format](docs/INSPECT.md)).
+
 ## v0.0.4 — 2026-12-28
 
 This release runs many more commands of the `.control` blocks written for
