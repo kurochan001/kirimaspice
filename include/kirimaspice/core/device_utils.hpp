@@ -1097,6 +1097,36 @@ private:
     mutable bool stamped_ = false;
 };
 
+/// The charge of a FET's gate, one function of the gate-source and the
+/// gate-drain voltage, and its derivatives by the two
+struct GateCharge {
+    Real q = 0.0, gs = 0.0, gd = 0.0;
+};
+struct GateVoltages {
+    Real gs = 0.0, gd = 0.0;
+};
+
+/// The charges of the gate-source and of the gate-drain branch at the
+/// voltages `now`. The change of the gate charge since the last accepted
+/// point, from 0 at 0 V, goes to the two branches as in SPICE: each takes the
+/// change along its own voltage, the mean of the two paths, so that their sum
+/// is the change of the gate charge. The slope for the Newton iteration is
+/// that of the branch's own voltage.
+/// @param charge gives the GateCharge at (vgs, vgd)
+/// @param last the voltages of the accepted point, @param source and
+/// @param drain the histories of the charges of the two branches
+template <class Charge>
+std::array<core::Depletion, 2> split_gate_charge(const Charge& charge, const GateVoltages& now,
+                                                 const GateVoltages& last, const CapacitorHistory& source,
+                                                 const CapacitorHistory& drain) {
+    const GateCharge end = charge(now.gs, now.gd), start = charge(last.gs, last.gd);
+    const GateCharge source_first = charge(now.gs, last.gd), drain_first = charge(last.gs, now.gd);
+    return {{{source.last_voltage() + 0.5 * (end.q - drain_first.q + source_first.q - start.q),
+              0.5 * (end.gs + source_first.gs)},
+             {drain.last_voltage() + 0.5 * (end.q - source_first.q + drain_first.q - start.q),
+              0.5 * (end.gd + drain_first.gd)}}};
+}
+
 /// Stamp complex VCCS for AC analysis: the small-signal current gm × (vg - vs)
 /// from drain to source, the same for both polarities (stamp_vccs_3terminal)
 template<typename ComplexMatrix>

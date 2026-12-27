@@ -471,10 +471,7 @@ private:
     static constexpr Real kGateChargeWidth = 0.2;
     static constexpr Real kGateChargeLimit = 0.5;
 
-    // The charge of the gate and its derivatives by the two gate voltages
-    struct GateCharge {
-        Real q, gs, gd;
-    };
+    using GateCharge = device_utils::GateCharge;
 
     // Statz et al.: CGS belongs to the junction with the higher voltage, CGD
     // to the other, and the two change places smoothly over 1/ALPHA around
@@ -498,17 +495,9 @@ private:
                 slope * share + cgd * rest, slope * rest + cgd * share};
     }
 
-    // The gate charge is one function of two voltages. Its change since the
-    // last accepted point, from 0 at 0 V, goes to the gate-source and the
-    // gate-drain branch as in SPICE: each takes the change along its own
-    // voltage, the mean of the two paths, so that their sum is the change of
-    // the gate charge. The slope for the Newton iteration is that of the
-    // branch's own voltage.
     std::array<core::Depletion, 2> gate_branches(const BranchVoltages& v) const {
-        const GateCharge now = gate_charge(v.gs, v.gd), last = gate_charge(last_.gs, last_.gd);
-        const GateCharge source = gate_charge(v.gs, last_.gd), drain = gate_charge(last_.gs, v.gd);
-        return {{{cgs_hist_.last_voltage() + 0.5 * (now.q - drain.q + source.q - last.q), 0.5 * (now.gs + source.gs)},
-                 {cgd_hist_.last_voltage() + 0.5 * (now.q - source.q + drain.q - last.q), 0.5 * (now.gd + drain.gd)}}};
+        return device_utils::split_gate_charge([this](Real gs, Real gd) { return gate_charge(gs, gd); },
+                                               {v.gs, v.gd}, {last_.gs, last_.gd}, cgs_hist_, cgd_hist_);
     }
 
     // Statz uses the thermal voltage at 27 C for both Schottky junctions.
