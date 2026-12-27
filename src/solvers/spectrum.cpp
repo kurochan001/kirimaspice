@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <iterator>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -216,6 +217,60 @@ std::vector<Complex> amplitude_spectrum(std::span<const Complex> values, std::sp
         x[m] *= (m == 0 || 2 * m == n ? 1.0 : 2.0) / static_cast<Real>(n);
     }
     return x;
+}
+
+std::vector<Complex> amplitudes_at(std::span<const Real> frequencies, std::span<const Complex> values, Real step,
+                                   const SpectrumWindow& window) {
+    const std::size_t intervals = values.size() - 1;
+    const Complex mean = (std::accumulate(values.begin(), values.end(), Complex{}) - 0.5 * (values.front() + values.back())) /
+                         static_cast<Real>(intervals);
+    std::vector<Complex> x(values.begin(), values.end());
+    for (auto& value : x) value -= mean;
+    // The window is the same at both ends of the time
+    const auto factors = window.factors(intervals);
+    x.front() *= 0.5 * factors.back();
+    for (std::size_t k = 1; k <= intervals; ++k) x[k] *= factors[k - 1];
+    x.back() *= 0.5;
+
+    std::vector<Complex> out;
+    out.reserve(frequencies.size());
+    for (const Real frequency : frequencies) {
+        if (frequency == 0.0) {
+            out.push_back(mean);
+            continue;
+        }
+        const Real turn = -2.0 * std::numbers::pi * frequency * step;
+        const Complex one = std::polar(1.0, turn);
+        Complex sum, factor;
+        for (std::size_t k = 0; k <= intervals; ++k) {
+            constexpr std::size_t kExact = 64;  // the products between them keep 14 digits
+            factor = k % kExact == 0 ? std::polar(1.0, turn * static_cast<Real>(k)) : factor * one;
+            sum += x[k] * factor;
+        }
+        out.push_back(sum * (2.0 / static_cast<Real>(intervals)));
+    }
+    return out;
+}
+
+std::vector<Real> power_density(std::span<const Complex> amplitudes, std::size_t points, Real step) {
+    std::vector<Real> density;
+    density.reserve(amplitudes.size());
+    for (std::size_t m = 0; m < amplitudes.size(); ++m) {
+        const Real mean_square = std::norm(amplitudes[m]) * (m == 0 || 2 * m == points ? 1.0 : 0.5);
+        density.push_back(mean_square * static_cast<Real>(points) * step);
+    }
+    return density;
+}
+
+std::vector<Real> smoothed(std::span<const Real> values, std::size_t count) {
+    const std::size_t before = count / 2, after = count - before;  // [k - before, k + after)
+    std::vector<Real> means;
+    means.reserve(values.size());
+    for (std::size_t k = 0; k < values.size(); ++k) {
+        const auto some = values.subspan(k - std::min(before, k), std::min(k + after, values.size()) - (k - std::min(before, k)));
+        means.push_back(std::accumulate(some.begin(), some.end(), 0.0) / static_cast<Real>(some.size()));
+    }
+    return means;
 }
 
 }  // namespace kirimaspice::solvers

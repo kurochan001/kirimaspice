@@ -189,13 +189,13 @@ bool has_comma(const std::string& text) { return first_comma(text) != std::strin
 
 /// Functions of this file, in lower case, with one argument
 enum class WaveformFunction { LENGTH, MEAN, RUNNING_MEAN, NORMALIZED, LARGEST, SMALLEST, DEVIATION, INTEGRAL, SLOPE, CONTINUOUS_PHASE,
-                              MAGNITUDE, DECIBEL, PHASE, REAL_PART, IMAGINARY_PART, TIMES_I, CONJUGATE };
+                              GROUP_DELAY, MAGNITUDE, DECIBEL, PHASE, REAL_PART, IMAGINARY_PART, TIMES_I, CONJUGATE };
 std::optional<WaveformFunction> waveform_function(const std::string& name) {
     using enum WaveformFunction;
     static const std::map<std::string, WaveformFunction> kFunctions = {
         {"length", LENGTH}, {"mean", MEAN}, {"avg", RUNNING_MEAN}, {"norm", NORMALIZED}, {"vecmax", LARGEST}, {"maximum", LARGEST}, {"vecmin", SMALLEST},
         {"minimum", SMALLEST}, {"stddev", DEVIATION}, {"integ", INTEGRAL}, {"deriv", SLOPE}, {"cph", CONTINUOUS_PHASE},
-        {"cphase", CONTINUOUS_PHASE}, {"mag", MAGNITUDE}, {"magnitude", MAGNITUDE}, {"db", DECIBEL}, {"ph", PHASE},
+        {"cphase", CONTINUOUS_PHASE}, {"group_delay", GROUP_DELAY}, {"mag", MAGNITUDE}, {"magnitude", MAGNITUDE}, {"db", DECIBEL}, {"ph", PHASE},
         {"phase", PHASE}, {"real", REAL_PART}, {"re", REAL_PART}, {"imag", IMAGINARY_PART}, {"im", IMAGINARY_PART},
         {"j", TIMES_I}, {"conj", CONJUGATE}};
     const auto found = kFunctions.find(util::to_lower_copy(name));
@@ -214,7 +214,7 @@ bool is_range(const Part& index) { return has_comma(index.inside) || is_range_of
 
 /// Functions of ngspice that are not here, for the message
 bool is_unknown_waveform_function(const std::string& name) {
-    static constexpr std::array kNames = {"unwrap", "cvector", "vecd", "fft", "ifft", "group_delay",
+    static constexpr std::array kNames = {"unwrap", "cvector", "vecd", "fft", "ifft",
                                           "sortorder", "m3avg", "mtimeavg"};
     return std::ranges::any_of(kNames, [&](const char* known) { return util::equals_icase(name, known); });
 }
@@ -719,17 +719,22 @@ private:
             case IMAGINARY_PART: return changed(x, written, false, [](const Complex& z) { return Complex(z.imag()); });
             case CONJUGATE: return changed(x, written, true, [](const Complex& z) { return std::conj(z); });
             case TIMES_I: return times_i(x, written);
-            case CONTINUOUS_PHASE: {
-                // Without the jumps of 2 pi, from the first point on
-                Real before = 0.0;
-                bool first = true;
-                return changed(x, written, false, [&](const Complex& z) {
-                    Real phase = std::arg(z);
-                    if (!first) phase -= 2.0 * std::numbers::pi * std::round((phase - before) / (2.0 * std::numbers::pi));
-                    first = false;
-                    before = phase;
-                    return Complex(phase * radian);
-                });
+            case CONTINUOUS_PHASE: return changed(x, written, false, [&, phase = ContinuousPhase()](const Complex& z) mutable {
+                return Complex(phase(z) * radian);
+            });
+            case GROUP_DELAY: {
+                // -d phase / d omega, whatever the unit of phases
+                const auto scale = !x.waveform ? WaveformScale{} : x.scale ? *x.scale : sources_.plot(x.plot).scale();
+                if (!x.complex() || scale.name != "frequency" || x.waveform->values.size() < 2) {
+                    throw std::runtime_error(fmt::format("group_delay() takes a complex signal over the frequency, as v(b) of ac, and not {}",
+                                                         part.inside));
+                }
+                std::vector<Real> phases;
+                std::ranges::transform(x.waveform->values, std::back_inserter(phases), ContinuousPhase());
+                const auto slopes = slope(scale.x, phases);
+                std::vector<Complex> delays;
+                for (const Real one : slopes) delays.emplace_back(-one / (2.0 * std::numbers::pi));
+                return waveform_item(std::move(delays), false, x, written);
             }
             case MEAN: {
                 if (x.number) return number_item(*x.number, written);
@@ -789,6 +794,20 @@ private:
         }
         return number_item(value, written);
     }
+
+    /// The phase of one point after the other, without the jumps of 2 pi, from the first one on
+    class ContinuousPhase {
+    public:
+        Real operator()(const Complex& z) {
+            constexpr Real kTurn = 2.0 * std::numbers::pi;
+            const Real phase = std::arg(z);
+            before_ = before_ ? phase - kTurn * std::round((phase - *before_) / kTurn) : phase;
+            return *before_;
+        }
+
+    private:
+        std::optional<Real> before_;
+    };
 
     /// By trapezoids, 0 at the first point
     static std::vector<Real> integral(std::span<const Real> x, std::span<const Real> y) {

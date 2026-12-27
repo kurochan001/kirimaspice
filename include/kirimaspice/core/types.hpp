@@ -535,6 +535,8 @@ enum class ControlCommandType {
     SAVE,       ///< save <signal> ..., with those of .SAVE for the analyses from here on
     LINEARIZE,  ///< linearize [<signal> ...], a transient at even times
     FFT,        ///< fft <signal> ..., the spectra of a transient
+    PSD,        ///< psd <points> <signal> ..., their power densities
+    SPEC,       ///< spec <start> <stop> <step> <signal> ..., the spectra at these frequencies
     FOURIER     ///< fourier <frequency> <signal> ..., the table of .FOUR
 };
 

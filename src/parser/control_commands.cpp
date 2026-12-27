@@ -260,6 +260,9 @@ static ControlCommand parse_control_command(const std::string& line) {
     } else if (keyword == "OPTION" || keyword == "OPTIONS") {
         cmd.type = ControlCommandType::OPTION;
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "PSD" || keyword == "SPEC") {
+        cmd.type = keyword == "PSD" ? ControlCommandType::PSD : ControlCommandType::SPEC;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "SAVE" || keyword == "LINEARIZE" || keyword == "FFT" || keyword == "FOURIER") {
         cmd.type = keyword == "SAVE" ? ControlCommandType::SAVE : keyword == "LINEARIZE" ? ControlCommandType::LINEARIZE
                  : keyword == "FFT" ? ControlCommandType::FFT : ControlCommandType::FOURIER;
@@ -2817,13 +2820,47 @@ static std::vector<std::shared_ptr<const ComputedWaveform>> transient_waveforms(
     return waveforms;
 }
 
+// The frequencies of spec <start> <stop> <step>, with the limits of ngspice-47 (run 2026-12-27)
+static std::vector<Real> frequencies_of_spec(const std::vector<Real>& numbers, Real span, Real step_of_time) {
+    constexpr Real kRounding = 1e-6;
+    constexpr Real kMostFrequencies = 1e6;
+    const Real first = numbers[0], last = numbers[1], step = numbers[2];
+    const Real most = 0.5 / step_of_time, least = 1.0 / span;
+    if (!(first >= 0.0) || !(last >= first)) throw std::runtime_error(fmt::format("no frequencies rise from {:g} to {:g} Hz", first, last));
+    if (!(step >= least * (1.0 - kRounding))) {
+        throw std::runtime_error(fmt::format("the time of {:g} s tells frequencies apart that are {:g} Hz apart or more, and not {:g} Hz",
+                                             span, least, step));
+    }
+    if (last > most * (1.0 + kRounding)) {
+        throw std::runtime_error(fmt::format("{:g} Hz is above {:g} Hz, half the rate of the points", last, most));
+    }
+    const Real steps = std::floor((last - first) / step + kRounding);
+    if (steps >= kMostFrequencies) throw std::runtime_error(fmt::format("{:g} frequencies are more than {:g}", steps + 1.0, kMostFrequencies));
+    std::vector<Real> frequencies;
+    for (Real k = 0.0; k <= steps; ++k) frequencies.push_back(first + k * step);
+    return frequencies;
+}
+
 // fft <signal> ...: the spectra of the current transient, as a new plot. Its times are to be
 // even, where ngspice-47 takes any for even ones, without a message.
 static void add_spectrum(ControlBindings& bindings, const ControlCommand& cmd) {
+    const bool psd = cmd.type == ControlCommandType::PSD, spec = cmd.type == ControlCommandType::SPEC;
+    const char* command = psd ? "psd" : spec ? "spec" : "fft";
     auto args = cmd.args;
     if (!bindings.expand_arguments(args)) return;
-    if (args.empty()) {
-        spdlog::warn("fft takes signals, as in fft v(b)");
+    // Behind the numbers of the command stand the signals
+    std::vector<Real> numbers;
+    const std::size_t count = psd ? 1 : spec ? 3 : 0;
+    try {
+        while (numbers.size() < count && numbers.size() + 1 < args.size()) numbers.push_back(bindings.evaluate(args[numbers.size()]));
+    } catch (const std::exception&) {
+        numbers.clear();  // a signal
+    }
+    if (args.empty() || numbers.size() < count) {
+        spdlog::warn("{}: {}; left out", cmd.raw_command,
+                     psd    ? "psd takes the number of frequencies to average over and signals, as in psd 5 v(b)"
+                     : spec ? "spec takes the first and the last frequency, their step and signals, as in spec 0 10k 100 v(b)"
+                            : "fft takes signals, as in fft v(b)");
         return;
     }
     if (!current_transient(bindings, cmd.raw_command)) return;
@@ -2833,16 +2870,43 @@ static void add_spectrum(ControlBindings& bindings, const ControlCommand& cmd) {
                      cmd.raw_command, bindings.current->name);
         return;
     }
-    const auto waveforms = transient_waveforms(bindings, "fft", expression_arguments(args, 0));
+    const Real span = times.back() - times.front(), step = span / static_cast<Real>(times.size() - 1);
+    solvers::NamedResults spectrum{"frequency", {}, {}};
+    if (spec) {
+        try {
+            spectrum.frequencies = frequencies_of_spec(numbers, span, step);
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
+            return;
+        }
+    } else {
+        spectrum.frequencies = solvers::spectrum_frequencies(times.size(), step);
+    }
+    const auto waveforms = transient_waveforms(bindings, command, expression_arguments(args, count));
     if (waveforms.empty()) return;
     const auto window = bindings.window.factors(times.size());
-    solvers::NamedResults spectrum{
-        "frequency", solvers::spectrum_frequencies(times.size(), (times.back() - times.front()) / static_cast<Real>(times.size() - 1)), {}};
+    std::string powers;
     std::vector<std::string> signals;
     std::map<std::string, std::shared_ptr<const ComputedWaveform>> variables;
     for (const auto& waveform : waveforms) {
-        spectrum.signals.push_back(std::make_shared<ComputedWaveform>(
-            ComputedWaveform{waveform->title, solvers::amplitude_spectrum(waveform->values, window), true}));
+        ComputedWaveform values{waveform->title, {}, !psd};
+        if (spec) {
+            values.values = solvers::amplitudes_at(spectrum.frequencies, waveform->values, step, bindings.window);
+        } else {
+            values.values = solvers::amplitude_spectrum(waveform->values, window);
+        }
+        if (psd) {
+            const auto density = solvers::power_density(values.values, times.size(), step);
+            const Real power = std::accumulate(density.begin(), density.end(), 0.0) * spectrum.frequencies.at(1);
+            const bool signal = names_of_expression(waveform->title).one_signal;
+            const std::string unit = !signal ? "" : util::to_lower_copy(waveform->title).starts_with("i(") ? "A" : "V";
+            powers += fmt::format("psd {}: total power up to {:g} Hz = {:g}{}, its root {:g}{}\n", waveform->title, spectrum.frequencies.back(),
+                                  power, unit.empty() ? "" : " " + unit + "^2", std::sqrt(power), unit.empty() ? "" : " " + unit);
+            const auto means = solvers::smoothed(density, static_cast<std::size_t>(std::max(numbers.front(), 1.0)));
+            values.values.assign(means.begin(), means.end());
+            values.quantity = "notype";
+        }
+        spectrum.signals.push_back(std::make_shared<ComputedWaveform>(std::move(values)));
         signals.push_back(waveform->title);
         const auto names = names_of_expression(waveform->title);
         if (names.names.size() == 1 && names.names.front() == waveform->title) {
@@ -2853,7 +2917,9 @@ static void add_spectrum(ControlBindings& bindings, const ControlCommand& cmd) {
                               {ConvergenceStatus::SUCCESS, std::move(spectrum)}, std::move(signals));
     bindings.plot_variables[bindings.current->name].waveforms = std::move(variables);
     bindings.last_analysis = "spectrum";
-    spdlog::info("FFT: {} has {} frequencies, window {}", bindings.current->name, times.size() / 2 + 1, bindings.window.name);
+    if (psd) bindings.plots.back().type = bindings.current->type = "PSD";
+    if (!powers.empty()) bindings.write(powers);
+    spdlog::info("{}: {} has {} frequencies, window {}", command, bindings.current->name, bindings.result().points(), bindings.window.name);
 }
 
 // fourier <frequency> <signal> ...: the table of .FOUR for the current transient
@@ -3234,6 +3300,8 @@ static Flow execute_commands_range(
                 break;
 
             case ControlCommandType::FFT:
+            case ControlCommandType::PSD:
+            case ControlCommandType::SPEC:
                 add_spectrum(bindings, cmd);
                 break;
 

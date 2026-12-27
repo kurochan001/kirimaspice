@@ -62,6 +62,59 @@ class ControlSpectrum(unittest.TestCase):
             for value, exact in ((complex(*row[1:3]), sine + (0.5 if k == 0 else 0.0)), (complex(*row[3:5]), 0.5 * sine)):
                 self.assertAlmostEqual(abs(value - exact), 0.0, delta=2e-9, msg=str(row))
 
+    def test_the_power_density(self):
+        # 40 points of 25 us: lines at 250 Hz, and the squares of 0.5 V and 1 V sin have the means 0.25 and 0.5 V^2
+        commands = "tran 25u 3.975m\nset specwindow=none\npsd 1 v(a) v(b)*2\nsetplot\nset numdgt=12\nset wr_singlescale\nwrdata p.txt v(a) v(b)*2"
+        output, messages = self.run_deck(SINE, commands)
+        self.assertEqual(messages, [])
+        self.assertIn("sp1\ts (PSD)", output)
+        self.assertIn("psd v(a): total power up to 20000 Hz = 0.75 V^2, its root 0.866025 V\n", output)
+        self.assertIn("psd v(b)*2: total power up to 20000 Hz = 0.75, its root 0.866025\n", output)
+        rows = self.rows("p.txt")
+        self.assertEqual(len(rows), 81)
+        for k, row in enumerate(rows):
+            exact = {0: 0.25 / 250.0, 4: 0.5 / 250.0}.get(k, 0.0)
+            for value, expected in zip(row, (250.0 * k, exact, exact), strict=True):
+                self.assertAlmostEqual(value, expected, delta=2e-9 * max(1.0, expected))
+
+    def test_the_mean_of_a_power_density(self):
+        # A line of 1 mV^2/Hz at 0 Hz, and 2 mV^2/Hz at the line 4: the means of 5 and of 4 lines around each
+        for count, expected in ((5, [1 / 3, 1 / 4, 3 / 5, 2 / 5, 2 / 5, 2 / 5, 2 / 5, 0]), (4, [1 / 2, 1 / 3, 1 / 4, 2 / 4, 2 / 4, 2 / 4, 2 / 4, 0])):
+            commands = f"tran 25u 3.975m\nset specwindow=none\npsd {count} v(a)\nset numdgt=12\nwrdata m.txt v(a)"
+            self.assertEqual(self.run_deck(SINE, commands)[1], [])
+            for row, mean in zip(self.rows("m.txt"), expected):
+                self.assertAlmostEqual(row[1], 1e-3 * mean, delta=1e-10, msg=f"{count}: {row}")
+
+    def test_a_spectrum_at_given_frequencies(self):
+        # Four whole periods from the first point to the last. The mean stands at 0 Hz alone, also
+        # with a window: hanning gives half of the sine to its neighbours
+        for window, near in (("none", 0.0), ("hanning", 0.5), ("hamming", 0.46 / 0.54 / 2.0)):
+            commands = (f"tran 25u 4m\nset specwindow={window}\nspec 0 1500 250 v(a)\nset numdgt=12\nwrdata s.txt v(a)\n"
+                        "setplot tran1\nspec 300 1200 300 v(a)-0.5\nprint frequency[0] length(frequency)")
+            output, messages = self.run_deck(SINE, commands)
+            self.assertEqual(messages, [])
+            rows = self.rows("s.txt")
+            self.assertEqual([row[0] for row in rows], [250.0 * k for k in range(7)])
+            for row, exact in zip(rows, (0.5, 0.0, 0.0, 1j * near, -1j, 1j * near, 0.0), strict=True):
+                self.assertAlmostEqual(abs(complex(*row[1:]) - exact), 0.0, delta=1e-9, msg=f"{window} {row}")
+            self.assertEqual((self.value(output, "frequency[0]"), self.value(output, "length(frequency)")), (300.0, 4.0))
+
+    def test_what_psd_and_spec_refuse(self):
+        sine = "tran 25u 4m\n"
+        for commands, message in (
+                (sine + "psd v(a)", "psd v(a): psd takes the number of frequencies to average over and signals, as in psd 5 v(b); left out"),
+                (sine + "spec 0 1k v(a)", "spec 0 1k v(a): spec takes the first and the last frequency, their step and signals, "
+                                          "as in spec 0 10k 100 v(b); left out"),
+                (sine + "spec 0 1k 100 v(a)", "spec 0 1k 100 v(a): the time of 0.004 s tells frequencies apart that are 250 Hz apart or more, "
+                                              "and not 100 Hz; left out"),
+                (sine + "spec 0 30k 1k v(a)", "spec 0 30k 1k v(a): 30000 Hz is above 20000 Hz, half the rate of the points; left out"),
+                (sine + "spec 2k 1k 500 v(a)", "spec 2k 1k 500 v(a): no frequencies rise from 2000 to 1000 Hz; left out"),
+                ("op\npsd 1 v(a)", "psd 1 v(a): it takes the results of a transient, and the current plot is op1; left out")):
+            self.assertEqual(self.run_deck(SINE, commands)[1], [message])
+        for command in ("psd 1 v(a)", "spec 0 10k 1k v(a)"):  # the edges stand between the steps
+            (message,) = self.run_deck(PULSE, "tran 0.1m 1m\n" + command)[1]
+            self.assertIn("are not evenly spaced, so that it gives no spectrum: write linearize before it; left out", message)
+
     def test_the_window(self):
         # A sine that lies on a line: hanning gives half of it to each neighbour
         commands = "tran 25u 3.975m\n{}\nfft a\nprint mag(v(a))[3] mag(v(a))[4] mag(v(a))[5] vm(a)[6] mag(v(a))[7]"

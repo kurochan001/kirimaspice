@@ -284,3 +284,21 @@ TEST(ControlNamedResults, WhatMeasSpRefuses) {
     EXPECT_NE(message("noise v(b) V1 lin 1 1k 1k\nmeas noise m max onoise_spectrum").find("only .MEASURE TRAN, DC and AC are evaluated"),
               std::string::npos);
 }
+
+// -d phase / d omega of 1/(1 + jwRC) is RC/(1 + (wRC)^2), whatever the unit of phases
+TEST(ControlNamedResults, GroupDelay) {
+    const auto exact = [](Real f) {
+        const Real x = 2.0 * std::numbers::pi * f * 1e-4;
+        return 1e-4 / (1.0 + x * x);
+    };
+    const std::string ac = "ac lin 991 100 10k\n";
+    expect_relative(x_of(kLowPass, ac + "let x = group_delay(v(b))[90]"), exact(1e3), 1e-4);
+    expect_relative(x_of(kLowPass, ac + "set units=degrees\nlet x = group_delay(v(b))[90]"), exact(1e3), 1e-4);
+    // Behind an inverter the phase jumps by 2 pi on its way, which is no delay
+    expect_relative(x_of(kLowPass, ac + "let x = vecmin(group_delay(-v(b)^3))"), 3.0 * exact(1e4), 1e-3);
+    // The values of ngspice-47 (run 2026-12-27)
+    expect_relative(x_of(kLowPass, "ac dec 5 100 1Meg\nlet x = group_delay(v(b))[3]"), 9.382113e-05);
+    expect_relative(x_of(kLowPass, "ac dec 5 100 1Meg\nlet x = group_delay(v(b))[20]"), 2.931305e-11);
+    EXPECT_EQ(Commands(kLowPass, "op\nprint group_delay(v(b))").messages,
+              "print group_delay(v(b)): group_delay() takes a complex signal over the frequency, as v(b) of ac, and not v(b); left out\n");
+}

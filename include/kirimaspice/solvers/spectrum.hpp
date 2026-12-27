@@ -85,6 +85,24 @@ std::vector<Real> spectrum_frequencies(std::size_t points, Real step);
 /// with t from the first point on, and the mean at 0 Hz
 std::vector<Complex> amplitude_spectrum(std::span<const Complex> values, std::span<const Real> window);
 
+/// The same at any frequencies: over the whole time from the first value to the last
+/// one, by trapezoids, so that a sine of whole periods in it has its
+/// amplitude there and 0 at the others. The window has that time too, and is
+/// for the values without their mean, which stands at 0 Hz alone.
+/// @param step from one value to the next
+std::vector<Complex> amplitudes_at(std::span<const Real> frequencies, std::span<const Complex> values, Real step,
+                                   const SpectrumWindow& window);
+
+/// The one-sided power density at each of spectrum_frequencies(points, step), V^2/Hz
+/// for volts: its sum times the distance of the frequencies is the mean square of the
+/// values times the window
+/// @param amplitudes those of amplitude_spectrum
+std::vector<Real> power_density(std::span<const Complex> amplitudes, std::size_t points, Real step);
+
+/// The mean of `count` values around each one, from count / 2 before it on, and of
+/// those that are there near the ends
+std::vector<Real> smoothed(std::span<const Real> values, std::size_t count);
+
 /// X[m] = sum of x[k] exp(-2 pi i k m / n) for all n of them, for any n
 std::vector<Complex> discrete_fourier_transform(std::vector<Complex> x);
 
