@@ -51,7 +51,7 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 Three tables show at a glance what carries over. The ngspice columns are
 from its manual (version 42, Table 2.1, sections 2.2 and 11.2); the
 kirimaspice columns were checked by running v0.0.3 on 2026-12-26, and the row of `.CONTROL`
-with commit `947d53b` on 2026-12-27.
+with commit `448c8ad` on 2026-12-27.
 
 **First letters.** Look for the rows in bold: the letter exists in both
 programs and means another device.
