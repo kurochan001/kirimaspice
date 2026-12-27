@@ -617,6 +617,10 @@ add_executable(test_jfet unit/test_jfet.cpp)
 target_link_libraries(test_jfet PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_jfet PROPERTIES TIMEOUT 1200)
 
+add_executable(test_jfet_level2 unit/test_jfet_level2.cpp)
+target_link_libraries(test_jfet_level2 PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_jfet_level2 PROPERTIES TIMEOUT 1200)
+
 # VDMOS devices
 add_executable(test_vdmos unit/test_vdmos.cpp)
 target_link_libraries(test_vdmos PRIVATE kirimaspice_lib GTest::gtest_main)

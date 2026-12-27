@@ -75,6 +75,8 @@ enum class DeviceType {
     MOSFET_LEVEL3_P, ///< P-channel MOSFET Level 3
     JFET_N,    ///< N-channel JFET
     JFET_P,    ///< P-channel JFET
+    JFET_LEVEL2_N, ///< N-channel JFET Level 2 (Parker-Skellern)
+    JFET_LEVEL2_P, ///< P-channel JFET Level 2 (Parker-Skellern)
     VCVS,      ///< Voltage-controlled voltage source
     CCCS,      ///< Current-controlled current source
     VCCS,      ///< Voltage-controlled current source

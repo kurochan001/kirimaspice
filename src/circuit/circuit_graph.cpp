@@ -37,6 +37,7 @@
 #include "kirimaspice/devices/triac.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
 #include "kirimaspice/devices/jfet.hpp"        // Unified MESFET
+#include "kirimaspice/devices/jfet_level2.hpp"
 #include "kirimaspice/devices/vcvs.hpp"
 #include "kirimaspice/devices/cccs.hpp"
 #include "kirimaspice/devices/vccs.hpp"
@@ -1583,6 +1584,28 @@ void CircuitGraph::add_jfet(const std::string& name, const std::string& drain,
     }
     spdlog::debug("Added {}: {} D={} G={} S={} BETA={:.3e} VTO={:.3f} LAMBDA={:.3f}",
                   p_channel ? "JFET_P" : "JFET_N", name, drain, gate, source, beta, vto, lambda);
+}
+
+void CircuitGraph::add_jfet_level2(const std::string& name, const std::string& drain, const std::string& gate,
+                                   const std::string& source, bool p_channel, const devices::JfetLevel2Card& card,
+                                   Real size) {
+    const NodeId drain_id = add_node(drain), gate_id = add_node(gate), source_id = add_node(source);
+    devices::JfetLevel2::SlowNodes slow;
+    if (card.has_slow_voltages()) {
+        const NodeId gate_source = add_node(name + "#vgs");
+        slow.voltages = {gate_source, add_node(name + "#vgd")};
+    }
+    if (card.has_slow_power()) slow.power = add_node(name + "#power");
+    const DeviceId id = next_device_id_++;
+    const auto device = std::make_shared<devices::JfetLevel2>(id, name, p_channel, drain_id, gate_id, source_id, slow,
+                                                              card, size);
+    register_device(name, device);
+    const auto connect = [&](NodeId a, NodeId b) {
+        if (auto [edge, success] = boost::add_edge(a, b, graph_); success) graph_[edge].device_id = id;
+    };
+    connect(drain_id, gate_id);
+    connect(gate_id, source_id);
+    for (std::size_t k = 3; k < device->nodes().size(); ++k) connect(device->nodes()[k], NODE_GND);
 }
 
 void CircuitGraph::add_mesfet_n(const std::string& name,

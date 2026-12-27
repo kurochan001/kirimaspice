@@ -7,6 +7,7 @@
 
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/diode.hpp"
+#include "kirimaspice/devices/jfet_level2.hpp"
 #include "kirimaspice/devices/piecewise_diode.hpp"
 #include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
@@ -597,9 +598,35 @@ void parse_triac_device(const std::vector<std::string>& tokens, const std::strin
                  dev_name, mt2, mt1, gate, vbo, igt, ih, vgt, ron, vtm, dv_dt);
 }
 
+// The values of an NJF or PJF card with LEVEL=2, but RD and RS; the names that
+// the model does not have go to `unused`
+static devices::JfetLevel2Card read_jfet_level2_card(const ModelDefinition& model, std::vector<std::string>& unused) {
+    using Card = devices::JfetLevel2Card;
+    static const std::map<std::string, Real Card::*> values{
+        {"beta", &Card::beta},   {"vto", &Card::vto},     {"vt0", &Card::vto},     {"lambda", &Card::lambda},
+        {"vbi", &Card::vbi},     {"pb", &Card::vbi},      {"p", &Card::p},         {"q", &Card::q},
+        {"xi", &Card::xi},       {"mxi", &Card::mxi},     {"z", &Card::z},         {"vst", &Card::vst},
+        {"mvst", &Card::mvst},   {"lfgam", &Card::lfgam}, {"lfg1", &Card::lfg1},   {"lfg2", &Card::lfg2},
+        {"hfg1", &Card::hfg1},   {"hfg2", &Card::hfg2},   {"hfeta", &Card::hfeta}, {"hfe1", &Card::hfe1},
+        {"hfe2", &Card::hfe2},   {"taug", &Card::taug},   {"delta", &Card::delta}, {"taud", &Card::taud},
+        {"is", &Card::is},       {"n", &Card::n},         {"ibd", &Card::ibd},     {"vbd", &Card::vbd},
+        {"cgs", &Card::cgs},     {"cgd", &Card::cgd},     {"cds", &Card::cds},     {"fc", &Card::fc},
+        {"xc", &Card::xc},       {"acgam", &Card::acgam}, {"kf", &Card::kf},       {"af", &Card::af}};
+    Card card;
+    for (const auto& [key, value] : model.params) {
+        if (const auto entry = values.find(key); entry != values.end()) card.*entry->second = value;
+        else if (key == "hfgam") card.hfgam = value;
+        else if (key == "tnom") card.tnom = core::celsius_to_kelvin(value);
+        // VER is the version of the card, for its reader
+        else if (key != "level" && key != "rd" && key != "rs" && key != "ver") unused.push_back(key);
+    }
+    return card;
+}
+
 // A JFET, J<name> <drain> <gate> <source> <model> [<area>], with the model of an
-// NJF or PJF card (devices::JFET, ngspice's level 1). The area multiplies
-// BETA, IS, CGS and CGD, as in SPICE. A card parameter the device does not
+// NJF or PJF card: ngspice's level 1 (devices::JFET) or level 2
+// (devices::JfetLevel2). The area multiplies the currents and the
+// capacitances, as in SPICE. A card parameter the device does not
 // use is named in a warning (warn_unused_card_names), as are the tokens
 // after the area (OFF, IC=, TEMP=), which the device does not take either.
 void parse_jfet_device(const std::vector<std::string>& tokens, const std::string& dev_name,
@@ -617,45 +644,52 @@ void parse_jfet_device(const std::vector<std::string>& tokens, const std::string
         throw ParseError(fmt::format("Model {} is not a JFET model (NJF or PJF)", model_name),
                          state.line_number);
     }
+    const auto card_value = [&](const char* key, Real otherwise) {
+        const auto given = model->params.find(key);
+        return given == model->params.end() ? otherwise : given->second;
+    };
+    const Real level = card_value("level", 1.0);
+    std::vector<std::string> unused;
     Real beta = 1e-4, vto = -2.0, lambda = 0.0, is = 1e-14, n = 1.0, cgs = 0.0, cgd = 0.0;
     Real pb = 1.0, fc = 0.5, tnom = 300.15, eg = 1.11;
-    // RD and RS, in series with the drain and the source. VTO moves with
-    // the temperature by VTOTC, or by -TCV when the card has no VTOTC; BETA
+    // RD and RS, in series with the drain and the source
+    const Real rd = card_value("rd", 0.0), rs = card_value("rs", 0.0);
+    // VTO moves with the temperature by VTOTC, or by -TCV when the card has no VTOTC; BETA
     // by BETATCE, or by BEX when the card has no BETATCE (a coefficient
     // given as 0 counts as given), as in ngspice-45.2 (run 2026-11-28)
-    Real rd = 0.0, rs = 0.0, tcv = 0.0, bex = 0.0;
+    Real tcv = 0.0, bex = 0.0;
     std::optional<Real> vtotc, betatce;
     Real kf = 0.0, af = 1.0, doping_tail = 1.0;
-    std::vector<std::string> unused;
-    for (const auto& [key, value] : model->params) {
-        if (key == "beta") beta = value;
-        else if (key == "vto") vto = value;
-        else if (key == "lambda") lambda = value;
-        else if (key == "kf") kf = value;
-        else if (key == "af") af = value;
-        else if (key == "is") is = value;
-        else if (key == "n") n = value;
-        else if (key == "cgs") cgs = value;
-        else if (key == "cgd") cgd = value;
-        else if (key == "pb") pb = value;
-        else if (key == "fc") fc = value;
-        else if (key == "tnom") tnom = core::celsius_to_kelvin(value);
-        else if (key == "eg") eg = value;
-        else if (key == "rd")
-            rd = value;
-        else if (key == "rs")
-            rs = value;
-        else if (key == "tcv")
-            tcv = value;
-        else if (key == "vtotc")
-            vtotc = value;
-        else if (key == "bex")
-            bex = value;
-        else if (key == "betatce")
-            betatce = value;
-        else if (key == "level" && value == 1.0) {}
-        else if (key == "b") doping_tail = value;
-        else unused.push_back(key);
+    std::optional<devices::JfetLevel2Card> level2;
+    if (level == 2.0) {
+        level2 = read_jfet_level2_card(*model, unused);
+    } else {
+        for (const auto& [key, value] : model->params) {
+            if (key == "beta") beta = value;
+            else if (key == "vto") vto = value;
+            else if (key == "lambda") lambda = value;
+            else if (key == "kf") kf = value;
+            else if (key == "af") af = value;
+            else if (key == "is") is = value;
+            else if (key == "n") n = value;
+            else if (key == "cgs") cgs = value;
+            else if (key == "cgd") cgd = value;
+            else if (key == "pb") pb = value;
+            else if (key == "fc") fc = value;
+            else if (key == "tnom") tnom = core::celsius_to_kelvin(value);
+            else if (key == "eg") eg = value;
+            else if (key == "tcv")
+                tcv = value;
+            else if (key == "vtotc")
+                vtotc = value;
+            else if (key == "bex")
+                bex = value;
+            else if (key == "betatce")
+                betatce = value;
+            else if ((key == "level" && value == 1.0) || key == "rd" || key == "rs") {}
+            else if (key == "b") doping_tail = value;
+            else unused.push_back(key);
+        }
     }
     warn_unused_card_names(state, "JFET model " + model_name, unused);
     if (rd < 0.0 || rs < 0.0) {
@@ -684,10 +718,14 @@ void parse_jfet_device(const std::vector<std::string>& tokens, const std::string
         // resistor from each terminal to its node; the area and M divide them
         const auto [drain, source] = state.circuit->add_fet_contacts(dev_name, tokens[1], tokens[3],
                                                                    rd / size, rs / size);
-        state.circuit->add_jfet(dev_name, drain, tokens[2], source,
-                                model->device_type == DeviceType::JFET_P, beta, vto, lambda, is, n,
-                                cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce,
-                                kf, af, doping_tail);
+        const bool p_channel = model->device_type == DeviceType::JFET_P;
+        if (level2) {
+            state.circuit->add_jfet_level2(dev_name, drain, tokens[2], source, p_channel, *level2, size);
+        } else {
+            state.circuit->add_jfet(dev_name, drain, tokens[2], source, p_channel, beta, vto, lambda, is, n,
+                                    cgs, cgd, pb, fc, tnom, eg, vtotc ? *vtotc : -tcv, bex, betatce,
+                                    kf, af, doping_tail);
+        }
         state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
     } catch (const std::runtime_error& e) {
         throw ParseError(fmt::format("{}: {}", dev_name, e.what()), state.line_number);

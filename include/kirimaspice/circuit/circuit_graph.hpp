@@ -40,6 +40,7 @@ struct DiodeParams;
 struct PiecewiseDiodeParams;
 struct PowerMosfetParams;
 struct HeatPathCard;
+struct JfetLevel2Card;
 // MOSFET_N and MOSFET_P are type aliases defined in mosfet_level1.hpp
 class TLineLossless;
 class TLineLossy;
@@ -985,6 +986,13 @@ public:
                   Real vto_per_kelvin = 0.0, Real bex = 0.0,
                   std::optional<Real> betatce = std::nullopt, Real kf = 0.0, Real af = 1.0,
                   Real doping_tail = 1.0);
+
+    /// Add a JFET of level 2 (devices::JfetLevel2) and the nodes of its
+    /// averages, <name>#vgs, <name>#vgd and <name>#power, where its card has them
+    /// @param size the area factor times M
+    void add_jfet_level2(const std::string& name, const std::string& drain, const std::string& gate,
+                         const std::string& source, bool p_channel, const devices::JfetLevel2Card& card,
+                         Real size);
 
     /// Add N-channel MESFET (Metal-Semiconductor FET)
     /// Netlist: Z<name> <drain> <gate> <source> <model_name> [params]
