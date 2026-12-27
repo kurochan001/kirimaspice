@@ -301,6 +301,7 @@ build/kirimaspice examples/test_simple_divider.sp
 - [リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)：オプション、素子、ディレクティブ、出力形式、C のインターフェース
 - [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)：MNA、スタンプ、ニュートン法、時間積分、誤差推定を RC 回路で追う
 - [デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)：kirimasim の SystemVerilog の信号と SPICE の節点のつなぎ方と、M1〜M5 の結果
+- [ネットリストの回路を JSON で出す](docs/INSPECT.ja.md)：回路図を描くプログラムのための、`kirimaspice inspect` の出力
 - [ngspice からの移行](docs/PORTING.ja.md)：同じ点と、ネットリストの確認項目
 - [用語集](docs/GLOSSARY.ja.md)：文書で使う用語
 - [FAQ](docs/FAQ.ja.md)：ビルドとネットリストの実行から、協調シミュレーション、貢献まで、よくある質問。短い答えの一覧表つき

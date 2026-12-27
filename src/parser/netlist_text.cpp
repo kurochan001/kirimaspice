@@ -40,7 +40,8 @@ std::string without_carriage_returns(std::string text) {
     return text;
 }
 
-static std::string_view statement_of(std::string_view line) {
+// A physical line without its comment
+std::string_view statement_of(std::string_view line) {
     // A semicolon ends even a quoted expression. The other markers must
     // start a word outside quotes and braces, and '$' must stand alone
     // so that the control language can still expand $name and $&name.
@@ -73,7 +74,7 @@ static std::string_view statement_of(std::string_view line) {
 // The micro sign behind a number, 10µ, as the scale factor u: in UTF-8, where
 // the Greek letter looks the same, and in Latin-1, as LTspice wrote it. The
 // names of nodes and elements keep theirs.
-static std::string with_letter_for_micro(std::string_view line) {
+std::string with_letter_for_micro(std::string_view line) {
     std::string out;
     out.reserve(line.size());
     for (std::size_t i = 0; i < line.size(); ++i) {
@@ -115,15 +116,19 @@ std::string without_comments(std::string_view text, bool has_title) {
 // The points of a PWL waveform in a file, as they stand in a netlist: numbers
 // between blanks, commas or line ends. A line that starts with '*', ';' or '#'
 // is a comment.
-static std::string waveform_file_points(const std::filesystem::path& path, std::size_t line_number) {
+static std::string waveform_file_points(const std::filesystem::path& path, std::size_t line_number, SourceLines* source) {
     std::error_code ec;
     std::ifstream file(path);
     if (!std::filesystem::is_regular_file(path, ec) || !file) {
         throw ParseError(fmt::format("PWL FILE: cannot open '{}'", path.string()), line_number);
     }
+    std::ostringstream bytes;
+    bytes << file.rdbuf();
+    if (source) source->add(std::filesystem::canonical(path), bytes.str());
+    std::istringstream text(bytes.str());
     std::string points;
     std::size_t numbers = 0;
-    for (std::string line; std::getline(file, line);) {
+    for (std::string line; std::getline(text, line);) {
         std::ranges::replace(line, ',', ' ');
         util::trim_inplace(line);
         if (line.empty() || std::strchr("*;#", line.front())) continue;
@@ -143,7 +148,7 @@ static std::string waveform_file_points(const std::filesystem::path& path, std::
 // PWL(FILE="<path>"), in place of the name of its file, as LTspice and PSpice
 // read them. A relative path starts at `dir`, the directory of the netlist or
 // of the included file that has the line, as that of .INCLUDE does.
-std::string with_waveform_files(const std::string& content, const std::filesystem::path& dir) {
+std::string with_waveform_files(const std::string& content, const std::filesystem::path& dir, SourceLines* source) {
     static const std::regex form(R"re((\bPWL)\s*(\()?\s*FILE(?:\s*=\s*|\s+)("[^"]*"|'[^']*'|[^\s()"']+)\s*(\))?)re",
                                  std::regex::icase);
     std::istringstream input(content);
@@ -158,8 +163,9 @@ std::string with_waveform_files(const std::string& content, const std::filesyste
             std::string name = found[3];
             if (name.front() == '"' || name.front() == '\'') name = name.substr(1, name.size() - 2);
             const std::filesystem::path path(name);
+            if (source) source->at = source->lines.at(number - 1);
             line = found.prefix().str() + "PWL(" +
-                waveform_file_points(path.is_absolute() ? path : dir / path, number) + ")" + found.suffix().str();
+                waveform_file_points(path.is_absolute() ? path : dir / path, number, source) + ")" + found.suffix().str();
         }
         out += line;
         out += '\n';
@@ -167,11 +173,29 @@ std::string with_waveform_files(const std::string& content, const std::filesyste
     return out;
 }
 
-// The text of a netlist or of a file that it includes, from the directory `dir`
-std::string read_netlist_file(std::ifstream& file, const std::filesystem::path& dir, bool has_title) {
+std::size_t SourceLines::add(const std::filesystem::path& path, std::string bytes) {
+    std::error_code ec;
+    auto canonical = std::filesystem::weakly_canonical(path, ec);
+    const auto known = std::ranges::find(files, canonical, &File::canonical);
+    if (known != files.end()) return static_cast<std::size_t>(known - files.begin());
+    files.push_back({path, std::move(canonical), std::move(bytes)});
+    return files.size() - 1;
+}
+
+// The text of a netlist or of a file that it includes. `source`, if given,
+// gets the file, and its lines become those of `source`.
+std::string read_netlist_file(std::ifstream& file, const std::filesystem::path& path, bool has_title, SourceLines* source) {
     std::stringstream buffer;
     buffer << file.rdbuf();
-    return with_waveform_files(without_comments(without_carriage_returns(buffer.str()), has_title), dir);
+    std::string text = buffer.str();
+    if (source) {
+        const auto count = static_cast<std::size_t>(std::ranges::count(text, '\n')) + 1;
+        const std::size_t index = source->add(path, text);
+        source->lines.clear();
+        for (std::size_t number = 1; number <= count; ++number) source->lines.push_back({index, number});
+    }
+    return with_waveform_files(without_comments(without_carriage_returns(std::move(text)), has_title),
+                               path.has_parent_path() ? path.parent_path() : std::filesystem::current_path(), source);
 }
 
 // Preprocess continuation lines
@@ -685,8 +709,10 @@ std::string preprocess_includes(
     const std::string& content,
     const std::filesystem::path& base_path,
     std::set<std::filesystem::path>& included_files,
-    int depth)
+    int depth,
+    SourceLines* source)
 {
+    const auto lines_of_content = source ? std::exchange(source->lines, {}) : std::vector<SourceLines::Line>{};
     // Depth limit: 10 levels max (ngspice-compatible)
     constexpr int MAX_INCLUDE_DEPTH = 10;
     if (depth > MAX_INCLUDE_DEPTH) {
@@ -701,6 +727,7 @@ std::string preprocess_includes(
 
     while (std::getline(input, line)) {
         ++line_number;
+        if (source) source->at = lines_of_content.at(static_cast<std::size_t>(line_number) - 1);
 
         std::string trimmed = line;
         trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
@@ -784,8 +811,10 @@ std::string preprocess_includes(
                         line_number);
                 }
 
+                std::vector<SourceLines::Line> before;
+                if (source) before.swap(source->lines);
                 const std::string include_content =
-                    anchor_library_paths(read_netlist_file(include_file, canonical_path.parent_path(), false),
+                    anchor_library_paths(read_netlist_file(include_file, canonical_path, false, source),
                                          canonical_path.parent_path());
 
                 spdlog::debug("Including file: {} (depth {})", canonical_path.string(), depth);
@@ -798,8 +827,13 @@ std::string preprocess_includes(
                     include_content,
                     canonical_path.parent_path(),  // Base path for included file
                     included_files,
-                    depth + 1
+                    depth + 1,
+                    source
                 );
+                if (source) {
+                    before.insert(before.end(), source->lines.begin(), source->lines.end());
+                    source->lines = std::move(before);
+                }
 
                 // Remove from set (allow re-including from different branches)
                 included_files.erase(canonical_path);
@@ -814,6 +848,7 @@ std::string preprocess_includes(
 
         // Not an .INCLUDE directive, output as-is
         output << line << '\n';
+        if (source) source->lines.push_back(*source->at);
     }
 
     return output.str();
@@ -1163,8 +1198,11 @@ std::string preprocess_conditionals(
 /// Searches for .LIB section_name ... .ENDL blocks
 static std::string extract_lib_section(
     const std::string& content,
-    const std::string& section_name)
+    const std::string& section_name,
+    std::vector<SourceLines::Line>* lines)
 {
+    const auto lines_of_content = lines ? std::exchange(*lines, {}) : std::vector<SourceLines::Line>{};
+    std::size_t number = 0;
     std::istringstream input(content);
     std::ostringstream output;
     std::string line;
@@ -1172,6 +1210,7 @@ static std::string extract_lib_section(
     bool found_section = false;
 
     while (std::getline(input, line)) {
+        ++number;
         const std::string trimmed = util::trim_copy(line);
 
         // Check for .LIB directive
@@ -1214,6 +1253,7 @@ static std::string extract_lib_section(
         // Output lines inside the target section
         if (inside_section) {
             output << line << '\n';
+            if (lines) lines->push_back(lines_of_content.at(number - 1));
         }
     }
 
@@ -1230,8 +1270,10 @@ std::string preprocess_lib_sections(
     const std::string& content,
     const std::filesystem::path& base_path,
     LibraryChain& inserting,
-    int depth)
+    int depth,
+    SourceLines* source)
 {
+    const auto lines_of_content = source ? std::exchange(source->lines, {}) : std::vector<SourceLines::Line>{};
     // Depth limit: 10 levels max (ngspice-compatible)
     constexpr int MAX_LIB_DEPTH = 10;
     if (depth > MAX_LIB_DEPTH) {
@@ -1246,6 +1288,7 @@ std::string preprocess_lib_sections(
 
     while (std::getline(input, line)) {
         ++line_number;
+        if (source) source->at = lines_of_content.at(static_cast<std::size_t>(line_number) - 1);
 
         std::string trimmed = line;
         trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
@@ -1337,14 +1380,17 @@ std::string preprocess_lib_sections(
                         line_number);
                 }
 
-                std::string file_content = read_netlist_file(lib_file, canonical_path.parent_path(), false);
+                std::vector<SourceLines::Line> before;
+                if (source) before.swap(source->lines);
+                std::string file_content = read_netlist_file(lib_file, canonical_path, false, source);
+                if (source) source->at = lines_of_content.at(static_cast<std::size_t>(line_number) - 1);
 
                 // Extract section if specified
                 if (!section_name.empty()) {
                     spdlog::debug("Loading library section '{}' from: {} (depth {})",
                                 section_name, canonical_path.string(), depth);
                     try {
-                        file_content = extract_lib_section(file_content, section_name);
+                        file_content = extract_lib_section(file_content, section_name, source ? &source->lines : nullptr);
                     } catch (const std::exception& e) {
                         throw ParseError(
                             fmt::format("Failed to extract section '{}' from '{}': {}",
@@ -1364,8 +1410,13 @@ std::string preprocess_lib_sections(
                     file_content,
                     canonical_path.parent_path(),
                     inserting,
-                    depth + 1);
+                    depth + 1,
+                    source);
                 inserting.erase(key);
+                if (source) {
+                    before.insert(before.end(), source->lines.begin(), source->lines.end());
+                    source->lines = std::move(before);
+                }
 
                 // Output processed content
                 output << processed_content;
@@ -1376,6 +1427,7 @@ std::string preprocess_lib_sections(
 
         // Regular line - output as-is
         output << line << '\n';
+        if (source) source->lines.push_back(*source->at);
     }
 
     return output.str();

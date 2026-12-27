@@ -7,6 +7,7 @@
 #include "kirimaspice/analysis/wcase_analyzer.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
+#include "kirimaspice/parser/inspect.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
@@ -1285,7 +1286,10 @@ static std::uint32_t read_positive_integer_option(const std::string& value,
 }
 
 static void print_usage(std::ostream& os, const char* program) {
-    os << "\nUsage: " << program << " [options] <netlist.cir>\n\n";
+    os << "\nUsage: " << program << " [options] <netlist.cir>\n"
+       << "       " << program << " inspect --format=json [--log-level <level>] <netlist.cir>\n\n"
+       << "inspect writes the circuit of the netlist to standard output for another program,\n"
+       << "without solving anything (docs/INSPECT.md).\n\n";
     os << "Options:\n";
     os << "  (an option with a value also takes it as <option>=<value>)\n";
     os << "  -h, --help                  Show this help message and exit\n";
@@ -1298,6 +1302,63 @@ static void print_usage(std::ostream& os, const char* program) {
     os << "  --wav-out <file>            Write WAV audio output (TRAN only, default: 44.1kHz 16-bit)\n";
     os << "  --wav-sample-rate <Hz>      Set WAV sample rate in Hz (default: 44100)\n";
     os << "  --wav-bits <N>              Set WAV bit depth: 8, 16, 24, or 32 (default: 16)\n\n";
+}
+
+static void set_log_level(const std::string& name) {
+    static const std::map<std::string, spdlog::level::level_enum> kLevels = {
+        {"error", spdlog::level::err}, {"warning", spdlog::level::warn},
+        {"info", spdlog::level::info}, {"debug", spdlog::level::debug}};
+    const auto level = kLevels.find(name);
+    if (level == kLevels.end()) {
+        throw std::invalid_argument("--log-level must be error, warning, info or debug");
+    }
+    spdlog::set_level(level->second);
+}
+
+// kirimaspice inspect --format=json [--log-level <level>] <netlist.cir>
+static int run_inspect(int argc, char* argv[]) {
+    spdlog::set_level(spdlog::level::warn);
+    std::string netlist, format;
+    try {
+        for (int i = 2; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (!arg.starts_with('-')) {
+                if (!netlist.empty()) throw std::invalid_argument("more than one netlist: " + netlist + " and " + arg);
+                netlist = arg;
+                continue;
+            }
+            const auto eq = arg.find('=');
+            const std::string name = arg.substr(0, eq);
+            if (name != "--format" && name != "--log-level") {
+                throw std::invalid_argument("inspect has no option " + arg + " (see --help)");
+            }
+            if (eq == std::string::npos && i + 1 >= argc) throw std::invalid_argument(name + " requires a value");
+            const std::string value = eq == std::string::npos ? argv[++i] : arg.substr(eq + 1);
+            if (name == "--log-level") {
+                set_log_level(value);
+            } else {
+                format = value;
+            }
+        }
+        if (format != "json") throw std::invalid_argument("inspect needs --format=json");
+        if (netlist.empty()) throw std::invalid_argument("no netlist given");
+    } catch (const std::invalid_argument& e) {
+        spdlog::error("Invalid command-line option: {}", e.what());
+        return kExitInputError;
+    }
+    try {
+        const auto inspection = parser::inspect_netlist(netlist);
+        if (inspection.error) spdlog::error("Error: {}", *inspection.error);
+        std::cout << inspection.json << "\n";
+        if (!std::cout.flush()) {
+            spdlog::error("Error: Failed to write the results to standard output");
+            return kExitInputError;
+        }
+        return inspection.error ? kExitInputError : 0;
+    } catch (const std::exception& e) {
+        spdlog::error("Internal error: {}", e.what());
+        return kExitInternalError;
+    }
 }
 
 int main(int argc, char* argv[]) {
@@ -1322,6 +1383,9 @@ int main(int argc, char* argv[]) {
             return 0;
         }
     }
+
+    // Only as the first word: a netlist of that name is ./inspect
+    if (argc > 1 && std::string(argv[1]) == "inspect") return run_inspect(argc, argv);
 
     std::string netlist_file;
     std::optional<std::string> output_file;
@@ -1369,14 +1433,7 @@ int main(int argc, char* argv[]) {
                 throw std::invalid_argument(name + " requires a value");
             }
             if (name == "--log-level") {
-                static const std::map<std::string, spdlog::level::level_enum> kLevels = {
-                    {"error", spdlog::level::err}, {"warning", spdlog::level::warn},
-                    {"info", spdlog::level::info}, {"debug", spdlog::level::debug}};
-                const auto level = kLevels.find(*value);
-                if (level == kLevels.end()) {
-                    throw std::invalid_argument("--log-level must be error, warning, info or debug");
-                }
-                spdlog::set_level(level->second);
+                set_log_level(*value);
             } else if (name == "-o") {
                 output_file = *value;
             } else if (name == "--raw-out") {

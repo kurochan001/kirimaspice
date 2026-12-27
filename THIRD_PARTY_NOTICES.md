@@ -30,6 +30,7 @@ These are compiled into the library `kirimaspice_lib`, and from it into the
 | Boost (Graph and the Boost libraries it needs) | 1.86.0, `boost-1.86.0-cmake.tar.xz` (SHA-256 `2c5ec5edcdff47ff55e27ed9560b0a0b94b07bd07ed9928b476150e16b0efc57`) | BSL-1.0 | In the headers of the files | https://github.com/boostorg/boost |
 | Zstandard (used by the SSF writer) | v1.5.6 (`794ea1b0afca0f020f4e57b6732332231fb23c70`) | BSD-3-Clause (offered as BSD-3-Clause or GPL-2.0; used under BSD-3-Clause) | Copyright (c) Meta Platforms, Inc. and affiliates. | https://github.com/facebook/zstd |
 | NLopt, built with `NLOPT_LUKSAN=OFF` | v2.11.0 (`88c424d4f458412787df96fcc95218acbca224fd`) | MIT; its SLSQP code is BSD-3-Clause | Copyright (c) 2007-2024 Massachusetts Institute of Technology, and the authors named in the notices of its algorithms | https://github.com/stevengj/nlopt |
+| JSON for Modern C++ (used by the command `inspect` and by one test) | v3.11.3 (`9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03`) | MIT | Copyright (c) 2013-2022 Niels Lohmann | https://github.com/nlohmann/json |
 
 ## Linked dynamically from the system
 
@@ -72,7 +73,6 @@ license is that of the compiler's runtime library and was not checked here.
 | Component | Version | License | Copyright | Source |
 | --- | --- | --- | --- | --- |
 | GoogleTest | v1.14.0 (`f8d7d77c06936315286eb55f8de22cd23c188571`) | BSD-3-Clause | Copyright 2008, Google Inc. | https://github.com/google/googletest |
-| JSON for Modern C++ (used by one test) | v3.11.3 (`9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03`) | MIT | Copyright (c) 2013-2022 Niels Lohmann | https://github.com/nlohmann/json |
 | Google Benchmark (only with `BUILD_BENCHMARKS=ON`) | v1.8.3 (`344117638c8ff7e239044fd0fa7085839fc03021`) | Apache-2.0 (its `LICENSE`) | The authors listed in its `AUTHORS` file | https://github.com/google/benchmark |
 
 Some tests run `ngspice` when it is installed and are skipped otherwise. The

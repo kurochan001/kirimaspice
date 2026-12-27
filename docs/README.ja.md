@@ -26,6 +26,7 @@
 | デバイスモデルに雑音、電荷、温度は入っている？ | [素子のモデルに含まれるもの](REFERENCE_MANUAL.ja.md#素子のモデルに含まれるもの) | [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#デバイスモデル) |
 | ネットリストの中で解析を繰り返し、結果を使って計算するには？ | [ユーザーマニュアル：結果を使って計算する](USER_MANUAL.ja.md#結果を使って計算する) | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う) |
 | 波形の高調波やスペクトルを求めるには？ | [FAQ](FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める) |
+| ほかのプログラムからネットリストの回路を読むには？ | [回路を JSON で出す](INSPECT.ja.md) | |
 | Python から動かすには？ | [ユーザーマニュアル：Python のツール](USER_MANUAL.ja.md#python-のツールを使う) | |
 | コードはどう組み立てられている？ | [設計](ARCHITECTURE.ja.md) | |
 | コードを変え、テストし、push するには？ | [開発](DEVELOPMENT.ja.md) | [CONTRIBUTING](../CONTRIBUTING.ja.md)、[CLAUDE.md](../CLAUDE.ja.md) |
@@ -46,6 +47,7 @@
 - [過渡解析](TRANSIENT_ANALYSIS.ja.md)（草案）：過渡解析の設定の選び方と、波形の精度の確かめ方。
 - [デジタル・アナログ混在シミュレーション](MIXED_SIGNAL.ja.md)：kirimasim の SystemVerilog の信号と
   SPICE の節点のつなぎ方と、M1〜M5 の結果。
+- [ネットリストの回路を JSON で出す](INSPECT.ja.md)：回路図を描くプログラムのための、`kirimaspice inspect` の出力。
 - [ngspice からの移行](PORTING.ja.md)：同じ点、コマンドの対応、ネットリストの確認項目。
 - [FAQ](FAQ.ja.md) と[用語集](GLOSSARY.ja.md)：よくある質問と、文書で使う用語。
 - [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md)：間違っていることや足りないことと、それぞれを測ったコミット。

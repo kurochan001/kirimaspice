@@ -26,6 +26,7 @@
 namespace kirimaspice::parser {
 
 struct AlteredModel;
+struct InspectedLines;
 class TimedSourceWaveform;
 
 // The parameter with the temperature of the circuit in degrees Celsius
@@ -37,6 +38,7 @@ struct ParseState {
     circuit::CircuitGraph* circuit = nullptr;
     ExpressionEvaluator* evaluator = nullptr;
     SimulationConfig* config = nullptr;  // NEW: Simulation configuration
+    InspectedLines* inspected = nullptr;  // of the command inspect
     std::size_t line_number = 1;
 
     // The sweeps of the lines .DC, .TRAN, .AC and .DISTO, each an analysis of its own

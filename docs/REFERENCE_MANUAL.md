@@ -37,8 +37,12 @@ the [User Manual](USER_MANUAL.md); for what is wrong or missing, see
 
 ```text
 kirimaspice [options] <netlist>
+kirimaspice inspect --format=json <netlist>
 kirimaspice --version | --help
 ```
+
+`inspect` writes the circuit of the netlist as JSON to standard output and solves nothing:
+[The circuit of a netlist as JSON](INSPECT.md). The rest of this section is about a run.
 
 Options may come before or after the netlist, and there is one netlist.
 An option that takes a value accepts both `--opt value` and
@@ -73,7 +77,7 @@ The linear solver is KLU, the only one the program and the library have.
 
 | Code | Meaning |
 | --- | --- |
-| 0 | the requested analyses finished, or `--help` or `--version` |
+| 0 | the requested analyses finished, `inspect` read the netlist, or `--help` or `--version` |
 | 1 | an analysis failed, including the default operating point or a `.FOUR` signal after a transient |
 | 2 | an error of the command line or the input: no netlist, a second netlist, an unknown option or one without its value, a rejected option value such as a non-numeric `--wav-sample-rate` or an unknown `--log-level`, a file that cannot be read, a parse error, an error in building the circuit (also an `A` element, which needs a mixed-signal session), an output file or a redirected standard output that cannot be written, also in part (a full disk) |
 | 3 | an internal error: an exception while an analysis runs, or one not derived from `std::exception` |

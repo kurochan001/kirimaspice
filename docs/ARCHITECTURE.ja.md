@@ -99,7 +99,7 @@ flowchart LR
    `--wav-*`、`--log-level`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
    2 つ目のネットリストは、終了コード 2 のエラーです。終了コードは kirimasim と同じで、0 は終了、1 は解析の
    失敗、2 はコマンドラインか入力の誤り（書けない出力ファイル、`output::OutputFileError` を含む）、3 は
-   内部の誤りです。
+   内部の誤りです。最初の語が `inspect` なら、残りは `parser::inspect_netlist` の仕事です。
 2. `NetlistParser::parse_file` を呼びます。これは回路と `SimulationConfig` を返します。`.STEP param` が
    あると、段階 2 から 5 をパラメータの値ごとに 1 回ずつ実行します。その値を与えてネットリストを解析し直し、
    各回の結果は `=== Step <名前> = <値> ===` の行の後に続きます。`.STEP` の行が複数あれば、最初の行を
@@ -153,6 +153,8 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 | `directives.cpp` | ドットで始まる行 |
 | `definitions.cpp` | `.MODEL`、`.SUBCKT` |
 | `elements.cpp` | 素子の行。`B` と電源の波形を含む |
+| `element_words.cpp` | 素子の行のどの語がノードか、素子の名前か、モデルか。サブサーキットの中の行と `inspect` で使う |
+| `inspect.cpp` | コマンド `inspect`。ネットリストの行から、回路を [JSON](INSPECT.ja.md) にする。ファイルの中の位置は `SourceLines` が持つ |
 | `semiconductors.cpp` | ダイオード、トランジスタ、スイッチ、サイリスタの行 |
 | `current_probes.cpp` | 端子の電流を読む 0 V の電源。`B` の式と、出力のためのもの |
 | `binned_models.cpp` | 寸法によるトランジスタのカードの選択（`nch.1`、`nch.2`） |

@@ -91,6 +91,11 @@ add_test(NAME cli_control_load
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_inspect
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_inspect.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 add_test(NAME cli_control_option
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_option.py
         --binary $<TARGET_FILE:kirimaspice>
@@ -1517,3 +1522,7 @@ gtest_discover_tests(test_large_scale_validation
 add_executable(test_regression_2025_11_29 unit/test_regression_2025_11_29.cpp)
 target_link_libraries(test_regression_2025_11_29 PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_regression_2025_11_29 PROPERTIES TIMEOUT 120)
+
+add_executable(test_sha256 unit/test_sha256.cpp)
+target_link_libraries(test_sha256 PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_sha256)

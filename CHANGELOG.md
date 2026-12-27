@@ -49,6 +49,9 @@ computed as level 1 and is another model now; one with `LEVEL=3` or another leve
 - **The commands `psd` and `spec`** give the power density of a waveform, and its spectrum at chosen frequencies. `group_delay()` is the group delay in AC.
 - **The command `setscale v(in)`** puts a signal in place of the time in `print`, `meas`, `wrdata` and `write`; `settype` names the
   quantity of a variable, and `wrs2p` writes the S-parameters of each `sp`.
+- **`kirimaspice inspect --format=json deck.cir`** writes the circuit of a netlist for another program: elements, terminals,
+  nets, models and subcircuits, each with its file, line and column. It solves nothing. A netlist with the name `inspect` is
+  now run as `./inspect`. [The circuit of a netlist as JSON](docs/INSPECT.md)
 - A command that the program does not know gives one warning; it gave two.
 - `set appendwrite` and `setplot` together lost data of `wrdata`: after `tran` and `ac`, a table of the first that was added
   to a file begun with the second was overwritten. Now each file has what the commands wrote to it, in

@@ -75,6 +75,9 @@ using Graph = boost::adjacency_list<
     EdgeProperties      // EdgeProperties
 >;
 
+/// The name of a node as the circuit keeps it: in lower case, as SPICE ignores case
+std::string fold_node_name(const std::string& name);
+
 /// Circuit graph representation
 class CircuitGraph {
 public:
@@ -1221,6 +1224,9 @@ public:
     /// Notes a 0 V source that the parser has put in series with a terminal
     /// to read its current (its apply_current_probe)
     void mark_probe(const std::string& source);
+
+    /// Whether a source is such a one, and no element of the netlist
+    bool is_probe(const std::string& source) const;
 
     /// The same for one of an output (read_output_probes), and what the
     /// outputs call its current

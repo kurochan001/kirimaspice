@@ -11,6 +11,7 @@
 #include "directives.hpp"
 #include "element_words.hpp"
 #include "elements.hpp"
+#include "inspected_lines.hpp"
 #include "netlist_text.hpp"
 #include "parse_state.hpp"
 #include "semiconductors.hpp"
@@ -338,6 +339,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
         // Use to_upper_inplace utility
         std::string directive = tokens[0];
         util::to_upper_inplace(directive);
+        if (state.inspected) state.inspected->directives.push_back({line, state.line_number});
 
         state.config->directives_read.insert(directive);
         if (directive == ".OP") { state.config->op_requested = true; return; }
@@ -432,6 +434,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
     if (tokens.empty()) {
         return;
     }
+    if (state.inspected && !state.resolving_deferred) state.inspected->elements.push_back({line, state.line_number});
 
     // The current probes of the top level, put in when the line is first
     // read: a line deferred for its model comes back as it was rewritten
@@ -730,6 +733,10 @@ static Real written_temperature(const std::string& content) {
 
 class NetlistParser::Impl {
 public:
+    /// Gets the lines when the netlist is read for the command inspect, which
+    /// runs no command of a .CONTROL block
+    InspectedLines* inspected = nullptr;
+
     NetlistParseResult parse(
         const std::string& netlist,
         const std::unordered_map<std::string, Real>& initial_params = {},
@@ -940,7 +947,7 @@ private:
             if (const auto celsius = first.find(kTemperatureName); changes.temperature && celsius != first.end()) {
                 celsius->second = celsius_of(*changes.temperature);
             }
-            auto netlist = read_circuit(*text, first, DrawnNumbers::from_the_first(numbers), changes);
+            auto netlist = read_circuit(*text, first, DrawnNumbers::from_the_first(numbers), changes, inspected);
             netlist->numbers = numbers;
             if (changes.temperature) {
                 set_temperature(netlist->config, *changes.temperature);
@@ -971,7 +978,7 @@ private:
         std::vector<std::unique_ptr<ControlledNetlist>> readings;
         readings.push_back(read({}, nullptr));
         const bool controlled = readings.front()->config.control_block.has_value();
-        if (controlled) execute_control_commands(readings, read);
+        if (controlled && !inspected) execute_control_commands(readings, read);
 
         // The lines ask for their analyses last, of the netlist as it is then
         std::set<AnalysisRequest::Kind> commanded;
@@ -1080,7 +1087,8 @@ private:
     static std::unique_ptr<ControlledNetlist> read_circuit(const std::string& content,
                                                            const std::unordered_map<std::string, Real>& initial_params,
                                                            const RandomNumbers& random,
-                                                           const ReadingChanges& changes) {
+                                                           const ReadingChanges& changes,
+                                                           InspectedLines* inspected = nullptr) {
         // Check for empty netlist
         if (content.empty()) {
             throw ParseError("Empty netlist", 1);
@@ -1098,6 +1106,8 @@ private:
         state.circuit = circuit.get();
         state.evaluator = &eval;
         state.config = &config;
+        state.inspected = inspected;
+        if (inspected) *inspected = {};
 
         // ngspice-47 resolves global parameters before selecting the elements
         // of an .IF, including definitions that follow the conditional.
@@ -1278,7 +1288,7 @@ NetlistParser::parse_file(
     if (base_path.empty()) {
         base_path = std::filesystem::current_path();
     }
-    const std::string text = read_netlist_file(file, base_path, true);
+    const std::string text = read_netlist_file(file, file_path, true);
 
     // Preprocess .INCLUDE directives
     std::set<std::filesystem::path> included_files;
@@ -1312,6 +1322,12 @@ NetlistParser::parse_string(
     return pimpl_->parse(preprocessed, initial_params, random);
 }
 
+NetlistParseResult NetlistParser::parse_for_inspection(const std::string& text, InspectedLines& lines) {
+    Impl parser;
+    parser.inspected = &lines;
+    return parser.parse(text);
+}
+
 // Legacy methods (for backward compatibility)
 std::unique_ptr<circuit::CircuitGraph>
 NetlistParser::parse_file_legacy(const std::string& filepath) {
@@ -1325,7 +1341,7 @@ NetlistParser::parse_file_legacy(const std::string& filepath) {
     if (base_path.empty()) {
         base_path = std::filesystem::current_path();
     }
-    const std::string text = read_netlist_file(file, base_path, true);
+    const std::string text = read_netlist_file(file, file_path, true);
 
     // Preprocess .INCLUDE directives
     std::set<std::filesystem::path> included_files;

@@ -111,6 +111,7 @@ Parts that several places share:
    analysis failed, 2 an error of the command line or the input (an
    output file that cannot be written, `output::OutputFileError`,
    included), 3 an internal error.
+   With `inspect` as the first word, the rest is `parser::inspect_netlist`.
 2. Calls `NetlistParser::parse_file`, which returns the circuit and a
    `SimulationConfig`. With `.STEP param`, steps 2 to 5 run once for each
    value of the parameter: the netlist is parsed again with that value
@@ -176,6 +177,8 @@ solver, and the command `fourier` with the result that the transient left; both 
 | `directives.cpp` | the lines that begin with a dot |
 | `definitions.cpp` | `.MODEL`, `.SUBCKT` |
 | `elements.cpp` | the element lines, with `B` and the source waveforms |
+| `element_words.cpp` | which words of an element line are its nodes, the elements that it names and its model, for the lines of subcircuit bodies and for `inspect` |
+| `inspect.cpp` | the command `inspect`: the circuit as [JSON](INSPECT.md), from the lines of the netlist, with the places in the files that `SourceLines` keeps |
 | `semiconductors.cpp` | the lines of diodes, transistors, switches and thyristors |
 | `current_probes.cpp` | the 0 V sources that read the current of a terminal, for `B` expressions and for the outputs |
 | `binned_models.cpp` | the card of a transistor by its size (`nch.1`, `nch.2`) |

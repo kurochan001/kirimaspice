@@ -3,6 +3,7 @@
 
 // src/circuit/circuit_graph.cpp
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/circuit/behavioral_lines.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
 #include "kirimaspice/circuit/signal_expression.hpp"
 #include "kirimaspice/core/types.hpp"  // For SimulationConfig and ModelDefinition
@@ -104,7 +105,7 @@ void CircuitGraph::set_simulation_config(const SimulationConfig* config) {
 // Node names are compared without case, as SPICE does: "OUT" and "out" are
 // one node, kept under its name in lower case (add_node, get_node_id,
 // has_node)
-static std::string fold_node_name(const std::string& name) {
+std::string fold_node_name(const std::string& name) {
     std::string folded = name;
     for (char& c : folded) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
@@ -2050,6 +2051,10 @@ void CircuitGraph::mark_probe(const std::string& source) {
     probes_.insert(device_key(source));
 }
 
+bool CircuitGraph::is_probe(const std::string& source) const {
+    return probes_.contains(device_key(source));
+}
+
 void CircuitGraph::label_branch(const std::string& source, const std::string& label) {
     mark_probe(source);
     branch_labels_[device_key(source)] = label;
@@ -2062,7 +2067,7 @@ bool CircuitGraph::is_labelled(const std::string& source) const {
 void CircuitGraph::follow_probes(DenseVector& voltages) const {
     std::vector<std::pair<NodeId, NodeId>> probes;
     for (const auto& source : voltage_sources_) {
-        if (probes_.contains(device_key(source->name()))) probes.emplace_back(source->nodes().at(0), source->nodes().at(1));
+        if (is_probe(source->name())) probes.emplace_back(source->nodes().at(0), source->nodes().at(1));
     }
     // The net of an element in an instance may lie behind the probe of the
     // instance itself, so once more for each level
@@ -2394,10 +2399,10 @@ void CircuitGraph::expand_subcircuit_instance(const std::string& instance_name) 
 
     // Verify pin count matches
     if (instance.connected_nodes.size() != definition.pins.size()) {
-        throw std::runtime_error(fmt::format(
+        throw LineError(fmt::format(
             "Subcircuit instance '{}' has {} pins, but definition '{}' expects {} pins (line {})",
             instance_name, instance.connected_nodes.size(),
-            definition.name, definition.pins.size(), instance.instance_line));
+            definition.name, definition.pins.size(), instance.instance_line), instance.instance_line);
     }
 
     // Create pin mapping: internal_pin_name -> external_node_name. Node

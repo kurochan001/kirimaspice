@@ -307,6 +307,7 @@ add_library(kirimaspice_lib STATIC
     src/parser/directives.cpp
     src/parser/element_words.cpp  # Which words of a line are its nodes and its model
     src/parser/elements.cpp
+    src/parser/inspect.cpp  # The circuit as JSON for another program (docs/INSPECT.md)
     src/parser/model_alterations.cpp  # The .MODEL cards after altermod
     src/parser/netlist_text.cpp
     src/parser/parse_state.cpp
@@ -450,6 +451,8 @@ target_link_libraries(kirimaspice_lib
         SuiteSparse::Config
         libzstd_static
         nlopt
+    PRIVATE
+        nlohmann_json::nlohmann_json
 )
 
 

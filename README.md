@@ -321,6 +321,7 @@ you want to do.
 - [Reference Manual](docs/REFERENCE_MANUAL.md): options, elements, directives, output formats and the C interface
 - [How the circuit solver works](docs/SOLVER_ALGORITHMS.md): MNA, device stamps, Newton iteration, integration and error estimation, followed in an RC circuit
 - [Mixed-signal simulation](docs/MIXED_SIGNAL.md): connecting SystemVerilog signals in kirimasim to SPICE nodes, with the M1–M5 results
+- [The circuit of a netlist as JSON](docs/INSPECT.md): the output of `kirimaspice inspect`, for a program that draws the circuit
 - [Moving from ngspice](docs/PORTING.md): what is the same, and a checklist for a netlist
 - [Glossary](docs/GLOSSARY.md): the terms the documents use
 - [FAQ](docs/FAQ.md): common questions, from building and running a netlist to co-simulation and contributing, with a table of short answers

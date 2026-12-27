@@ -28,6 +28,7 @@ kirimaspice 自体のライセンスは Apache License 2.0 with LLVM Exceptions 
 | Boost（Graph と、それが必要とする Boost のライブラリ） | 1.86.0, `boost-1.86.0-cmake.tar.xz` (SHA-256 `2c5ec5edcdff47ff55e27ed9560b0a0b94b07bd07ed9928b476150e16b0efc57`) | BSL-1.0 | 各ファイルの冒頭 | https://github.com/boostorg/boost |
 | Zstandard（SSF の書き出しで使用） | v1.5.6 (`794ea1b0afca0f020f4e57b6732332231fb23c70`) | BSD-3-Clause（BSD-3-Clause か GPL-2.0 の選択で提供され、BSD-3-Clause として使用） | Copyright (c) Meta Platforms, Inc. and affiliates. | https://github.com/facebook/zstd |
 | NLopt（`NLOPT_LUKSAN=OFF` でビルド） | v2.11.0 (`88c424d4f458412787df96fcc95218acbca224fd`) | MIT。SLSQP のコードは BSD-3-Clause | Copyright (c) 2007-2024 Massachusetts Institute of Technology、および各アルゴリズムの表示にある著作者 | https://github.com/stevengj/nlopt |
+| JSON for Modern C++（コマンド `inspect` とテスト 1 件で使用） | v3.11.3 (`9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03`) | MIT | Copyright (c) 2013-2022 Niels Lohmann | https://github.com/nlohmann/json |
 
 ## システムから動的にリンクするもの
 
@@ -69,7 +70,6 @@ OpenMP が見つかった場合は、コンパイラの OpenMP ランタイム�
 | 部品 | 版 | ライセンス | 著作権表示 | 入手先 |
 | --- | --- | --- | --- | --- |
 | GoogleTest | v1.14.0 (`f8d7d77c06936315286eb55f8de22cd23c188571`) | BSD-3-Clause | Copyright 2008, Google Inc. | https://github.com/google/googletest |
-| JSON for Modern C++（テスト 1 件で使用） | v3.11.3 (`9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03`) | MIT | Copyright (c) 2013-2022 Niels Lohmann | https://github.com/nlohmann/json |
 | Google Benchmark（`BUILD_BENCHMARKS=ON` のときだけ） | v1.8.3 (`344117638c8ff7e239044fd0fa7085839fc03021`) | Apache-2.0（`LICENSE` による） | `AUTHORS` ファイルに挙げられた著作者 | https://github.com/google/benchmark |
 
 一部のテストは、`ngspice` が入っていれば実行し、入っていなければスキップします。

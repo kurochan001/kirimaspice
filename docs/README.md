@@ -28,6 +28,7 @@ a result.
 | Does a device model include noise, charge and temperature? | [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes) | [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) |
 | How do I repeat an analysis and compute with its results in the netlist? | [User Manual: a `.control` block](USER_MANUAL.md#compute-with-the-results) | [Reference Manual](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block) |
 | Which harmonics are in a waveform, and what is its spectrum? | [FAQ](FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) | [Reference Manual](REFERENCE_MANUAL.md#spectra-in-a-control-block) |
+| How does another program read the circuit of a netlist? | [The circuit as JSON](INSPECT.md) | |
 | How do I drive it from Python? | [User Manual: Python tools](USER_MANUAL.md#use-the-python-tools) | |
 | How is the code organised? | [Architecture](ARCHITECTURE.md) | |
 | How do I change the code, test it and push? | [Development](DEVELOPMENT.md) | [CONTRIBUTING](../CONTRIBUTING.md), [CLAUDE.md](../CLAUDE.md) |
@@ -55,6 +56,8 @@ a result.
   transient settings and checking the accuracy of a waveform.
 - [Mixed-signal simulation](MIXED_SIGNAL.md): connecting SystemVerilog
   signals in kirimasim to SPICE nodes, with the M1–M5 results.
+- [The circuit of a netlist as JSON](INSPECT.md): the output of
+  `kirimaspice inspect`, for a program that draws the circuit.
 - [Moving from ngspice](PORTING.md): what is the same, how the commands
   map, and a checklist for a netlist.
 - [FAQ](FAQ.md) and [Glossary](GLOSSARY.md): common questions and the

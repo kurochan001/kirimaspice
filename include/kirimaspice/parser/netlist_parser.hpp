@@ -38,6 +38,8 @@ struct NetlistParseResult {
         : circuit(std::move(circ)), config(std::move(cfg)) {}
 };
 
+struct InspectedLines;
+
 /// Netlist parser (PEGTL-based)
 class NetlistParser {
 public:
@@ -64,6 +66,10 @@ public:
         const std::unordered_map<std::string, Real>& initial_params = {},
         const RandomNumbers& random = {}
     );
+
+    /// For the command inspect: the circuit of a netlist whose files are all
+    /// inserted. No command of a .CONTROL block runs. `lines` gets the lines.
+    NetlistParseResult parse_for_inspection(const std::string& text, InspectedLines& lines);
 
     /// Legacy: Parse from file (returns circuit only, for backward compatibility)
     /// @deprecated Use parse_file() instead
