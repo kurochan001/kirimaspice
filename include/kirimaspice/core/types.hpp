@@ -504,6 +504,7 @@ enum class ControlCommandType {
     OP,         ///< op, the operating point
     MEAS,       ///< meas <analysis> <name> <type> <signal> ...
     ALTER,      ///< alter <device> <param>=<value>
+    ALTERMOD,   ///< altermod <model> <parameter>=<value> ..., up to the next reset
     ALTERPARAM, ///< alterparam [<subcircuit>] <name>=<value>, from the next reset on
     RESET,      ///< reset, which reads the netlist again
     UNKNOWN,    ///< Unknown command (for future extension)

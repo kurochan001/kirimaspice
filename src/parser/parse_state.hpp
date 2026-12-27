@@ -25,6 +25,7 @@
 
 namespace kirimaspice::parser {
 
+struct AlteredModel;
 class TimedSourceWaveform;
 
 // The parameter with the temperature of the circuit in degrees Celsius
@@ -73,6 +74,8 @@ struct ParseState {
     std::set<std::string> warned_directives;  // each named in one warning
     std::set<std::string> warned_card_names;  // "<what>: <name>", each in one warning
                                                // (BodyLineReader keeps them for the bodies)
+    // What altermod has changed in the .MODEL cards of the netlist's top level
+    const std::vector<AlteredModel>* altered_models = nullptr;
     // The parameters that the .FUNC bodies of a B expression see: the
     // instance's in a subcircuit body (SubstitutedLine::parameters), else
     // the global ones

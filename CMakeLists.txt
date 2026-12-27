@@ -305,6 +305,7 @@ add_library(kirimaspice_lib STATIC
     src/parser/definitions.cpp
     src/parser/directives.cpp
     src/parser/elements.cpp
+    src/parser/model_alterations.cpp  # The .MODEL cards after altermod
     src/parser/netlist_text.cpp
     src/parser/parse_state.cpp
     src/parser/semiconductors.cpp

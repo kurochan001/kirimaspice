@@ -196,6 +196,9 @@ static ControlCommand parse_control_command(const std::string& line) {
         cmd.type = ControlCommandType::ALTER;
         // alter <device> <param>=<value>
         cmd.args = std::vector<std::string>(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "ALTERMOD") {
+        cmd.type = ControlCommandType::ALTERMOD;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "ALTERPARAM") {
         cmd.type = ControlCommandType::ALTERPARAM;
         const auto text = line.find_first_of(" \t");
@@ -1169,7 +1172,7 @@ struct ControlBindings {
     // reset: the netlist is read again with the values of alterparam. What
     // alter changed has its value of the netlist again.
     void reset(std::size_t line) {
-        changes = {.parameters = altered, .options = {}, .temperature = {}};
+        changes = {.parameters = altered, .models = {}, .options = {}, .temperature = {}};
         saved.clear();
         try {
             readings.push_back(read(changes, nullptr));
@@ -1182,10 +1185,32 @@ struct ControlBindings {
     }
 
     // option: the netlist is read again with `more` .OPTIONS lines or another
-    // temperature, and keeps what alter changed
+    // temperature
     void change_options(const std::string& more, std::optional<Real> temperature, const ControlCommand& cmd) {
         changes.options += more;
         if (temperature) changes.temperature = temperature;
+        read_with_changes(cmd);
+    }
+
+    // altermod: the netlist is read again with other values in a .MODEL card
+    void change_models(const std::vector<AlteredModel>& models, const ControlCommand& cmd) {
+        for (const auto& model : models) {
+            std::erase_if(changes.models, [&](const auto& earlier) {
+                return util::equals_icase(earlier.name(), model.name()) && earlier.parameter == model.parameter;
+            });
+            changes.models.push_back(model);
+        }
+        const auto known = now().warned_card_names;
+        read_with_changes(cmd);
+        // That a device does not use one, among the messages of the reading (warn_unused_card_names)
+        for (const auto& name : now().warned_card_names) {
+            const bool altered_one = std::ranges::any_of(models, [&](const auto& model) { return name.ends_with(": " + model.parameter); });
+            if (altered_one && !known.contains(name)) spdlog::warn("{}: {} is not used", cmd.raw_command, name);
+        }
+    }
+
+    // The netlist as `changes` has it, which keeps what alter changed
+    void read_with_changes(const ControlCommand& cmd) {
         std::unique_ptr<ControlledNetlist> next;
         try {
             const util::QuietLog quiet(spdlog::level::err);  // the first reading gave its messages
@@ -1441,6 +1466,36 @@ static void alter_control_device(std::vector<std::string> args, const ControlBin
         }
     } catch (const std::exception& e) {
         spdlog::error("ALTER command failed: {}", e.what());
+    }
+}
+
+// altermod <model> <parameter>=<value> ...: up to the next reset. As in ngspice-47
+// (run 2026-12-27) the card of a subcircuit is that of one instance, x1:nm; but
+// there a second value on the line is dropped without a message.
+static void alter_model(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    try {
+        const auto assigned = read_model_assignments(fmt::format("{}", fmt::join(args, " ")));
+        const AlteredModel card{assigned.instance, assigned.model, "", 0.0};
+        const auto& netlist = bindings.now();
+        if (!has_model_card(card.instance, card.model, netlist.config, std::as_const(*netlist.circuit).subcircuits())) {
+            throw std::runtime_error(fmt::format("the netlist has no .MODEL {}{}", card.name(), card.instance.empty()
+                                                     ? "; that of a subcircuit is named with its instance, x1:" + card.model : ""));
+        }
+        std::vector<AlteredModel> cards;
+        for (const auto& [parameter, expression] : assigned.values) {
+            if (parameter == "level" || parameter == "version") throw std::runtime_error(parameter + " cannot be altered: it selects the equations");
+            const Real value = bindings.evaluate(expression);
+            if (!std::isfinite(value)) throw std::runtime_error(fmt::format("{} is {}", parameter, value));
+            cards.push_back({card.instance, card.model, parameter, value});
+            spdlog::info("ALTERMOD: model {}, {} = {}", card.name(), parameter, value);
+        }
+        bindings.change_models(cards, cmd);
+    } catch (const ParseError&) {
+        throw;
+    } catch (const std::exception& e) {
+        spdlog::error("{}: {}", cmd.raw_command, e.what());
     }
 }
 
@@ -2373,6 +2428,10 @@ static Flow execute_commands_range(
 
             case ControlCommandType::ALTER:
                 alter_control_device(cmd.args, bindings);
+                break;
+
+            case ControlCommandType::ALTERMOD:
+                alter_model(bindings, cmd);
                 break;
 
             case ControlCommandType::ALTERPARAM:

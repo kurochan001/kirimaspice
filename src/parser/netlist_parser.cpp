@@ -581,9 +581,9 @@ static std::vector<std::string> rename_body_line(
 class BodyLineReader : public circuit::SubcircuitLineReader {
 public:
     /// `warned` has the warnings that the netlist's own lines gave
-    /// (ParseState::warned_card_names)
-    BodyLineReader(const SimulationConfig& config, std::set<std::string> warned)
-        : config_(config), warned_(std::move(warned)) {
+    /// (ParseState::warned_card_names); `altered`: ControlledNetlist::altered_models
+    BodyLineReader(const SimulationConfig& config, std::set<std::string> warned, std::vector<AlteredModel> altered)
+        : config_(config), altered_(std::move(altered)), warned_(std::move(warned)) {
         for (const auto& [name, value] : config_.global_params) {
             evaluator_.set_variable(name, value);
         }
@@ -616,7 +616,8 @@ public:
             // .PARAM lines are the parameters' (substitute_parameters); the
             // other directives of a body are read with the netlist
             if (util::equals_icase(tokens[0], ".MODEL")) {
-                SimulationConfig& config = own_config(subcircuit_name);
+                SimulationConfig& config = is_altered(instance_name) ? altered_config(subcircuit_name, instance_name)
+                                                                     : own_config(subcircuit_name);
                 config.models.erase(tokens[1]);
                 ParseState state;
                 state.config = &config;
@@ -627,11 +628,13 @@ public:
                 state.warned_card_names.swap(warned_);
                 if (const auto card = config.models.find(tokens[1]); card != config.models.end()) {
                     card->second.of_subcircuit = true;
+                    alter_model_card(card->second, instance_name, altered_);
                 }
             }
             return;
         }
-        SimulationConfig& config = config_for(subcircuit_name);
+        SimulationConfig& config = is_altered(instance_name) ? altered_config(subcircuit_name, instance_name)
+                                                             : config_for(subcircuit_name);
         // The current probes of this body (read_current_probes): the probe's
         // line is a line of the body too, read after the element's
         std::optional<std::vector<std::string>> probe;
@@ -699,8 +702,26 @@ private:
         return it->second;
     }
 
+    /// Whether altermod has changed a card of this instance
+    bool is_altered(const std::string& instance_name) const {
+        return std::ranges::any_of(altered_, [&](const auto& one) { return util::equals_icase(one.instance, instance_name); });
+    }
+
+    /// The configuration of that instance alone
+    SimulationConfig& altered_config(const std::string& subcircuit_name, const std::string& instance_name) {
+        const auto known = altered_configs_.find(instance_name);
+        if (known != altered_configs_.end()) return known->second;
+        auto& config = altered_configs_.emplace(instance_name, config_for(subcircuit_name)).first->second;
+        for (auto& [name, card] : config.models) {
+            if (card.of_subcircuit) alter_model_card(card, instance_name, altered_);
+        }
+        return config;
+    }
+
     SimulationConfig config_;
     std::map<std::string, SimulationConfig> scoped_configs_;
+    std::map<std::string, SimulationConfig> altered_configs_;
+    std::vector<AlteredModel> altered_;
     std::set<std::string> warned_;  ///< over all bodies, so that each line warns once
     ExpressionEvaluator evaluator_;
 };
@@ -1008,19 +1029,19 @@ private:
             if (const auto celsius = first.find(kTemperatureName); changes.temperature && celsius != first.end()) {
                 celsius->second = celsius_of(*changes.temperature);
             }
-            auto netlist = read_circuit(*text, first, DrawnNumbers::from_the_first(numbers), changes.parameters);
+            auto netlist = read_circuit(*text, first, DrawnNumbers::from_the_first(numbers), changes);
             netlist->numbers = numbers;
             if (changes.temperature) {
                 set_temperature(netlist->config, *changes.temperature);
                 netlist->config.temperature_by_command = true;
             }
-            netlist->read_again = [content = text, first, altered = changes.parameters, numbers](
+            netlist->read_again = [content = text, first, changes, numbers](
                                       const std::map<std::string, Real>& parameters, Real kelvin) {
                 auto given = first;
-                auto others = altered;
+                auto others = changes;
                 for (const auto& [name, value] : parameters) {
                     std::erase_if(given, [&](const auto& p) { return util::equals_icase(p.first, name); });
-                    std::erase_if(others, [&](const auto& p) {
+                    std::erase_if(others.parameters, [&](const auto& p) {
                         return p.subcircuit.empty() && util::equals_icase(p.name, name);
                     });
                     given[name] = value;
@@ -1075,7 +1096,7 @@ private:
         netlist.circuit->set_node_shunt_capacitance(netlist.config.cshunt);
         // Subcircuit bodies are read as the top level is, at expansion
         netlist.circuit->set_subcircuit_line_reader(
-            std::make_shared<BodyLineReader>(netlist.config, std::move(netlist.warned_card_names)));
+            std::make_shared<BodyLineReader>(netlist.config, std::move(netlist.warned_card_names), netlist.altered_models));
     }
 
     // SimulationConfig::read_with_parameters. The commands of the .CONTROL
@@ -1148,7 +1169,7 @@ private:
     static std::unique_ptr<ControlledNetlist> read_circuit(const std::string& content,
                                                            const std::unordered_map<std::string, Real>& initial_params,
                                                            const RandomNumbers& random,
-                                                           const std::vector<AlteredParameter>& altered) {
+                                                           const ReadingChanges& changes) {
         // Check for empty netlist
         if (content.empty()) {
             throw ParseError("Empty netlist", 1);
@@ -1169,7 +1190,8 @@ private:
 
         // ngspice-47 resolves global parameters before selecting the elements
         // of an .IF, including definitions that follow the conditional.
-        read_global_definitions(content, state, altered);
+        read_global_definitions(content, state, changes.parameters);
+        state.altered_models = &changes.models;
         std::string preprocessed_content = read_output_probes(
             evaluate_directive_values(
                 braces_for_parameter_names(
@@ -1246,7 +1268,7 @@ private:
         // Resolve inductor references for MutualInductance devices
         circuit->resolve_mutual_inductance_references();
 
-        for (const auto& parameter : altered) {
+        for (const auto& parameter : changes.parameters) {
             // An .IF may have taken the subcircuit out
             if (circuit->subcircuits().has_subcircuit(parameter.subcircuit)) {
                 circuit->subcircuits().alter_parameter(parameter.subcircuit, parameter.name, parameter.text);
@@ -1265,6 +1287,7 @@ private:
         netlist->lines = LineAnalyses(config, std::move(state.dc_lines), std::move(state.tran_lines),
                                       std::move(state.ac_lines), std::move(state.disto_lines));
         netlist->warned_card_names = std::move(state.warned_card_names);
+        netlist->altered_models = changes.models;
         return netlist;
     }
 };

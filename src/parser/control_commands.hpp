@@ -5,6 +5,8 @@
 // The commands of a .CONTROL block, and the analyses in their order
 #pragma once
 
+#include "model_alterations.hpp"
+
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
@@ -127,6 +129,7 @@ struct AlteredParameter {
 // What the commands of a .CONTROL block change in a netlist that is read again
 struct ReadingChanges {
     std::vector<AlteredParameter> parameters;  // alterparam, from the last reset on
+    std::vector<AlteredModel> models;          // altermod, up to the next reset
     std::string options;                       // option and set: the text of their .OPTIONS lines
     std::optional<Real> temperature;           // [K], of option temp
 };
@@ -142,6 +145,7 @@ struct ControlledNetlist {
     ControlAlterations alterations;
     std::vector<std::shared_ptr<TimedSourceWaveform>> pending_source_times;
     std::set<std::string> warned_card_names;
+    std::vector<AlteredModel> altered_models;
     /// Reads the netlist again as this one was, up to the commands, with
     /// other values of global parameters and at a temperature [K]
     std::function<std::unique_ptr<ControlledNetlist>(const std::map<std::string, Real>&, Real)> read_again;

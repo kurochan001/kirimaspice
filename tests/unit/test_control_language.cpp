@@ -1,8 +1,9 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// The language of a .CONTROL block: the variables of set (src/parser/control_words.cpp)
-// and the commands that change the order of the others. The rules are those of
+// The language of a .CONTROL block: the variables of set (src/parser/control_words.cpp),
+// the commands that change the order of the others, and altermod
+// (src/parser/model_alterations.cpp). The rules are those of
 // ngspice-47 (run 2026-12-27); where kirimaspice differs, the test says so.
 
 #include <gtest/gtest.h>
@@ -126,4 +127,80 @@ TEST(ControlFlow, GotoWithoutItsLabel) {
 // ngspice-47 goes on for ever
 TEST(ControlFlow, EndlessGoto) {
     EXPECT_EQ(printed("let k = 0\nlabel a\nlet k = k+1\ngoto a\necho $&k"), "10001\n[messages] goto a exceeded maximum iterations (10000)\n");
+}
+
+// ---- altermod
+
+namespace {
+
+// R2, a square of the sheet resistance of its card, is 1 kOhm: v(b) is 1/2, and
+// R2 / (1k + R2) after altermod
+const std::string kSheet = "t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 rm w=1u l=1u\n.model rm r(rsh=1k)\n";
+const std::string kPrintB = "\nop\nlet y = v(b)\necho $&y\n";
+
+// The lower resistors of X1, 1k and 3k, and those of X1 in XT; the card of `inner`
+// has an expression, and that of `outer` a number
+const std::string kNested =
+    "t\nV1 a 0 1\nX1 a b inner\nX2 a c inner sheet=3k\nXT a d e outer\n"
+    ".subckt inner in out sheet=1k\nR1 in out 1k\nR2 out 0 rl w=1u l=1u\n.model rl r(rsh={sheet})\n.ends\n"
+    ".subckt outer in out mid\nXi in mid inner sheet=1k\nR1 in out 1k\nR2 out 0 rl w=1u l=1u\n.model rl r(rsh=1k)\n.ends\n";
+const std::string kPrintNested = "\nop\nlet p = v(b)\nlet q = v(c)\nlet r = v(d)\nlet s = v(e)\necho $&p $&q $&r $&s\n";
+
+}  // namespace
+
+TEST(ControlModels, Forms) {
+    EXPECT_EQ(printed(kPrintB + "altermod rm rsh = 3k" + kPrintB + "altermod @RM[Rsh]=7k" + kPrintB + "altermod rm rsh 4k" + kPrintB, kSheet),
+              "0.5\n0.75\n0.875\n0.8\n");
+    EXPECT_EQ(printed("let k = 3\nset m = rm\naltermod $m rsh = k*1000 + {0}" + kPrintB + "altermod rm rsh=$&k" + kPrintB, kSheet), "0.75\n0.00299103\n");
+    // Up to the next reset, also behind an alter and an option, which stay too
+    EXPECT_EQ(printed("alter R1 = 2k\naltermod rm rsh=2k\noption gmin=1e-13" + kPrintB + "altermod rm rsh=6k" + kPrintB + "reset" + kPrintB, kSheet),
+              "0.5\n0.75\n0.5\n");
+}
+
+// ngspice-47 changes the first one and drops the others without a message
+TEST(ControlModels, SeveralParameters) {
+    EXPECT_EQ(printed("altermod rm rsh=3k tc1 = 1/100 tc2=0\noption temp=127" + kPrintB, kSheet), "0.857143\n");
+}
+
+TEST(ControlModels, CardsOfSubcircuits) {
+    EXPECT_EQ(printed(kPrintNested, kNested), "0.5 0.75 0.5 0.5\n");
+    EXPECT_EQ(printed("altermod x1:rl rsh=3k" + kPrintNested, kNested), "0.75 0.75 0.5 0.5\n");
+    EXPECT_EQ(printed("altermod xt.xi:rl rsh=7k" + kPrintNested + "altermod @xt:rl[rsh]=4k" + kPrintNested, kNested),
+              "0.5 0.75 0.5 0.875\n0.5 0.75 0.8 0.875\n");
+}
+
+// The program reads the netlist again for the values of a parameter and for a temperature
+TEST(ControlModels, InTheReadingsOfAnAnalysis) {
+    const std::string circuit = kSheet + ".param k=1\nR3 b 0 {k*3k}\n";
+    EXPECT_EQ(printed("altermod rm rsh=3k\ndc param k 1 2 1\nlet y = v(b)[0]\nlet z = v(b)[1]\necho $&y $&z", circuit), "0.6 0.666667\n");
+}
+
+// vto and vth0 name one parameter: the new value counts, whichever the card has
+TEST(ControlModels, NamesOfOneParameter) {
+    const std::string circuit = "t\nVd d 0 5\nVg g 0 2\nM1 d g 0 0 nm w=1u l=1u\n.model nm nmos(level=3 vto=1 kp=2m)\n";
+    const std::string print = "\nop\nlet y = -i(Vd)*1000\necho $&y\n";
+    EXPECT_EQ(printed("altermod nm vto=0" + print, circuit), printed("altermod nm vth0=0" + print, circuit));
+    EXPECT_NE(printed("altermod nm vto=0" + print, circuit), printed(print, circuit));
+    const std::string diode = "t\nI1 0 a 1m\nD1 a 0 dm\n.model dm d(js=1f)\n";
+    const std::string print_diode = "\nop\nlet y = v(a)\necho $&y\n";
+    EXPECT_EQ(printed("altermod dm is=1p" + print_diode, diode), printed("altermod dm js=1p" + print_diode, diode));
+    EXPECT_NE(printed("altermod dm is=1p" + print_diode, diode), printed(print_diode, diode));
+}
+
+TEST(ControlModels, WhatIsRefused) {
+    const auto message = [](const std::string& command, const std::string& circuit = kSheet) {
+        const Commands run(command + kPrintB, circuit);
+        EXPECT_EQ(run.text, "0.5\n") << command;
+        return run.messages;
+    };
+    EXPECT_EQ(message("altermod no rsh=2"), "altermod no rsh=2: the netlist has no .MODEL no; that of a subcircuit is named with its instance, x1:no\n");
+    EXPECT_EQ(message("altermod rl rsh=2", kNested),
+              "altermod rl rsh=2: the netlist has no .MODEL rl; that of a subcircuit is named with its instance, x1:rl\n");
+    EXPECT_EQ(message("altermod x9:rl rsh=2", kNested), "altermod x9:rl rsh=2: the netlist has no .MODEL x9:rl\n");
+    EXPECT_EQ(message("altermod rm level=2"), "altermod rm level=2: level cannot be altered: it selects the equations\n");
+    EXPECT_EQ(message("altermod rm rsh"), "altermod rm rsh: expected altermod <model> <parameter>=<value> ...\n");
+    EXPECT_EQ(message("altermod rm rm2 file = x.txt"), "altermod rm rm2 file = x.txt: the cards of another file are not read by it\n");
+    EXPECT_EQ(message("altermod rm rsh=1/0"), "altermod rm rsh=1/0: rsh is inf\n");
+    // The device tells what it does not use, as of the card
+    EXPECT_EQ(message("altermod rm foo=1"), "altermod rm foo=1: Resistor model RM: foo is not used\n");
 }

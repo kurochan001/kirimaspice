@@ -4,6 +4,8 @@
 // src/parser/definitions.cpp
 #include "definitions.hpp"
 
+#include "model_alterations.hpp"
+
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
@@ -389,6 +391,7 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
     if (warn_if_model_defined(model_name, state)) {
         return;
     }
+    if (state.altered_models && !state.inside_subcircuit) alter_model_card(model, "", *state.altered_models);
     model_scope(state)[model_name] = model;
 
     spdlog::debug("Parsed .MODEL {} {} ({} parameters)",
