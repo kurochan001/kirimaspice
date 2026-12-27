@@ -65,6 +65,7 @@ license is that of the compiler's runtime library and was not checked here.
 | `src/devices/capacitor.cpp`, `src/devices/inductor.cpp`, until `ddb9887` (2026-12-03) removed the comment | The charge and flux scaling of the truncation-error estimate referred to ngspice's `src/spicelib/analysis/cktdump.c` and Berkeley SPICE3f5 | As above |
 | The six BSIM4 files above | Line references to ngspice's copies of `b4ld.c` and `b4temp.c` | Those files carry the BSIM4 notice (ECL-2.0); changes made by ngspice are under its Modified BSD license |
 | `include/kirimaspice/core/device_utils.hpp` (`limit_fet_drain_step`) | The VDS step limit follows SPICE3's `DEVlimvds` in ngspice's `src/spicelib/devices/devsup.c`, and its reverse-mode use in `src/spicelib/devices/mos1/mos1load.c`; the rule was written anew from them | ngspice: Modified BSD for both files, Copyright 1990 Regents of the University of California (ngspice `COPYING`, read on 2026-11-15) |
+| `include/kirimaspice/core/device_utils.hpp` (`limit_fet_gate_step`, `limit_reverse_junction_step`) | The step limits of a FET's gate and of a junction into reverse bias follow SPICE3's `DEVfetlim` and the part of `DEVpnjlim` for negative voltages in the same `devsup.c`; the rules were written anew from them | As in the row above (read on 2026-11-21 and 2026-12-27) |
 
 ## Used only by the tests
 

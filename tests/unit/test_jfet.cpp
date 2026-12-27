@@ -426,6 +426,37 @@ TEST(JfetElement, MatchesNgspice) {
                 11.80135, 1e-5);
 }
 
+// A differential pair with J1 cut off, whose operating point Newton's
+// iteration finds alone, without the aids, only with SPICE's limits for the
+// gate of a JFET: into reverse bias and across the threshold, neither of them
+// enough by itself (core::limit_jfet_gate_step). The current I of J3 flows
+// through J2 and R2: I = 0.3m (3.6 - 300 I)^2 = 5.5m (2 - V(t))^2. With P
+// channels and all sources reversed the voltages change their signs.
+TEST(JfetElement, DifferentialPairConvergesWithoutAids) {
+    // Of 0.3m (3.6 - 300 I)^2 = I the smaller root: a I^2 - b I + c = 0
+    const Real a = 0.3e-3 * 300.0 * 300.0, b = 2.0 * 0.3e-3 * 3.6 * 300.0 + 1.0, c = 0.3e-3 * 3.6 * 3.6;
+    const Real current = (b - std::sqrt(b * b - 4.0 * a * c)) / (2.0 * a);
+    for (const bool p_channel : {false, true}) {
+        const std::string sources = p_channel ? "Vdd dd 0 -15\nVss ss 0 15\nVin a 0 3\n"
+                                              : "Vdd dd 0 15\nVss ss 0 -15\nVin a 0 -3\n";
+        const std::string type = p_channel ? "PJF" : "NJF";
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_string(
+            "t\n" + sources + "R1 dd x 2k\nR2 dd y 2k\nJ1 x a t j1\nJ2 y 0 t j2\nJ3 t ss w j3\nRw w ss 300\n" +
+            ".model j1 " + type + "(VTO=-1.3 BETA=3.2m)\n.model j2 " + type + "(VTO=-2 BETA=5.5m)\n" +
+            ".model j3 " + type + "(VTO=-3.6 BETA=0.3m)\n.options OP_FALLBACK=0 RELTOL=1e-6\n.end\n");
+        DenseVector x;
+        SolverStats stats;
+        ASSERT_EQ(solvers::DCSolver(*parsed.circuit, parsed.config).solve(x, stats), ConvergenceStatus::SUCCESS) << type;
+        const Real sign = p_channel ? -1.0 : 1.0;
+        const auto v = [&](const char* node) { return sign * x[parsed.circuit->get_node_id(node) - 1]; };
+        EXPECT_NEAR(v("w"), -15.0 + 300.0 * current, 1e-6) << type;
+        EXPECT_NEAR(v("y"), 15.0 - 2e3 * current, 1e-6) << type;
+        EXPECT_NEAR(v("t"), 2.0 - std::sqrt(current / 5.5e-3), 1e-6) << type;
+        EXPECT_NEAR(v("x"), 15.0, 1e-6) << type;
+    }
+}
+
 // LEVEL=0 is level 1, as in ngspice-47 (run 2026-12-27), and any other level
 // but 2 is an error, as there. A card that no element uses may have one
 TEST(JfetElement, LevelOfTheCard) {

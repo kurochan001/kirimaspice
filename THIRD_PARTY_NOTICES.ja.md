@@ -62,6 +62,7 @@ OpenMP が見つかった場合は、コンパイラの OpenMP ランタイム�
 | `src/devices/capacitor.cpp`、`src/devices/inductor.cpp`。`ddb9887`（2026-12-03）でそのコメントを削除 | 打ち切り誤差の見積もりの電荷と磁束のスケールについて、ngspice の `src/spicelib/analysis/cktdump.c` と Berkeley SPICE3f5 を参照していた | 同上 |
 | 上の BSIM4 の 6 ファイル | ngspice が持つ `b4ld.c` と `b4temp.c` の行番号を参照している | それらのファイルには BSIM4 の表示（ECL-2.0）があり、ngspice による変更は ngspice の Modified BSD に従う |
 | `include/kirimaspice/core/device_utils.hpp`（`limit_fet_drain_step`） | V<sub>DS</sub> の一歩の制限は、ngspice の `src/spicelib/devices/devsup.c` にある SPICE3 の `DEVlimvds` と、`src/spicelib/devices/mos1/mos1load.c` での逆向きの使い方に従い、それらから規則を書き起こした | ngspice の両ファイルとも Modified BSD、Copyright 1990 Regents of the University of California（ngspice の `COPYING`、2026-11-15 に読んだもの） |
+| `include/kirimaspice/core/device_utils.hpp`（`limit_fet_gate_step`、`limit_reverse_junction_step`） | FET のゲートの一歩の制限は、同じ `devsup.c` にある SPICE3 の `DEVfetlim` に、逆バイアスへ向かう接合の一歩の制限は `DEVpnjlim` の負の電圧の部分に従い、それらから規則を書き起こした | 上の行と同じ（2026-11-21 と 2026-12-27 に読んだもの） |
 
 ## テストだけで使うもの
 

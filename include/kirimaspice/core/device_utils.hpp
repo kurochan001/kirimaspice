@@ -161,6 +161,20 @@ inline Real limit_junction_step(Real vnew, Real vold, Real nvt, Real vcrit) {
     return (vnew > nvt) ? nvt * std::log(vnew / nvt) : vnew;
 }
 
+/// Limit the step of a p-n junction into reverse bias between two Newton
+/// iterations: the part of SPICE's junction rule for negative voltages
+/// (DEVpnjlim in ngspice's src/spicelib/devices/devsup.c, whose header gives
+/// only the copyright of the Regents of the University of California; read
+/// 2026-12-27). A negative vnew stops at 2 vold - 1, or at -vold - 1 from a
+/// forward voltage. For the gates of JFETs, where a step far into reverse
+/// bias turns the channel off; a junction alone gains nothing from it.
+/// @param vnew junction voltage of the present iterate [V]
+/// @param vold junction voltage at which the junction was last evaluated [V]
+/// @return the junction voltage at which to evaluate the device this iteration
+inline Real limit_reverse_junction_step(Real vnew, Real vold) {
+    return (vnew < 0.0) ? std::max(vnew, (vold > 0.0 ? -vold : 2.0 * vold) - 1.0) : vnew;
+}
+
 /// Limit the step of the gate-source voltage of a FET between two Newton
 /// iterations, by SPICE3's rule for it (DEVfetlim in ngspice's
 /// src/spicelib/devices/devsup.c, whose header gives only the copyright of
@@ -202,6 +216,19 @@ inline Real limit_fet_gate_step(Real vnew, Real vold, Real vto) {
         return (delv > lo) ? vold + lo : vnew;
     }
     return vtemp;
+}
+
+/// Limit the step of the gate-source or gate-drain voltage of a JFET, at once
+/// the voltage of a junction and that of a gate, as SPICE does: by the rules
+/// of a junction and then by that of a gate.
+/// @param vnew the voltage of the present iterate [V]
+/// @param vold the voltage at which the device was last evaluated [V]
+/// @param nvt, vcrit those of the junction (limit_junction_step)
+/// @param vto the threshold voltage [V]
+/// @return the voltage at which to evaluate the device this iteration
+inline Real limit_jfet_gate_step(Real vnew, Real vold, Real nvt, Real vcrit, Real vto) {
+    const Real junction = limit_reverse_junction_step(limit_junction_step(vnew, vold, nvt, vcrit), vold);
+    return limit_fet_gate_step(junction, vold, vto);
 }
 
 /// Limit the step of the drain-source voltage of a FET (here the

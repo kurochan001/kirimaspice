@@ -445,7 +445,7 @@ TEST(JfetLevel2, DistortionBelowAndAboveTheAverages) {
 
 // A differential pair on a current source, with one side cut off. Newton's
 // iteration finds its operating point only with the steps of the gate voltages
-// limited as in SPICE (core::limit_fet_gate_step)
+// limited as in SPICE (core::limit_jfet_gate_step)
 TEST(JfetLevel2, DifferentialPairConverges) {
     auto parsed = parse(
         "VDD dd 0 15\nVSS ss 0 -15\nVIN a 0 -4\nR1 dd x 2k\nR2 dd y 2k\nJ1 x a t j1\nJ2 y 0 t j2\nJ3 t ss w j3\n"

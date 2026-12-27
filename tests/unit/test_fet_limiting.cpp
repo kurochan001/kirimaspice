@@ -44,6 +44,20 @@ TEST(FetLimiting, GateStepFollowsTheRegions) {
 
 namespace {
 
+// The gate of a JFET is a junction too: whichever of the three rules stops a
+// step first decides (core::limit_jfet_gate_step), here for VTO = -2 V
+TEST(FetLimiting, JfetGateStepByTheRuleThatStopsFirst) {
+    constexpr Real vto = -2.0;
+    const Real nvt = core::compute_thermal_voltage(300.15);
+    const Real vcrit = core::compute_vcrit(nvt, 1e-14);
+    const auto step = [&](Real vold, Real vnew) { return core::limit_jfet_gate_step(vnew, vold, nvt, vcrit, vto); };
+    EXPECT_DOUBLE_EQ(step(0.7, 5.0), 0.7 + nvt * std::log(1.0 + 4.3 / nvt));  // the junction, forward
+    EXPECT_DOUBLE_EQ(step(-0.2, -10.0), -1.4);                                // the junction, reverse
+    EXPECT_DOUBLE_EQ(step(-1.5, -10.0), vto - 0.5);                           // the gate, turning off
+    EXPECT_DOUBLE_EQ(step(-3.0, 5.0), vto + 0.5);                             // the gate, turning on
+    EXPECT_DOUBLE_EQ(step(-1.0, -1.0), -1.0);
+}
+
 // Stamp the first device of netlist twice: at a point far from the last
 // evaluation (0 V everywhere), then at the same point again
 std::pair<bool, bool> limited_far_then_same(const std::string& netlist, const std::string& name,

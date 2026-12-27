@@ -176,16 +176,15 @@ JfetLevel2::Junction JfetLevel2::junction(Real v) const {
     return {forward.current - breakdown.current, forward.conductance + breakdown.conductance};
 }
 
-// The steps of a junction, and then those of a gate, as SPICE limits a JFET's
+// SPICE's steps for the gate of a JFET, and those of the breakdown
 Real JfetLevel2::limited_junction_voltage(Real v, std::optional<Real>& last) const {
     Real limited = v;
     if (limiting_ && last) {
-        limited = core::limit_junction_step(v, *last, nvt_, core::compute_vcrit(nvt_, area_ * is_));
+        limited = core::limit_jfet_gate_step(v, *last, nvt_, core::compute_vcrit(nvt_, area_ * is_), card_.vto);
         if (card_.ibd > 0.0) {
             const Real vcrit = core::compute_vcrit(card_.vbd, area_ * card_.ibd);
             limited = -core::limit_junction_step(-limited, -*last, card_.vbd, vcrit);
         }
-        limited = core::limit_fet_gate_step(limited, *last, card_.vto);
     }
     limited_ = limited_ || limited != v;
     last = limited;

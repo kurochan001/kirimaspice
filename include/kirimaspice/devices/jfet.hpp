@@ -406,8 +406,8 @@ private:
 
     /// The DC currents linearized at the present iterate: the channel and
     /// the two gate junctions with their GMIN. With `limit`, each junction
-    /// voltage moves from its last value by SPICE's junction rule
-    /// (core::limit_junction_step).
+    /// voltage moves from its last value by SPICE's rules for a JFET
+    /// (core::limit_jfet_gate_step).
     void stamp_currents(MNASystem& mna, const DenseVector& x, bool limit) const {
         const Real t = polarity_sign;
         auto [vgs, vgd] = gate_voltages(x);
@@ -416,7 +416,7 @@ private:
             const Real nvt = n_ * thermal_voltage();
             const Real vcrit = core::compute_vcrit(nvt, is_);
             auto step = [&](Real v, std::optional<Real>& last) {
-                const Real limited = last ? core::limit_junction_step(v, *last, nvt, vcrit) : v;
+                const Real limited = last ? core::limit_jfet_gate_step(v, *last, nvt, vcrit, vto_) : v;
                 limited_ = limited_ || limited != v;
                 last = limited;
                 return limited;

@@ -205,6 +205,17 @@ TEST_F(VoltageLimitingTest, ConvergedIterateIsNotChanged) {
     EXPECT_DOUBLE_EQ(core::limit_junction_step(0.9, 0.9, kNvt, vcrit), 0.9);
 }
 
+// Into reverse bias a step ends at 2 vold - 1, or at -vold - 1 from a forward
+// voltage (core::limit_reverse_junction_step)
+TEST_F(VoltageLimitingTest, StepIntoReverseBias) {
+    EXPECT_DOUBLE_EQ(core::limit_reverse_junction_step(-10.0, 0.6), -1.6);
+    EXPECT_DOUBLE_EQ(core::limit_reverse_junction_step(-10.0, 0.0), -1.0);
+    EXPECT_DOUBLE_EQ(core::limit_reverse_junction_step(-10.0, -2.0), -5.0);
+    EXPECT_DOUBLE_EQ(core::limit_reverse_junction_step(-4.0, -2.0), -4.0);
+    EXPECT_DOUBLE_EQ(core::limit_reverse_junction_step(0.3, -5.0), 0.3);
+    EXPECT_DOUBLE_EQ(core::limit_reverse_junction_step(-30.0, -30.0), -30.0);
+}
+
 // A source across a diode fixes its voltage, so the source current is the
 // Shockley current. Above Vcrit (0.73 V here) the result must still be the
 // equation's, as ngspice-47 gives (-0.2708 A at 0.8 V).
