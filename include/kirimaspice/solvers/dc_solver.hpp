@@ -164,7 +164,7 @@ private:
     ConvergenceStatus solve_with_continuation(DenseVector& solution, SolverStats& stats);
 
     /// From initialize_solution, with a capacitor at every node, in time to
-    /// the state of rest (PSEUDO_TRANSIENT=1)
+    /// the state of rest: PSEUDO_TRANSIENT=1 and the last aid
     ConvergenceStatus solve_with_pseudo_transient(DenseVector& solution, SolverStats& stats);
 
     void set_initial_guess_override(const DenseVector& guess);

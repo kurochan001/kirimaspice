@@ -692,8 +692,8 @@ ConvergenceStatus DCSolver::solve_by_newton(DenseVector& solution, SolverStats& 
 // person decided on 2026-12-06 (TODO, Analyses); a circuit that Newton's
 // method solves is not affected. An iteration that still does not settle
 // gets Gmin stepping by decades from 10 mS: the default GMIN_START of 1 uS
-// hardly loads a circuit of kilohms. .OPTIONS OP_FALLBACK=0 leaves the
-// failure.
+// hardly loads a circuit of kilohms. The last aid is the pseudo-transient.
+// .OPTIONS OP_FALLBACK=0 leaves the failure.
 ConvergenceStatus DCSolver::solve_with_fallback(DenseVector& solution, SolverStats& stats,
                                                 ConvergenceStatus failed) {
     const DenseVector failed_solution = solution;
@@ -707,6 +707,10 @@ ConvergenceStatus DCSolver::solve_with_fallback(DenseVector& solution, SolverSta
     if (failed == ConvergenceStatus::MAX_ITERATIONS) {
         // No conductance mends a singular matrix once it is removed
         aids.push_back({"Gmin stepping by decades", &DCSolver::solve_with_gmin_decades});
+        // PSEUDO_TRANSIENT=1 has tried it already (solve_by_newton)
+        if (!config_.dc.enable_pseudo_transient) {
+            aids.push_back({"a pseudo-transient", &DCSolver::solve_with_pseudo_transient});
+        }
     }
     const char* tried = "Newton's method alone";
     for (const Aid& aid : aids) {
@@ -1211,8 +1215,13 @@ ConvergenceStatus DCSolver::solve_with_continuation(DenseVector& solution, Solve
 ConvergenceStatus DCSolver::solve_with_pseudo_transient(DenseVector& solution, SolverStats& stats) {
     constexpr Real kShortest = 1e6, kLongest = 1e-12;  // C / h [S]; below, no capacitor is left
     const auto max_iterations = config_.dc.max_iterations;
-    // Of one step, and of the last
-    const std::uint32_t of_step = 50, of_last = std::max(max_iterations, of_step);
+    // Of one step, and of the last. As an aid that nobody asked for it keeps
+    // to ITL1; PSEUDO_TRANSIENT=1 may go beyond it
+    std::uint32_t of_step = 50, of_last = std::max(max_iterations, of_step);
+    if (!config_.dc.enable_pseudo_transient) {
+        of_step = std::min(max_iterations, of_step);
+        of_last = max_iterations;
+    }
     const auto held_before = held_nodes_;
     stats = SolverStats{};
     DenseVector x;

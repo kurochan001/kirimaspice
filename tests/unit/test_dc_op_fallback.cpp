@@ -3,8 +3,9 @@
 
 // When Newton's method alone does not reach the operating point, the DC
 // solver tries Gmin stepping and then source stepping without being asked
-// (DCSolver::solve_with_fallback), as a person decided on 2026-12-06;
-// .OPTIONS OP_FALLBACK=0 leaves the failure.
+// (DCSolver::solve_with_fallback), as a person decided on 2026-12-06, then
+// Gmin stepping by decades and a pseudo-transient; .OPTIONS OP_FALLBACK=0
+// leaves the failure.
 
 #include <gtest/gtest.h>
 
@@ -90,7 +91,7 @@ TEST(DCOperatingPointFallback, ConvergingCircuitIsNotAffected) {
 
 // A Schmitt trigger just past its upper threshold: Newton's method from 0 V
 // wanders, and the default Gmin range (from 1 uS) and source stepping do not
-// help. Gmin stepping by decades from 10 mS, the last aid, finds the state
+// help. Gmin stepping by decades from 10 mS, the last stepping, finds the state
 // that ngspice-42 finds with its own gmin stepping (run 2026-12-18):
 // V(c2) = 5 V.
 TEST(DCOperatingPointFallback, GminByDecadesIsTheLastAid) {
@@ -114,7 +115,7 @@ TEST(DCOperatingPointFallback, GminByDecadesIsTheLastAid) {
     EXPECT_NEAR(c2, 5.0, 2e-3);
 }
 
-// An amplifier of two transistors with feedback. On the way down from 10 mS
+// An amplifier of two inverting stages with positive feedback. On the way down from 10 mS
 // Newton's iteration fails at a step of a decade, and goes on by half of it
 // (solve_with_gmin_stepping). The voltages are those of ngspice-47 (run
 // 2026-12-27, RELTOL=1e-9).
@@ -134,4 +135,30 @@ TEST(DCOperatingPointFallback, GminStepThatFailsIsHalved) {
     EXPECT_NEAR(v("out"), 4.814282, 1e-5);
     EXPECT_NEAR(v("e1"), 0.3023239, 1e-5);
     EXPECT_NEAR(v("e2"), 4.853129, 1e-5);
+}
+
+// The same kind of amplifier with other values. The solution that Gmin
+// stepping follows from a high conductance ends at about 3.8e-7 S, where only
+// the one with Q2 saturated is left, so no smaller step passes that point; the
+// pseudo-transient moves on to it. The voltages are those of ngspice-47 (run
+// 2026-12-27, RELTOL=1e-9).
+TEST(DCOperatingPointFallback, PseudoTransientPassesWhereTheSolutionEnds) {
+    const std::string amplifier =
+        "amplifier\nVDD vcc 0 12\nVIN in 0 1\nRI in b1 10k\nRE1 e1 0 47\nRC1 b2 vcc 470\nQ1 b2 b1 e1 qn\n"
+        "RE2 e2 vcc 10\nRC2 out 0 1k\nQ2 out b2 e2 qp\nRF out b1 47k\n"
+        ".model qn NPN(IS=1e-15 BF=200 VAF=100)\n.model qp PNP(IS=1e-15 BF=100 VAF=50)\n";
+    parser::NetlistParser parser;
+    DenseVector x;
+    SolverStats stats;
+    const auto without = parser.parse_string(amplifier + ".options OP_FALLBACK=0\n.end\n");
+    EXPECT_NE(solvers::DCSolver(*without.circuit, without.config).solve(x, stats), ConvergenceStatus::SUCCESS);
+
+    const auto parsed = parser.parse_string(amplifier + ".options RELTOL=1e-6\n.end\n");
+    ASSERT_EQ(solvers::DCSolver(*parsed.circuit, parsed.config).solve(x, stats), ConvergenceStatus::SUCCESS);
+    const auto v = [&](const char* node) { return x[parsed.circuit->get_node_id(node) - 1]; };
+    EXPECT_NEAR(v("b1"), 1.9445997, 1e-5);
+    EXPECT_NEAR(v("b2"), 10.844326, 1e-5);
+    EXPECT_NEAR(v("out"), 11.638159, 1e-5);
+    EXPECT_NEAR(v("e1"), 1.1495595, 1e-5);
+    EXPECT_NEAR(v("e2"), 11.662675, 1e-5);
 }
