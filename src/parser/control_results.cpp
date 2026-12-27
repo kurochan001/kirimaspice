@@ -1162,7 +1162,9 @@ Real PlotResult::measure(const std::vector<MeasureConfig>& measures, const std::
         [&](const DCSweepResult& dc) { return measure::dc_sweep_measures(measures, circuit, dc, names, waveforms); },
         [&](const solvers::TransientResult& tran) { return measure::transient_measures(measures, circuit, tran, names, waveforms); },
         [&](const solvers::ACResult& ac) { return measure::ac_measures(measures, circuit, ac, names, waveforms); },
-        [&](const auto&) { return std::vector<MeasureResult>(); }}, result_->values);
+        [&](const auto&) {
+            return named_ ? measure::frequency_measures(measures, named_->frequencies, names, waveforms) : std::vector<MeasureResult>();
+        }}, result_->values);
     const MeasureResult* found = nullptr;
     for (const auto& result : all) {
         if (!util::equals_icase(result.name, name)) continue;

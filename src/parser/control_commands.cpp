@@ -821,7 +821,7 @@ struct ControlBindings {
             case Kind::DC: return of(sweeps.dc, SimMode::DC);
             case Kind::TRAN: return of(sweeps.tran, SimMode::TRANSIENT);
             case Kind::AC: return of(sweeps.ac, SimMode::AC);
-            default: return {};
+            default: return request_of(plot).measures;
         }
     }
 
@@ -954,13 +954,14 @@ struct ControlBindings {
     // those of the same reading
     const Plot* plot_to_measure(const std::string& analysis) const {
         using Kind = AnalysisRequest::Kind;
-        static const std::map<std::string, Kind> kKinds = {{"DC", Kind::DC}, {"TRAN", Kind::TRAN}, {"AC", Kind::AC}};
-        const auto kind = kKinds.find(util::to_upper_copy(analysis));
-        if (kind == kKinds.end() || !on_analysis_plot) return nullptr;
-        if (current && current->kind == kind->second && current->reading == measured) return plot_named(current->name);
-        const auto found = std::ranges::find_if(plots.rbegin(), plots.rend(), [&](const auto& plot) {
-            return plot.kind == kind->second && plot.reading == measured;
-        });
+        // The plot of fft is one of sp too, as in ngspice-47
+        static const std::map<std::string, std::set<Kind>> kKinds = {
+            {"DC", {Kind::DC}}, {"TRAN", {Kind::TRAN}}, {"AC", {Kind::AC}}, {"SP", {Kind::SP, Kind::SPECTRUM}}};
+        const auto kinds = kKinds.find(util::to_upper_copy(analysis));
+        if (kinds == kKinds.end() || !on_analysis_plot) return nullptr;
+        const auto fits = [&](const Plot& plot) { return plot.kind && kinds->second.contains(*plot.kind) && plot.reading == measured; };
+        if (current && fits(*current)) return plot_named(current->name);
+        const auto found = std::ranges::find_if(plots.rbegin(), plots.rend(), fits);
         return found == plots.rend() ? nullptr : &*found;
     }
 
@@ -2529,7 +2530,7 @@ static void display(ControlBindings& bindings, const ControlCommand& cmd) {
 // meas <analysis> <name> <function> <signal> ...: a waveform of let stands where
 // a signal does, as p, p=0.5 or v(b)=p; the measure reads it by its reference.
 // Nothing when the measure cannot be read.
-static std::optional<std::vector<std::string>> measured_waveforms(const ControlBindings& bindings, std::vector<std::string> args,
+static std::optional<std::vector<std::string>> measured_waveforms(ControlBindings& bindings, std::vector<std::string> args,
                                                                   const ControlBindings::Plot& plot) {
     static const std::set<std::string> kKeywords = {"AT", "FROM", "TO", "TD", "VAL", "RISE", "FALL", "CROSS", "WHEN", "FIND", "TRIG",
                                                     "TARG", "PARAM", "GOAL", "MINVAL", "WEIGHT", "TARGET", "DEFAULT"};
@@ -2543,7 +2544,26 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
         const auto text = bindings.functions.written_out(word);
         return text != word || (bindings.functions.degrees && word.contains('(')) ? bindings.column(word, plot.kind).signal : std::string();
     };
+    // S_2_1 of sp, vm(b) of fft and expressions of them: a number stays. As in AC, a
+    // signal alone is its real part, and a complex variable is refused
+    const auto read_named = [&](std::string& word) {
+        static const std::set<std::string> kNoSignals = {"LAST", "MAX", "MIN", "PP", "AVG", "RMS", "INTEG", "INTEGRAL", "MAX_AT", "MIN_AT"};
+        const auto key = util::to_upper_copy(word);
+        if (word.empty() || std::string_view("'{").contains(word.front()) || kKeywords.contains(key) || kNoSignals.contains(key)) return;
+        const ControlBindings::CurrentPlot restore{bindings.current};
+        bindings.current = plot;
+        const auto value = bindings.value_of_signal(util::par_expression(word).value_or(word));
+        if (value.number) return;
+        if (value.waveform->scale || value.plot != plot.name) own = word;
+        const bool signal = names_of_expression(word).one_signal || bindings.result().named()->find(word);
+        if (value.waveform->complex && !signal) complex = word;
+        auto real = std::make_shared<ComputedWaveform>(*value.waveform);
+        real->title = word;
+        real->complex = false;
+        word = bindings.reference(std::move(real));
+    };
     const auto read = [&](std::string& word) {
+        if (ControlBindings::has_names(plot)) return read_named(word);
         if (const auto signal = computed(word); !signal.empty()) {
             word = signal;
             return;
@@ -2572,8 +2592,8 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
         return std::nullopt;
     }
     if (complex.empty()) return args;
-    spdlog::warn("meas {}: {} is complex in AC, and a measure takes real numbers: let x=mag({}) or db({}) before it; left out",
-                 args[1], complex, complex, complex);
+    spdlog::warn("meas {}: {} is complex{}, and a measure takes real numbers: let x=mag({}) or db({}) before it; left out",
+                 args[1], complex, bindings.result_of(plot).place_of_complex(), complex, complex);
     return std::nullopt;
 }
 
@@ -2960,9 +2980,27 @@ static Flow execute_commands_range(
         const auto measured = netlist.config.measures.size();
         const auto* plot = measures && !args.empty() ? bindings.plot_to_measure(args.front()) : nullptr;
         if (plot) {
-            const auto read = measured_waveforms(bindings, args, *plot);
-            if (!read) return;
-            args = *read;
+            try {
+                const auto read = measured_waveforms(bindings, args, *plot);
+                if (!read) return;
+                args = *read;
+            } catch (const std::runtime_error& e) {
+                spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
+                return;
+            }
+        } else if (measures && !args.empty() && util::equals_icase(args.front(), "sp")) {
+            spdlog::warn("{}: there is no sp or fft before it; left out", cmd.raw_command);
+            return;
+        }
+        if (plot && ControlBindings::has_names(*plot)) {
+            // They are those of the request, among which a measure names others
+            auto& own = bindings.request_of(*plot).measures;
+            const auto before = own.size();
+            std::swap(netlist.config.measures, own);
+            run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit, netlist.alterations);
+            std::swap(netlist.config.measures, own);
+            if (own.size() > before) bindings.take_name_of_variable(*plot, own.back().name);
+            return;
         }
         if (!run_control_analysis(directive, args, cmd.line_number, netlist.evaluator, netlist.config, *netlist.circuit,
                                   netlist.alterations)) return;

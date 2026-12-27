@@ -948,6 +948,9 @@ struct AnalysisRequest {
     std::shared_ptr<solvers::RequestedAnalysis> result = {};
     /// Those that its tables, files and measures name
     ComputedWaveforms waveforms = {};
+    /// Those of the command meas sp, over the frequency by the rules of AC. The measures
+    /// of dc, tran and ac are among SimulationConfig::measures.
+    std::vector<MeasureConfig> measures = {};
     /// A command has computed the result from that of another request: linearize
     /// (TRAN) or fft (SPECTRUM). The lines of the netlist and the output files of
     /// the program are for that one.

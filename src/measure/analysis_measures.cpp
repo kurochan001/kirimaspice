@@ -418,6 +418,17 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
     return evaluate_all(measures, SimMode::AC, waveforms, names);
 }
 
+std::vector<MeasureResult> frequency_measures(const std::vector<MeasureConfig>& measures, const std::vector<Real>& frequencies,
+                                              const MeasureNames& names, const ComputedWaveforms& computed) {
+    Waveforms waveforms;
+    waveforms.x = frequencies;
+    waveforms.y = [&](const std::string& signal) { return computed_samples(computed, signal, 0, frequencies.size()); };
+    waveforms.par = [](const std::string&, const std::string&) -> std::vector<Real> {
+        throw std::runtime_error("the commands compute expressions before the measure");
+    };
+    return evaluate_all(measures, SimMode::AC, waveforms, names);
+}
+
 void mark_combined_measures(std::vector<MeasureConfig>& measures) {
     for (bool changed = true; changed;) {
         changed = false;

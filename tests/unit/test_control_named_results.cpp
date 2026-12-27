@@ -247,3 +247,40 @@ TEST(ControlNamedResults, NamesThatAreNotThere) {
     EXPECT_EQ(message(kTwoPort, "sp lin 2 1Meg 2Meg\necho $&S_2_1"),
               "$&S_2_1 is a waveform of 2 points: take one of them, let x=S_2_1[0], or its vecmax()\n");
 }
+
+// meas sp has the rules of meas ac: a signal alone is its real part
+TEST(ControlNamedResults, MeasuresOfAFrequencyRange) {
+    // |S21| = 0.5/sqrt(1 + (f/fc)^2) with 25 ohms before C: 3.0103 dB less at fc
+    const std::string circuit = "t\nV1 a 0 AC 1 portnum 1 z0 50\nV2 b 0 portnum 2 z0 50\nR1 a b 100\nR2 b 0 50\nC1 b 0 10p\n";
+    const Real behind = 1.0 / (1.0 / 150.0 + 2.0 / 50.0);
+    const Real fc = 1.0 / (2.0 * std::numbers::pi * behind * 10e-12);
+    const Real at_dc = 2.0 * behind / 150.0;
+    const auto s21 = [&](Real f) { return at_dc / Complex(1.0, f / fc); };
+    const auto measured = [&](const std::string& measure) {
+        return x_of(circuit, "sp lin 801 1Meg 1601Meg\nlet g = mag(S_2_1)\nmeas sp low find vm(S_2_1) at=1Meg\nmeas sp m " + measure + "\nlet x = m");
+    };
+    expect_relative(measured("find vm(S_2_1) at=1Meg"), std::abs(s21(1e6)), 1e-9);
+    expect_relative(measured("find S_2_1 at=101Meg"), s21(101e6).real(), 1e-6);
+    expect_relative(measured("when vdb(S_2_1)='20*log10(" + std::to_string(at_dc) + "/sqrt(2))'"), fc, 2e-5);
+    expect_relative(measured("max g"), std::abs(s21(1e6)), 1e-9);
+    EXPECT_EQ(measured("max_at 2*g"), 1e6);
+    expect_relative(measured("param='low*2'"), 2.0 * std::abs(s21(1e6)), 1e-9);
+
+    // The spectrum of 40 points of a sine of 1 V, one period each 10 lines
+    const std::string sine = "t\nV1 a 0 SIN(0 1 1k)\nR1 a 0 1k\n";
+    const std::string fft = "tran 25u 3.975m\nset specwindow=none\nfft v(a)\n";
+    expect_relative(x_of(sine, fft + "meas sp m max vm(a)\nlet x = m"), 1.0, 1e-6);
+    expect_relative(x_of(sine, fft + "meas sp m max_at mag(v(a))\nlet x = m"), 1e3, 1e-6);
+}
+
+TEST(ControlNamedResults, WhatMeasSpRefuses) {
+    const auto message = [](const std::string& commands) { return Commands(kTwoPort, commands).messages; };
+    const std::string sp = "sp lin 2 1Meg 2Meg\n";
+    EXPECT_EQ(message("op\nmeas sp m max S_2_1"), "meas sp m max S_2_1: there is no sp or fft before it; left out\n");
+    EXPECT_EQ(message(sp + "let c = S_2_1*2\nmeas sp m max c"),
+              "meas m: c is complex, and a measure takes real numbers: let x=mag(c) or db(c) before it; left out\n");
+    EXPECT_NE(message(sp + "meas sp m max S_9_9").find("S_9_9 is not in sp1, which has S_1_1"), std::string::npos);
+    // The line of a netlist has no such analysis, and noise none in either program
+    EXPECT_NE(message("noise v(b) V1 lin 1 1k 1k\nmeas noise m max onoise_spectrum").find("only .MEASURE TRAN, DC and AC are evaluated"),
+              std::string::npos);
+}

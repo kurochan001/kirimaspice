@@ -776,12 +776,16 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return true;
     };
 
-    // The files of wrdata and write with results that have names of their own, and of
-    // the plots of setplot new behind them
-    const auto write_named_files = [&](const AnalysisRequest& request, const solvers::RequestedAnalysis& result) {
-        if (request.data_files.empty()) return;
+    // The measures of meas sp, and the files of wrdata and write, with results that have
+    // names of their own, and the files of the plots of setplot new behind them
+    const auto report_named_results = [&](const AnalysisRequest& request, const solvers::RequestedAnalysis& result) {
+        if (request.data_files.empty() && request.measures.empty()) return;
         const auto plots = solvers::named_results(*circuit, config, request, result);
         const auto titles = solvers::plot_titles(config, control_sweeps, request);
+        if (!request.measures.empty()) {
+            print_measures(("Measurements for " + titles.front()).c_str(),
+                           measure::frequency_measures(request.measures, plots.front().frequencies, measure_names, request.waveforms));
+        }
         for (const auto& file : request.data_files) {
             const auto& plot = plots.at(file.part);
             const bool complex = std::ranges::any_of(plot.signals, [](const auto& signal) { return signal->complex; });
@@ -809,7 +813,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return false;
         }
         PoleZeroSolver::print_result(result);
-        write_named_files(request, computed);
+        report_named_results(request, computed);
         return true;
     };
 
@@ -831,7 +835,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                   << " Ohm\n";
         std::cout << "Output resistance at " << asked.output_signal << " = " << tf.output_resistance
                   << " Ohm\n";
-        write_named_files(request, computed);
+        report_named_results(request, computed);
         return true;
     };
 
@@ -866,7 +870,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
         print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
-        write_named_files(request, computed);
+        report_named_results(request, computed);
         return true;
     };
 
@@ -889,7 +893,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             }
         }
         print_skipped_sensitivities(sens.not_computed, sens.not_stepped);
-        write_named_files(request, computed);
+        report_named_results(request, computed);
         return true;
     };
 
@@ -1027,7 +1031,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             spdlog::error("S-parameter analysis failed");
             return false;
         }
-        write_named_files(request, computed);
+        report_named_results(request, computed);
         if (!last) return true;
         using output::TouchstoneWriter;
         const auto& sparam = std::get<SParameterResult>(computed.values);
@@ -1062,13 +1066,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         std::cout << "onoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.output_noise) << " V\n";
         std::cout << "inoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
                   << input_unit << "\n";
-        write_named_files(request, computed);
+        report_named_results(request, computed);
         return true;
     };
 
     // The files of a spectrum of fft, which the command has computed
     const auto write_spectrum = [&](const AnalysisRequest& request) {
-        write_named_files(request, *request.result);
+        report_named_results(request, *request.result);
         return true;
     };
 

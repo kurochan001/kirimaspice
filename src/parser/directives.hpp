@@ -51,7 +51,8 @@ StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t 
 Real first_step_value(const StepConfig& step);
 void parse_step_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& state);
-void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state);
+/// `command`: of meas in a .CONTROL block, which takes SP too, by the rules of AC
+void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state, bool command = false);
 void parse_temp_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_mc_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_tf_directive(const std::vector<std::string>& tokens, ParseState& state);

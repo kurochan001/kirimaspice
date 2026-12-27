@@ -384,7 +384,7 @@ bool run_control_analysis(const std::string& directive, const std::vector<std::s
         config.control_sweeps.order.push_back({kind, index, count, edits.size()});
     };
     if (directive == ".MEAS") {
-        parse_measure_directive(tokens, state);
+        parse_measure_directive(tokens, state, true);
     } else if (directive == ".SENS") {
         const auto first = config.sensitivity.outputs.size();
         parse_sens_directive(tokens, state);
@@ -1268,7 +1268,7 @@ void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& st
 // is named in a warning and not evaluated: it is no error, as such a line
 // was ignored before. GOAL, MINVAL and WEIGHT, by which other simulators'
 // optimizers weigh a measure, are named in a warning and left out.
-void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state) {
+void parse_measure_directive(const std::vector<std::string>& tokens, ParseState& state, bool command) {
     auto not_read = [&](const std::string& why) {
         std::string line;
         for (const auto& token : tokens) {
@@ -1283,7 +1283,8 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
     // The analysis: the transient, the DC sweep or AC
     static const std::map<std::string, SimMode> kAnalyses = {
         {"TRAN", SimMode::TRANSIENT}, {"DC", SimMode::DC}, {"AC", SimMode::AC}};
-    const auto analysis = kAnalyses.find(util::to_upper_copy(tokens[1]));
+    const auto given = util::to_upper_copy(tokens[1]);
+    const auto analysis = kAnalyses.find(command && given == "SP" ? "AC" : given);
     if (analysis == kAnalyses.end()) {
         not_read("only .MEASURE TRAN, DC and AC are evaluated");
         return;
