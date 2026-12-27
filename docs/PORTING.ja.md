@@ -42,7 +42,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 ## 対応の一覧
 
 そのまま使えるものと使えないものを、三つの表にまとめます。ngspice の列はマニュアル（版 42 の表 2.1、2.2 節、
-11.2 節）により、kirimaspice の列は 2026-12-26 に v0.0.3 を、`.CONTROL` の行は 2026-12-27 にコミット `5f79260` を
+11.2 節）により、kirimaspice の列は 2026-12-26 に v0.0.3 を、`.CONTROL` の行は 2026-12-27 にコミット `947d53b` を
 動かして確かめました。
 
 **最初の文字。** 太字の行に注意してください。どちらのプログラムにもある文字ですが、別のデバイスを指します。
@@ -76,7 +76,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | --- | --- |
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | 実行する。制限は下の確認項目 |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | ngspice と同じように読む。制限は同じ確認項目 |
-| `.CONTROL` | コマンドの順の解析、`alter`、`alterparam`、`reset`、`option`、`save`、`let`、`print`、`meas`、`echo`、`wrdata`、`write`、`linearize`、`fft`、`fourier`、`setplot`、条件、繰り返し。ほかのコマンドはメッセージで名指しする（[下の表](#実行する)） |
+| `.CONTROL` | コマンドの順の解析、`alter`、`altermod`、`alterparam`、`reset`、`option`、`set`、`define`、`compose`、`save`、`let`、`print`、`display`、`meas`、`echo`、`wrdata`、`write`、`linearize`、`fft`、`fourier`、`setplot`、`destroy`、条件、繰り返し、`goto`。ほかのコマンドはメッセージで名指しする（[下の表](#実行する)） |
 | `.PSS .PLOT .CSPARAM .WIDTH` | 警告を出して無視する |
 | `.STEP`、`.MC`、`.WCASE`、`.OPTIMIZE`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
@@ -95,6 +95,11 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `let x = h[3]`、`(3,4)`、`50+20*i`、`j()`、`conj()` | [同じ](REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)。複素数の `x` で `if x > 0` と書くとエラーになり、`echo $&x` は実部と虚部を書く |
 | `alterparam`、`reset` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)。ただし、乱数の関数は公称値のまま。`reset` を繰り返すモンテカルロ解析は、[`.MC`](REFERENCE_MANUAL.ja.md#ディレクティブ) の行に書き換える |
 | `option temp=125`、`set temp=125` | kirimaspice にあるオプションなら[同じ](REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)。設定の一覧は表示しない |
+| `$x`、`$v[2]`、`define`、`continue`、`goto`、`compose`、`strcmp`、`set units=degrees` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックで変数と関数を使う)。`set` の数は、全部の桁を保つ |
+| `sgauss()`、`sunif()`、`rnd()`、`setseed` | [分布は同じ](REFERENCE_MANUAL.ja.md#control-ブロックで変数と関数を使う)で、乱数の値は違う |
+| `altermod nm vto=0.6 kp=200u` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)。1 行の値はすべて効く |
+| `setplot new`、`destroy`、`unlet`、`display`、`print line`、`echo x > file` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックでプロットとファイルを扱う)。ファイルを書ける場所は `wrdata` と同じ。`unlet` が忘れるのは変数だけ |
+| `shell`、逆引用符 | 別のプログラムを動かすものなので、わざと入れていない |
 | `wrdata` | [同じ書式で](REFERENCE_MANUAL.ja.md#表のファイルwrdata)書く。ただし、プログラムを起動したフォルダーとその下のファイルだけ |
 | `write` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)。書ける場所は `wrdata` と同じ。点の違う信号は、0 で埋めずに断る |
 | `plot`（`print` は、その前の解析の `.PRINT` の表に信号を出す。`meas` は `.MEASURE` として読む） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
@@ -117,6 +122,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 - [ ] **乱数になるのは `.MC` の中だけ。** `gauss`、`agauss`、`unif`、`aunif`、`limit` は、ふつうの実行では公称値に
   なります。ngspice は、ネットリストを読むたびに乱数を引きます。`reset` を使う繰り返しの代わりに
   [`.MC`](FAQ.ja.md#モンテカルロ解析はどうすればできますか) を書きます。
+  コマンドの [`sgauss()` か `sunif()`](REFERENCE_MANUAL.ja.md#control-ブロックでプロットとファイルを扱う) と `alter` を繰り返す方法もあります。
 - [ ] **`.MEASURE` は `TRAN`、`DC`、`AC` で、プログラムが読む形式だけです。** `TRIG`/`TARG`、`FIND ... AT`、
   `FIND ... WHEN`、`WHEN`、`MAX`、`MIN`、`MAX_AT`、`MIN_AT`、`PP`、`AVG`、`RMS`、`INTEG`、`PARAM` を、ngspice-45.2 と同じ形で表示します。
   `PARAM` は、ほかの解析の測定も名指せます。`VAL=`、`AT=`、`WHEN v(out)='vmax/2'` には、それより前の測定を書けます。

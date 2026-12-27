@@ -51,7 +51,7 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 Three tables show at a glance what carries over. The ngspice columns are
 from its manual (version 42, Table 2.1, sections 2.2 and 11.2); the
 kirimaspice columns were checked by running v0.0.3 on 2026-12-26, and the row of `.CONTROL`
-with commit `5f79260` on 2026-12-27.
+with commit `947d53b` on 2026-12-27.
 
 **First letters.** Look for the rows in bold: the letter exists in both
 programs and means another device.
@@ -85,7 +85,7 @@ programs and means another device.
 | --- | --- |
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | Run, within the limits of the checklist below |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
-| `.CONTROL` | Analyses in the order of the commands, `alter`, `alterparam`, `reset`, `option`, `save`, `let`, `print`, `meas`, `echo`, `wrdata`, `write`, `linearize`, `fft`, `fourier`, `setplot`, conditions and loops; the others are named in a message ([below](#run-it)) |
+| `.CONTROL` | Analyses in the order of the commands, `alter`, `altermod`, `alterparam`, `reset`, `option`, `set`, `define`, `compose`, `save`, `let`, `print`, `display`, `meas`, `echo`, `wrdata`, `write`, `linearize`, `fft`, `fourier`, `setplot`, `destroy`, conditions, loops and `goto`; the others are named in a message ([below](#run-it)) |
 | `.PSS .PLOT .CSPARAM .WIDTH` | Ignored with a warning |
 | `.STEP`, `.MC`, `.WCASE`, `.OPTIMIZE`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
@@ -104,6 +104,11 @@ programs and means another device.
 | `let x = h[3]`, `(3,4)`, `50+20*i`, `j()`, `conj()` | [the same](REFERENCE_MANUAL.md#complex-numbers-in-the-commands); `if x > 0` with a complex `x` is an error, `echo $&x` writes both parts |
 | `alterparam`, `reset` | [the same](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block), but random functions keep their nominal values: a Monte Carlo loop with `reset` becomes a [`.MC`](REFERENCE_MANUAL.md#directives) line |
 | `option temp=125`, `set temp=125` | [the same](REFERENCE_MANUAL.md#other-options-in-a-control-block), for the options that kirimaspice has; without a list of the settings |
+| `$x`, `$v[2]`, `define`, `continue`, `goto`, `compose`, `strcmp`, `set units=degrees` | [the same](REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block); a number of `set` keeps all its digits |
+| `sgauss()`, `sunif()`, `rnd()`, `setseed` | [the same distributions](REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block), other numbers |
+| `altermod nm vto=0.6 kp=200u` | [the same](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block), and every value of the line counts |
+| `setplot new`, `destroy`, `unlet`, `display`, `print line`, `echo x > file` | [the same](REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block); files lie where those of `wrdata` may; `unlet` takes variables only |
+| `shell`, backquotes | not there, on purpose: they run programs |
 | `wrdata` | read, [in the same form](REFERENCE_MANUAL.md#table-files-wrdata), but only for files in the folder where the program was started, or below it |
 | `write` | [the same](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write), for files in the same places; signals with other points than the first are refused, not filled with zeros |
 | `plot` (`print` prints its signals in the `.PRINT` table of the analysis before it, and `meas` is read as `.MEASURE`) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |
@@ -131,7 +136,8 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **Random values only in `.MC`.** `gauss`, `agauss`, `unif`, `aunif` and
   `limit` give their nominal value in an ordinary run, where ngspice draws a
   number each time it reads the netlist. In place of a loop with `reset`, write
-  [`.MC`](FAQ.md#how-do-i-run-a-monte-carlo-analysis).
+  [`.MC`](FAQ.md#how-do-i-run-a-monte-carlo-analysis), or a loop with
+  [`sgauss()` or `sunif()`](REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block) and `alter`.
 - [ ] **`.MEASURE TRAN`, `DC` and `AC`, in the forms the program reads.**
   `TRIG`/`TARG`, `FIND ... AT`, `FIND ... WHEN`, `WHEN`, `MAX`, `MIN`,
   `MAX_AT`, `MIN_AT`, `PP`, `AVG`, `RMS`, `INTEG` and `PARAM` are printed as ngspice-45.2

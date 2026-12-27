@@ -307,13 +307,18 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 | 平均、最大値、積分を求める | `mean(p)`、`vecmax(p)`、`integ(p)` |
 | 波形の一部を、点の番号か時刻で取り出す | `v(out)[0,9]`、`mean(v(out)[[5u,10u]])` |
 | ループの各回の値を 1 つずつ集める | 最初の解析より前に `let r = unitvec(3)`、ループの中で `let r[k] = last`、最後に `print r` |
+| 何回かの解析の波形を集める | `setplot new`、`set p = $curplot`、ループの中で `let {$p}.r{$k} = v(out)` |
+| 語やリストを覚えておく | `set v = ( 500 1k 2k )`、`foreach r $v`、`$v[2]` |
+| 自分の関数を作る | `define last(x) x[length(x)-1]` |
+| 部品の値を乱数で決める | `alter R1 = 1k*(1+0.05*sgauss(0))` |
 | AC で利得を dB で求める | `print db(v(out)/v(in))` |
 | 過渡解析の高調波やスペクトルを求める | `fourier 1k v(out)`。または `linearize`、`fft v(out)`、`print db(v(out))` |
 | 条件で分け、繰り返す | `if x > 1`、`while`、`repeat 5`、`foreach r 1k 2k` |
-| 素子や、ネットリストのパラメーターを変える | `alter R1 = 2k`。パラメーターは `alterparam rv=2k` の後に `reset` |
+| 素子、モデルのカード、ネットリストのパラメーターを変える | `alter R1 = 2k`、`altermod nm vto=0.6`。パラメーターは `alterparam rv=2k` の後に `reset` |
 | 温度など、オプションを変える | `option temp=125 reltol=1e-4` |
 | 直前より前の解析を読む | `tran1.v(out)`、または `setplot tran1` |
 | 1 行を表示する、表か raw ファイルを書く | `echo x is $&x`、`wrdata out.txt v(out) p`、`write out.raw v(out) p` |
+| テキストのファイルに行を書く | `echo $&x >> log.txt`、`print line p > p.txt` |
 
 決まりはリファレンスマニュアルにあります：[1 つの値](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)、
 [波形](REFERENCE_MANUAL.ja.md#control-ブロックで波形を計算する)、
@@ -321,6 +326,7 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 [スペクトル](REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める)、[複素数](REFERENCE_MANUAL.ja.md#コマンドで複素数を使う)、
 [パラメーターの変更](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)、
 [オプションの変更](REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)、
+[変数と関数](REFERENCE_MANUAL.ja.md#control-ブロックで変数と関数を使う)、[プロットとファイル](REFERENCE_MANUAL.ja.md#control-ブロックでプロットとファイルを扱う)、
 [表のファイル](REFERENCE_MANUAL.ja.md#表のファイルwrdata)、[raw ファイル](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)。
 
 ### すべての解析を繰り返す

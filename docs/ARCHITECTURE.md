@@ -178,6 +178,8 @@ solver, and the command `fourier` with the result that the transient left; both 
 | `current_probes.cpp` | the 0 V sources that read the current of a terminal, for `B` expressions and for the outputs |
 | `binned_models.cpp` | the card of a transistor by its size (`nch.1`, `nch.2`) |
 | `control_commands.cpp`, `control_alterations.cpp` | the `.CONTROL` block and the order of the analyses |
+| `control_words.cpp` | the variables of `set` and the references to them (`$x`, `$v[2]`) |
+| `control_functions.cpp` | the functions of `define`, the random numbers and the unit of angles (`CommandFunctions`) |
 | `control_results.cpp` | the expressions of commands with results: points of waveforms, measures, and whole waveforms (`ComputedWaveform`) |
 | `parse_state.cpp` | `ParseState`, and single values |
 

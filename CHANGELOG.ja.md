@@ -5,8 +5,8 @@
 ## 未リリース
 
 **既存のネットリストの結果が変わることがあります。** `.control` ブロックに `option temp=125` や `set reltol=1e-5` があるネットリストは、
-これまでネットリストの行の設定で計算していましたが、いまはこの値で計算します。`linearize`、`fft`、`fourier`、`save` も、書いてあれば
-働きます。コマンドの式の中の `e` や `pi` は、その名前のノードがあれば、定数ではなくノードの電圧になります。`LEVEL=2` の JFET のカードは、
+これまでネットリストの行の設定で計算していましたが、いまはこの値で計算します。`linearize`、`fft`、`fourier`、`save`、`altermod`、
+`continue`、`goto` も、書いてあれば働き、`> file` の付いた `echo` と `print` はそのファイルを書きます。コマンドの式の中の `e` や `pi` は、その名前のノードがあれば、定数ではなくノードの電圧になります。`LEVEL=2` の JFET のカードは、
 これまでレベル 1 として計算していましたが、別のモデルになります。`LEVEL=3` など、対応していないレベルの JFET のカードはエラーになります。
 
 - **`LEVEL=2` の JFET のカードを、** ngspice と同じ Parker と Skellern のモデルで計算します。すべての解析で使えます。
@@ -25,6 +25,14 @@
 - **コマンドの `print b` と `v1#branch`** を、ngspice と同じく `v(b)` と `i(v1)` として読みます。これまでは、エラーになるか、外していました。
 - **コマンド `save v(b)`** で、その後の解析について、`.SAVE` の信号に加えられます。
 - **`let` と `print` の関数 `avg()` と `norm()`** を加えました。そこまでの点の平均と、絶対値の最大で割った波形です。
+- **`.control` ブロックで、変数、関数、ジャンプを使えます。** `set v = ( 1k 2k )` と `$v[2]`、`$#v`、`$?v`、`define last(x) x[length(x)-1]`、
+  `continue`、`goto`、`compose`、`strcmp`、乱数の `sgauss()` と `sunif()`、`setseed`、`set units=degrees` を、ngspice-47 と同じように書けます。
+  これまで読めたのは `foreach` の `$r` だけで、これらのコマンドは警告して飛ばしていました。
+  [control ブロックで変数と関数を使う](docs/REFERENCE_MANUAL.ja.md#control-ブロックで変数と関数を使う)
+- **変数のプロットと、テキストのファイルを使えます。** `setplot new`、`destroy`、`unlet`、`display`、`print line`、`print col` と、`echo` と
+  `print` の `> file`、`>> file` です。書けるのは、プログラムを起動したフォルダーとその下だけです。
+  [control ブロックでプロットとファイルを扱う](docs/REFERENCE_MANUAL.ja.md#control-ブロックでプロットとファイルを扱う)
+- **コマンド `altermod nm vto=0.6 kp=200u`** で、その後の解析について、モデルのカードを変えられます。`x1:nm` と書けば、サブ回路の中のカードも変えられます。
 - **コマンド `option` と `set` で、その後の解析のオプションと温度を変えられます。** `option temp=$t reltol=1e-5` のように書き、
   ngspice-47 と同じく `reset` まで働きます。これまで、`option` は警告で名指しし、`set temp=125` はログに記録するだけで、どちらも
   効きませんでした。

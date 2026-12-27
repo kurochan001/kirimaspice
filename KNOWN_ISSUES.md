@@ -313,12 +313,10 @@ document also lists differences not decided there.
   (run on 2026-11-29).
 - **A `.control` block runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`,
   `noise`, `disto`, `sp` and `run` in its order,** each with the device settings at that
-  command. Of the variables of `set` the [options](docs/REFERENCE_MANUAL.md#other-options-in-a-control-block) act and
-  those that shape the files of [`wrdata`](docs/REFERENCE_MANUAL.md#table-files-wrdata) and
-  [`write`](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write) and those of
-  [`fft` and `fourier`](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block); the others and `plot` are
-  logged and not used, commands that the program does not know, such as `psd` and
-  `display`, are named in a warning, and `quit` and `exit` end the block. ngspice-47 runs the analysis lines of the netlist after the
+  command. `let` and the expressions of the other commands cannot read the results of `noise`, `sp`, `tf`, `pz`, `sens` and
+  `disto`; `wrdata` and `write` take those of `noise`. `plot` is logged and not used, commands that the program does not know, such as `psd`, `spec`, `load` and
+  `setscale`, are named in a warning, and `quit` and `exit` end the block. `shell` is left out on purpose, as it runs programs.
+  [Other differences](docs/REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block) from ngspice-47 are in the manual. ngspice-47 runs the analysis lines of the netlist after the
   block in every case; here they are not run after a `run`, nor those of an
   analysis that the block has as a command. Of several `sp` only the last is run.
 
@@ -697,6 +695,6 @@ Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
 - **Large files.** Four source files have more than 2000 lines (counted on
-  2026-12-27 at `5f79260`): `tests/unit/test_parser.cpp` (4552),
-  `src/circuit/circuit_graph.cpp` (2531), `src/parser/control_commands.cpp` (2495)
+  2026-12-27 at `947d53b`): `tests/unit/test_parser.cpp` (4552),
+  `src/parser/control_commands.cpp` (3347), `src/circuit/circuit_graph.cpp` (2554)
   and `src/parser/directives.cpp` (2068).

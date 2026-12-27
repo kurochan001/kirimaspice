@@ -221,11 +221,10 @@ ngspice について書いていることは、それぞれのマニュアルに
   同じく、交差を数え始める位置です。ngspice-45.2 は DC では `TD` を見ません。0〜2 V の v(out) = V1/2 で
   `when v(out)=0.4 td=1.5` は、ngspice-45.2 では 0.8 V、ここでは失敗です（2026-11-29 に実行）。
 - **`.control` ブロックの `op`、`dc`、`tran`、`ac`、`tf`、`sens`、`pz`、`noise`、`disto`、`sp`、`run` は、書かれた順に実行します。**
-  素子の値は、そのコマンドの時点のものです。`set` の変数のうち、働くのは、[オプション](docs/REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)と、
-  [`wrdata`](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata) と [`write`](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite) の
-  ファイルの形を決めるものと、[`fft` と `fourier`](docs/REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める)のものだけです。
-  ほかの変数と `plot` は、ログに記録するだけで使いません。`psd` や `display` など、プログラムの知らない
-  コマンドは警告で名指しします。`quit` と `exit` でブロックが終わります。
+  素子の値は、そのコマンドの時点のものです。`let` と、ほかのコマンドの式では、`noise`、`sp`、`tf`、`pz`、`sens`、`disto` の
+  結果を読めません。`noise` の結果は、`wrdata` と `write` でなら書けます。`plot` は、ログに記録するだけで使いません。`psd`、`spec`、`load`、`setscale` など、プログラムの知らないコマンドは
+  警告で名指しします。`quit` と `exit` でブロックが終わります。`shell` は、別のプログラムを動かすものなので、わざと入れていません。
+  ngspice-47 との[ほかの違い](docs/REFERENCE_MANUAL.ja.md#control-ブロックで変数と関数を使う)はマニュアルにあります。
   ngspice-47 は、ブロックの後に必ず、ネットリストの解析の行を実行します。ここでは、`run` の後と、同じ解析のコマンドがブロックに
   あるときは実行しません。`sp` は、最後のものだけを実行します。
 
@@ -487,6 +486,6 @@ ngspice について書いていることは、それぞれのマニュアルに
   clang では確かめていません。確かめるには、それでビルドして、`src/` と `include/` の `warning:` の行を数えます。
   警告のオプションはライブラリに付けていて、`src/main.cpp`、C のインターフェース（`src/solvers/transient_c.cpp`）、
   テストには付けていません。
-- **大きいファイル。** 2000 行を超えるソースのファイルが 4 つあります（2026-12-27 に `5f79260` で数えました）。
-  `tests/unit/test_parser.cpp`（4552 行）、`src/circuit/circuit_graph.cpp`（2531 行）、
-  `src/parser/control_commands.cpp`（2495 行）、`src/parser/directives.cpp`（2068 行）です。
+- **大きいファイル。** 2000 行を超えるソースのファイルが 4 つあります（2026-12-27 に `947d53b` で数えました）。
+  `tests/unit/test_parser.cpp`（4552 行）、`src/parser/control_commands.cpp`（3347 行）、
+  `src/circuit/circuit_graph.cpp`（2554 行）、`src/parser/directives.cpp`（2068 行）です。

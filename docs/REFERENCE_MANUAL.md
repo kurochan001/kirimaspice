@@ -2185,7 +2185,7 @@ parser stores it, but the program does not use it (the library can).
 | `.WCASE` | `.WCASE DC\|TRAN\|AC <output> MAX\|MIN VAR=<parameter>:<deviation>%[,...] ...` | used: after the analyses with nominal values, the output with every combination of the nominal, the lowest and the highest value of each [parameter](#worst-case-and-optimization). Printed under `=== Worst-Case Analysis ===`: the output and the parameters of the nominal case, of the worst (the `MAX` or the `MIN`) and of the best (the other end). n parameters take 3<sup>n</sup> runs, and n is at most 10. A case that fails is named in a warning and left out; if all fail, the exit code is 1. Runs again for each value of `.STEP` and `.TEMP`. With a `.CONTROL` block it is not run, with a warning |
 | `.OPTIMIZE` | `.OPTIMIZE COBYLA\|BOBYQA\|SLSQP\|NELDERMEAD OBJECTIVE=<output> MIN\|MAX\|TARGET=<value> PARAM=<parameter>:<initial>:<lower>:<upper> ... [CONSTRAINT=<output>:<lower>:<upper> ...] [TOL=<x>]` | used: after the analyses with nominal values, the search for the [parameters](#worst-case-and-optimization) within their bounds that give the smallest or the largest output, or the one nearest to `TARGET`. Printed under `=== Optimization ===`: the output, the parameters and the constraints with their bounds. The exit code is 1 if no values meet the constraints. Repeated by `.STEP` and `.TEMP`, and not run with a `.CONTROL` block, as `.WCASE` |
 | `.DISTO` | `.DISTO DEC\|OCT\|LIN <n> <fstart> <fstop> [<f2overf1>]` | used: the [distortion of small signals](#small-signal-distortion) that the sources apply with `DISTOF1` and `DISTOF2`; the frequencies are those of `.AC` with the same numbers. The results are the tables of `.PRINT DISTO` and a [CSV file](#distortion-csv). SPICE2's form `.DISTO <rload> <inter>` is an error |
-| `.CONTROL` / `.ENDC` | | Runs `op`, `dc`, `tran`, `ac`, `disto`, `tf`, `sens`, `pz`, `noise` and `sp` (the last `sp` only). An `alter` applies to subsequent requests, and `alterparam` with `reset` [changes a parameter](#other-parameter-values-in-a-control-block); `quit` or `exit` ends the block. Conditions and `let` take the comparison words `gt`, `lt`, `ge`, `le`, `eq` and `ne` beside the symbols, as in ngspice. [Order and output](#how-the-program-chooses-analyses) |
+| `.CONTROL` / `.ENDC` | | Runs `op`, `dc`, `tran`, `ac`, `disto`, `tf`, `sens`, `pz`, `noise` and `sp` (the last `sp` only). An `alter` applies to subsequent requests, and `altermod` and `alterparam` with `reset` [change a model card or a parameter](#other-parameter-values-in-a-control-block). `set`, `define`, `continue`, `goto` and others [steer the block](#variables-and-functions-in-a-control-block); `quit` or `exit` ends the block. Conditions and `let` take the comparison words `gt`, `lt`, `ge`, `le`, `eq` and `ne` beside the symbols, as in ngspice. [Order and output](#how-the-program-chooses-analyses) |
 | `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref), either node of which may be ground, and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; a gain below 1e-10 is taken as 1e-10, so that the input-referred noise stays finite where the gain is 0, as ngspice-47 gives it (run 2026-12-06); then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
 | `.MEASURE`, `.MEAS` | `.MEASURE TRAN\|DC\|AC <name> <measure>`, with `<t>` a time, a value of the swept source or a frequency, and `<measure>` one of: `TRIG <signal> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <signal> VAL=<v> ...` (either side may be `AT=<t>`); `FIND <signal> AT=<t>`; `FIND <signal> WHEN <signal>=<v> ...`; `WHEN <signal>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`, where `<v>` may be a second signal or a waveform expression such as `par('v(in)-0.25')` or `par({v(in)-0.25})`; `MAX\|MIN\|MAX_AT\|MIN_AT\|PP\|AVG\|RMS\|INTEG <signal> [FROM=<t>] [TO=<t>]`, where `MAX_AT` and `MIN_AT` give the `<t>` of the maximum and the minimum; `PARAM=<expression>` | used after its analysis: each measure is printed under `=== Measurements for Transient Analysis ===` (or `DC`, `AC`) as `<name> = <value>`, followed by `targ=` and `trig=`, `at=` or `from=` and `to=`, as ngspice-45.2 prints them. A signal is `v(<node>)`, `v(<node>,<node>)`, a [current](#output-signals) or an [expression of signals](#expressions-of-signals) `par('...')`, and a value a number, a parameter or an expression of parameters (`VAL={half}`, `AT='tmid'`, `AT=tmid`). In AC the letters after `v` or `i` name a part, as for `.PRINT AC` (`vdb`, `vm`, `vp` in radians, `vr`, `vi`), and `v(<node>)` alone is the real part, as in ngspice-45.2. Between two points of the analysis a waveform is the straight line through them; a crossing on `TD`, `FROM` or `TO` counts; `WHEN <signal>=<signal>` is where the two cross, with `RISE` and `FALL` those of the left signal less the right one. A bare AC signal on the right may name its own part (`vdb(a)=vdb(b)`). A `par` expression in AC uses the small-signal response at the operating point and the part named on the left; `TRIG`/`TARG` gives the target less the trigger (negative when the target comes first); `MAX`, `MIN` and `PP` count the ends of `FROM`..`TO`, and `at=` is the last x of an extreme the waveform has more than once; `AVG`, `RMS` and `INTEG` integrate by the trapezoidal rule. A measure that cannot be evaluated (no such crossing, a time outside the run, an unknown signal) is printed as `<name> failed: <reason>`, the others are printed, and the exit code stays 0, as in ngspice-45.2. A DC sweep whose values fall is measured on its points in their order: `RISE` and `FALL` are those of the points as swept, `TRIG`/`TARG` and `INTEG` come out negative, `FROM` and `TO` name the two ends of an interval in either order, and `TD` is where the count of crossings starts on the way down. A nested sweep is measured once for each value of its outer source, on the inner sweep of the first source at that value, each group printed under `<outer source> = <value>:`, and a `PARAM` names the measures of its own group. `PARAM=<expression>` (in quotes, in braces or bare) (also `PARAM <expression>`) is an expression of measures, the global parameters and the `.FUNC` functions, evaluated after the other measures in the order of the netlist, as in ngspice-45.2: it may name a measure that stands after it and a `PARAM` before it, a measure hides a parameter of its name, and it fails when it names a measure that failed or a `PARAM` after it. A `PARAM` that names a measure of another analysis is evaluated after all analyses and printed under `=== Measurements of Several Analyses ===`; a name that its own analysis and another have is that of its own. `GOAL`, `MINVAL` and `WEIGHT`, for the optimizers of other simulators, are left out with a warning: [`.OPTIMIZE`](#worst-case-and-optimization) has `TARGET`. A value behind `=` in `WHEN`, `VAL` and the `AT` of `FIND` may be an expression with measures that stand before it, `WHEN vm(out)=top/sqrt(2)`, and such a measure is evaluated in the order of the `PARAM`s; `TRIG v(a)=0.5` stands for `TRIG v(a) VAL=0.5`. As in LTspice, `FROM 0 TO 1m` stands for `FROM=0 TO=1m` (so for `AT`, `VAL`, `TD` and the edges), `AVG V(a)*I(R1)` for `AVG par('V(a)*I(R1)')`, and the analysis may be left out in a netlist with only one of `.TRAN`, `.DC` and `.AC`. A line of another analysis (`SP`, `NOISE`) or of another form (`DERIV`) is named in a warning and not evaluated, and so is a measure in a netlist without its analysis. The `meas` command of a `.control` block is read as this directive (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
 | `.TITLE`, others | | ignored; each name in one warning |
@@ -2400,7 +2400,8 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   `setplot tran1` turns `print`, `wrdata` and `write` to an earlier analysis, by the name that ngspice
   gives its result. [`linearize`, `fft` and `fourier`](#spectra-in-a-control-block) make even times and spectra of a transient,
   and [`save`](#directives) adds signals to those of `.SAVE`. `option` and `set` [change the options](#other-options-in-a-control-block), such as `temp`, for the analyses
-  after them. `plot` is logged and not executed, and so is `set` with a variable that is neither an option nor one of `wrdata`, `write`, `fft` and `fourier`.
+  after them. [Variables, functions and jumps](#variables-and-functions-in-a-control-block) and
+  [plots and text files](#plots-and-text-files-in-a-control-block) have sections of their own. `plot` is logged and not executed.
 - An analysis line counts as every other directive
   does: joined to its `+` continuation lines, in the text of `.INCLUDE`
   and `.LIB` files, in the branch of `.IF` that is taken; a comment never
@@ -2554,8 +2555,9 @@ end
   `tran1.b` and `x1.in` work too. A variable, a measure and `time` come before a node of the same name, and a node
   before `e` and `pi`. In an expression a parameter of the netlist also comes before the node, with
   a warning; ngspice does not read parameters there. Alone, `print vdd` is the node.
-- **`echo`** writes its text there too, with `$&x` for a variable or a measure and `$r` for a word of `foreach`. Quotes
-  keep blanks, and `echo -n` does not end the line.
+- **`echo`** writes its text there too, with `$&x` for a variable or a measure and `$r` for a word of `foreach` or
+  [`set`](#variables-and-functions-in-a-control-block). Quotes keep blanks, and `echo -n` does not end the line. `echo x > file` writes
+  to a [file](#plots-and-text-files-in-a-control-block), and so does `print`.
 - **How long a variable lives:** `$&x` knows one that was set behind an analysis up to the next analysis, as in
   ngspice, and one that was set before the first analysis to the end. A bare `x` in an expression keeps its
   value in both cases; in ngspice it does not.
@@ -2782,7 +2784,7 @@ echo the input impedance is $&zin
 
 `alterparam` gives a `.PARAM` another value, and `reset` reads the netlist again with it. Everything
 that is computed from the parameter follows: elements, models, other parameters, `.IF`, the times of `.TRAN`
-and `.TEMP`.
+and `.TEMP`. `altermod` changes a parameter of a model card.
 
 ```spice
 .param rload=1k tstop={rload*5u}
@@ -2801,12 +2803,16 @@ end
 | --- | --- |
 | `alterparam <name>=<value>` | another value for the global parameter, from the next `reset` on |
 | `alterparam <subcircuit> <name>=<value>` | the same for a parameter of the `.SUBCKT` line or of a `.PARAM` line in the body, in every instance, also in one whose `X` line gives the parameter a value |
-| `reset` | reads the netlist again: what `alter` changed has its value of the netlist again, and what `alterparam` changed keeps the new one |
+| `altermod <model> <name>=<value> ...` | other values in the `.MODEL` card, from the next command on: `altermod nm vto=0.6 kp=200u`. It needs no `reset` |
+| `altermod <instance>:<model> <name>=<value> ...` | the same for the card in a subcircuit, for this instance: `x1:nm`, or `x1.xa:nm` for one inside another |
+| `reset` | reads the netlist again: what `alter` and `altermod` changed has its value of the netlist again, and what `alterparam` changed keeps the new one |
 
 - **The value** is one word (`2k`, `$r`, `$&x`), or an expression in braces or quotes. The `reset`
   evaluates it, so that `alterparam r={2*q}` sees the new value of `q`. A value that cannot be evaluated is
   an error (exit code 2).
 - **A parameter, or a subcircuit, that the netlist does not have** is named in a warning, and the command is skipped.
+- **`altermod` changes every value of its line;** ngspice-47 takes the first one and drops the others without a message. `altermod @nm[vto]=0.6` is
+  another form. `LEVEL`, `VERSION` and values from a file (`file=`) are refused with a message, and so is a model that the netlist does not have.
 - **What stays over a `reset`:** the variables of `let`, `set` and `foreach`, and the results: `print`, `meas` and
   `wrdata` after it still belong to the analysis before it, and `setplot tran1` finds it.
 - **Lines of analyses** that run after the block, because it has no `run`, run once, with the values of the last `reset`.
@@ -2839,7 +2845,7 @@ tran 10n 1m
 - **`set temp=125` does the same.** The two commands are one, and take names and values as `.OPTIONS` does, with the same
   warnings. `options` is another name for `option`. The variables that shape the files of [`wrdata`](#table-files-wrdata) and
   [`write`](#raw-files-of-a-control-block-write), such as `numdgt`, and those of [`fft` and `fourier`](#spectra-in-a-control-block)
-  may stand in either. Another variable of `set` has no effect.
+  may stand in either. Another variable of `set` is a [word or a list](#variables-and-functions-in-a-control-block) for the commands.
 - **A value** is a word (`125`, `$t`, `$&x`) or an expression in braces, `option temp={t0+50}`, which ngspice-47 does not
   take. `option temp 125`, without the `=`, changes nothing and gives a warning.
 - What `alter` changed and the variables of `let` stay. A new value of `alterparam` still waits for the `reset`.
@@ -2847,6 +2853,115 @@ tran 10n 1m
   there, or goes on at 0 °C.
 
 The other rules are those of ngspice-47 (run 2026-12-27).
+
+### Variables and functions in a `.control` block
+
+`set` keeps words and lists, `define` makes a function, and `continue` leaves a pass of a loop:
+
+```spice
+.control
+set corners = ( 500 1k 2k )
+define last(x) x[length(x)-1]
+foreach r $corners
+  alter R1 = $r
+  tran 10n 2u
+  let end = last(v(out))
+  if end > 0.9
+    continue
+  end
+  echo with R1 = $r the output is at $&end V at the end of $curplot
+end
+.endc
+```
+
+| Written | Meaning |
+| --- | --- |
+| `set x = 2k`, `set v = ( 500 1k 2k )`, `set t = "two words"` | keeps a word or a list; `unset x` forgets it |
+| `$x`, `{$x}` | the word in any command; the braces are for a letter behind it, `out_{$x}k.txt`. A list gives one argument for each word |
+| `$v[2]`, `$#v` | the second word (the first is 1), and the number of words |
+| `$?x` | 1 if `x` is set, and 0 if not |
+| `$curplot`, `$curplotname`, `$curplottitle`, `$plots` | the name, the kind and the title of the current [plot](#plots-and-text-files-in-a-control-block), and the names of all |
+| `strcmp s $x abc` | sets `s` to 0 if the two texts are the same, else to -1 or 1 by their order |
+| `define f(a,b) a+2*b`, `undefine f` | makes a function and takes it back; `define` alone lists them |
+| `continue`, `continue 2` | goes on with the next pass of the loop, or of the one around it |
+| `label again`, `goto again` | goes on at the label, before or behind the `goto` |
+| `compose r values 1 2 5` | a variable with these numbers, as `let r = vector(3)` and three assignments |
+| `compose r start=1k stop=10k dec=4` | a range: `step=`, or a number of points `lin=`, or points per decade `dec=` or octave `oct=`. `center=` and `span=` may take the place of `start=` and `stop=` |
+| `compose r gauss=100 mean=1k sd=50` | 100 random numbers of a normal distribution; `unif=100 start=0 stop=2` uniform ones |
+| `sgauss(x)`, `sunif(x)` | a random number: normal with mean 0 and standard deviation 1, uniform from -1 to 1. The value of `x` does not matter |
+| `rnd(x)`, `poisson(x)`, `exponential(x)` | a whole number from 0 to `x`-1; a number of the Poisson and of the exponential distribution with mean `x` |
+| `setseed 7` | the seed of the random numbers, a whole number from 1 |
+| `set units=degrees` | angles in degrees: the argument of `sin()`, `cos()`, `tan()`, the value of `atan()` and its like, `ph()`, `cph()` and `vp()`. `radians` turns back |
+
+- **A number in `set` is a number:** after `set x = 2k`, `$x` is 2000. Calculations use all its digits, and `echo` shows 6;
+  ngspice-47 calculates with the 6 digits too. A word that is no number, such as `2N2222` or `1k5`, stays as it is.
+- **An unknown `$x` is an error,** and so is a word outside the list; the command is left out and the block goes on.
+- **`define`** puts the arguments into the expression where the function is called, so that they may be waveforms. Two functions of one name may have
+  different numbers of arguments. A function serves in every command with an expression, `meas` and `wrdata` included. A name
+  of the program, such as `sin` or `vm`, is refused; `min`, `max` and the functions of `.FUNC` may be replaced.
+- **`goto` to a label that is not there** gives an error, leaves the loops and goes on behind them. Jumps back end after 10000, as `while` does.
+- **`continue` in an `if` of an inner loop** belongs to the inner loop. ngspice-47 goes on with the outer one.
+- **Random numbers are the same in each run,** also without `setseed`, but not those of ngspice. Each value of the argument gets a number of its
+  own: `sunif(vector(20))` has 20. For the random functions of the netlist and the statistics of measures take [`.MC`](#directives).
+- **Degrees are for the commands.** `.PRINT` and `.MEASURE` lines of the netlist keep radians, with a message; ngspice-47 gives them degrees too.
+- **Constants:** `pi`, `e`, `c`, `i`, `kelvin`, `echarge`, `boltz`, `planck`, `yes`, `no`, `true`, `false`. The physical ones are those of CODATA 2019, where
+  ngspice-47 has older digits. A variable, a parameter or a node of that name comes first.
+- **`compose` refuses what is not clear:** `span=` with `start=` or `stop=`, and a number of points that is not whole.
+- **`shell` and backquotes are not there,** and `shell` gives a warning. They run programs, and you may have the netlist from someone else.
+
+Where the list names no difference, the rules are those of ngspice-47 (run 2026-12-27).
+
+### Plots and text files in a `.control` block
+
+Each analysis makes a plot, `tran1`, `tran2` and so on. `setplot new` makes one for variables alone, which
+stays the same while the analyses come and go. This loop is a Monte Carlo analysis:
+
+```spice
+.control
+define tol(x,t) x*(1+t*sunif(0))
+setplot new
+set all = $curplot
+let t50 = vector(20)
+let k = 0
+while k < 20
+  alter R1 = tol(1k, 0.1)
+  tran 10n 5u
+  meas tran t when v(out)=0.5
+  let {$all}.t50[{$all}.k] = t
+  destroy $curplot
+  setplot $all
+  let k = k+1
+end
+print mean(t50) stddev(t50)
+print line t50 > t50.txt
+.endc
+```
+
+| Command | Effect |
+| --- | --- |
+| `setplot new` | makes a plot for variables, `unknown1`, and turns to it |
+| `setplot tran1`, `setplot previous`, `setplot next`, `setplot const` | turns to another plot; `const` has the variables from before the first analysis. `setplot` alone lists the plots, and `set curplot = tran1` does the same as `setplot tran1` |
+| `let {$p}.x = 1`, `let {$p}.r[k] = t` | assigns in the plot whose name is in `$p` |
+| `print unknown1.all`, `print tran1.all` | every variable of that plot; every signal of that analysis |
+| `set curplottitle = "R1 = 1k"`, `set curplotname = Corners` | the title and the kind of the plot, also in the files of [`write`](#raw-files-of-a-control-block-write) |
+| `display` | lists the signals and the variables of the plot, with their lengths |
+| `print line v(out) t50` | one line for each: `t50 = ( 6.9e-07 7.2e-07 )` |
+| `print col v(out) i(V1)` | a table, one column for each |
+| `echo text > notes.txt`, `print v(out) >> notes.txt` | writes to a file, or adds to it; `display` can do so too |
+| `unlet x` | forgets a variable |
+| `destroy tran1`, `destroy all` | forgets the results of an analysis and its variables; alone, those of the current plot |
+
+- **A waveform keeps its own times** in a plot of variables, so that `let {$p}.r{$k} = v(out)` in a loop gathers runs of different lengths.
+  `write` gives each scale a plot of its own in the raw file. `wrdata` and `write` from such a plot need an analysis before them.
+- **`destroy` and `unlet` do not take back output:** the tables and files of the analysis are written all the same. `unlet`
+  takes variables only; ngspice-47 takes the signals of an analysis too.
+- **Files of `>` follow the rules of [`wrdata`](#table-files-wrdata):** they lie in the folder where the program was started, or below it, and
+  runs of `.TEMP` and `.STEP` add their endings.
+- **A `>` in quotes, in brackets or before a number is no file:** `echo "a > b"`, `print (v(b) > y)` and `print v(b)>1` are text and comparisons.
+  ngspice-47 writes a file named `1` for the last one.
+- `display` has the names of kirimaspice, `v(out)` and `i(V1)`, where ngspice-47 has `out` and `v1#branch`.
+
+The other rules are those of ngspice-47 (run 2026-12-27), but the layout of the numbers is that of kirimaspice.
 
 ## Options
 

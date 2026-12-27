@@ -128,6 +128,11 @@ Small items with a direct effect on netlists written for ngspice.
   ([reference](docs/REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)).
 - [x] **`alterparam` and `reset`** (M): the netlist read again with other parameters, also in a
   loop ([reference](docs/REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block)).
+- [x] **Variables, functions and plots in a `.control` block** (M): `$x` and lists, `define`, `continue`, `goto`,
+  `altermod`, `compose`, `setplot new`, `destroy`, `display`, `> file`, random numbers and degrees
+  ([reference](docs/REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block)).
+- [ ] **The results of `noise`, `sp`, `tf`, `pz`, `sens` and `disto` in the commands** (M): in `print` and `let`,
+  with `meas sp`, `psd`, `spec`, `setscale` and `load` ([netlist input](KNOWN_ISSUES.md#netlist-input)).
 - [x] **`.DC` over a parameter** (M), and by `DEC`, `OCT` and `LIST`, as in PSpice
   ([sweeps](docs/REFERENCE_MANUAL.md#sweeps-of-dc)).
 - [x] **`4k7`, `.OPTIONS SAVECURRENTS` and options without a value** (S)

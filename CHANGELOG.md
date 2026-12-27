@@ -5,8 +5,8 @@
 ## Unreleased
 
 **Results of existing netlists can change:** a netlist whose `.control` block has `option temp=125` or `set reltol=1e-5`
-was computed with the settings of its lines before, and is computed with these now. One with `linearize`, `fft`, `fourier` or
-`save` follows these commands. In an expression of its commands, a name such as `e` or `pi` is
+was computed with the settings of its lines before, and is computed with these now. One with `linearize`, `fft`, `fourier`,
+`save`, `altermod`, `continue` or `goto` follows these commands, and `echo` and `print` with `> file` write that file. In an expression of its commands, a name such as `e` or `pi` is
 the voltage of the node with that name, if there is one, and not the constant. A JFET card with `LEVEL=2` was
 computed as level 1 and is another model now; one with `LEVEL=3` or another level that is not implemented is an error.
 
@@ -25,6 +25,14 @@ computed as level 1 and is another model now; one with `LEVEL=3` or another leve
 - **`print b` and `v1#branch`** in the commands read `v(b)` and `i(v1)`, as in ngspice. They were an error or were left out.
 - **The command `save v(b)`** adds signals to those of `.SAVE` for the analyses after it.
 - **The functions `avg()` and `norm()`** of `let` and `print`: the running mean, and a waveform over its largest magnitude.
+- **Variables, functions and jumps in a `.control` block:** `set v = ( 1k 2k )` with `$v[2]`, `$#v` and `$?v`, `define last(x) x[length(x)-1]`,
+  `continue`, `goto`, `compose`, `strcmp`, the random numbers `sgauss()` and `sunif()` with `setseed`, and `set units=degrees`, as in ngspice-47.
+  Before, `$r` of `foreach` alone was read, and the commands were left out with a warning.
+  [Variables and functions in a control block](docs/REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block)
+- **Plots of variables and text files:** `setplot new`, `destroy`, `unlet`, `display`, `print line`, `print col`, and `echo` and `print` with `> file` or
+  `>> file`, in the folder where the program was started or below it.
+  [Plots and text files in a control block](docs/REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block)
+- **The command `altermod nm vto=0.6 kp=200u`** changes a model card for the analyses after it, also one in a subcircuit, `x1:nm`.
 - **The commands `option` and `set` change the options** and the temperature for the analyses after them, until a `reset`,
   as in ngspice-47: `option temp=$t reltol=1e-5`. Before, `option` was named in a warning and `set temp=125`
   only in the log, and neither had an effect.

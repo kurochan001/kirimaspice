@@ -4,7 +4,7 @@
 
 ## 検証
 
-- `python3 tools/local_ci.py` は `acb01fb` で 2,460 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-27）。
+- `python3 tools/local_ci.py` は `947d53b` で 2,503 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-27）。
 - v0.0.3 の [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は 2,424 件すべて成功。
 
 ## 12月20日版の残件の結果
@@ -46,11 +46,14 @@
 | JFET の `LEVEL=2`（Parker と Skellern のモデル）と、対応していないレベルのエラー | `1554815`、`b38fbd0` |
 | JFET の差動対の動作点：ゲート電圧の制限と、Gmin ステッピングの段の分割 | `e811bf7`、`4661d8b` |
 | 疑似過渡の作り直しと、動作点の最後の補助として自動で試すこと | `c0c8771`、`acb01fb` |
+| `.control`：`$x` とリスト、`continue`、`goto`、`altermod`、`define`、乱数、度の単位 | `3693028`〜`0b5663d` |
+| `.control`：`setplot new`、`destroy`、`unlet`、`compose`、`strcmp`、`display`、`print line`、`> file` | `7540b41`、`947d53b` |
 
 ## 次の候補
 
 | 項目 | 状態 |
 | --- | --- |
+| `.control` の第 2 段階：`noise`、`sp`、`tf`、`pz`、`sens`、`disto` の結果を `print` と `let` で使うこと、`meas sp`、`psd`、`spec`、`setscale`、`load` | 仕様案を示してから |
 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
 | SCR と TRIAC の、保持電流より下での式 | 保留。モデル式を決めてから着手する |
 

@@ -341,13 +341,18 @@ passes 1 V after 50 µs × ln(1/0.6) = 25.54 µs. ngspice-47 reads the same netl
 | take the mean, the largest value, the integral | `mean(p)`, `vecmax(p)`, `integ(p)` |
 | take a part of a waveform, by its points or by the time | `v(out)[0,9]`, `mean(v(out)[[5u,10u]])` |
 | gather a number of each run of a loop | `let r = unitvec(3)` before the first analysis, `let r[k] = last`, `print r` |
+| gather waveforms of several runs | `setplot new`, `set p = $curplot`, and in the loop `let {$p}.r{$k} = v(out)` |
+| keep a word or a list | `set v = ( 500 1k 2k )`, `foreach r $v`, `$v[2]` |
+| make a function of your own | `define last(x) x[length(x)-1]` |
+| draw random part values | `alter R1 = 1k*(1+0.05*sgauss(0))` |
 | get a gain in dB in AC | `print db(v(out)/v(in))` |
 | get the harmonics or the spectrum of a transient | `fourier 1k v(out)`; `linearize`, `fft v(out)`, `print db(v(out))` |
 | decide and repeat | `if x > 1`, `while`, `repeat 5`, `foreach r 1k 2k` |
-| change an element, or a parameter of the netlist | `alter R1 = 2k`; `alterparam rv=2k` and then `reset` |
+| change an element, a model card, or a parameter of the netlist | `alter R1 = 2k`; `altermod nm vto=0.6`; `alterparam rv=2k` and then `reset` |
 | change the temperature or another option | `option temp=125 reltol=1e-4` |
 | read an analysis before the last one | `tran1.v(out)`, or `setplot tran1` |
 | write a line, or a table or a raw file | `echo x is $&x`, `wrdata out.txt v(out) p`, `write out.raw v(out) p` |
+| write lines to a text file | `echo $&x >> log.txt`, `print line p > p.txt` |
 
 The rules are in the Reference Manual: [numbers](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block),
 [waveforms](REFERENCE_MANUAL.md#waveforms-in-the-commands-of-a-control-block),
@@ -356,6 +361,8 @@ The rules are in the Reference Manual: [numbers](REFERENCE_MANUAL.md#numbers-fro
 [complex numbers](REFERENCE_MANUAL.md#complex-numbers-in-the-commands),
 [other parameter values](REFERENCE_MANUAL.md#other-parameter-values-in-a-control-block),
 [other options](REFERENCE_MANUAL.md#other-options-in-a-control-block),
+[variables and functions](REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block),
+[plots and text files](REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block),
 [table files](REFERENCE_MANUAL.md#table-files-wrdata) and [raw files](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write).
 
 ### Repeat every analysis

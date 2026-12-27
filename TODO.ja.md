@@ -97,6 +97,11 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   （[リファレンス](docs/REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)）。
 - [x] **`alterparam` と `reset`**（M）。パラメーターを変えて、ネットリストをもう一度読みます。繰り返しの中でも使えます
   （[リファレンス](docs/REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)）。
+- [x] **`.control` ブロックの変数、関数、プロット**（M）。`$x` とリスト、`define`、`continue`、`goto`、`altermod`、`compose`、
+  `setplot new`、`destroy`、`display`、`> file`、乱数、度の単位です
+  （[リファレンス](docs/REFERENCE_MANUAL.ja.md#control-ブロックで変数と関数を使う)）。
+- [ ] **`noise`、`sp`、`tf`、`pz`、`sens`、`disto` の結果をコマンドで使う**（M）。`print` と `let` で読めるようにし、`meas sp`、`psd`、
+  `spec`、`setscale`、`load` も加えます（[ネットリストの入力](KNOWN_ISSUES.ja.md#ネットリストの入力)）。
 - [x] **パラメーターを掃引する `.DC`**（M）。PSpice と同じく、`DEC`、`OCT`、`LIST` でも刻めます
   （[掃引](docs/REFERENCE_MANUAL.ja.md#dc-の掃引)）。
 - [x] **`4k7`、`.OPTIONS SAVECURRENTS`、値のないオプション**（S）
