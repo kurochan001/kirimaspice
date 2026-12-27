@@ -3,7 +3,7 @@
 
 // The language of a .CONTROL block: the variables of set (src/parser/control_words.cpp),
 // the commands that change the order of the others, the functions of define and
-// the random numbers (src/parser/control_functions.cpp), and altermod
+// the numbers of compose and sgauss() (src/parser/control_functions.cpp), and altermod
 // (src/parser/model_alterations.cpp). The rules are those of
 // ngspice-47 (run 2026-12-27); where kirimaspice differs, the test says so.
 
@@ -12,6 +12,7 @@
 #include <cmath>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "control_commands.hpp"
 
@@ -336,6 +337,137 @@ TEST(ControlPlots, FilesOfVariables) {
     EXPECT_EQ(requests[0].plot_name, "unknown");
     EXPECT_EQ(printed("setplot new\nlet a = 1\nwrdata g a"),
               "[messages] wrdata g is not written: a: there is no op, dc, tran, ac or noise before it, with which the program writes files\n");
+}
+
+// ---- compose and strcmp
+
+TEST(ControlRows, ComposeValues) {
+    EXPECT_EQ(printed("let k = 2\ncompose a values 1 (2+3) {k*4} 1k $&k\nprint line a\ncompose z values (1,2) 3\nprint line z\n"
+                      "compose n values 5\nlet m = n+1\necho $&m"), "a = ( 1 5 8 1000 2 )\nz = ( 1,2 3,0 )\n6\n");
+    EXPECT_EQ(printed("op\ncompose p values v(a) 2*v(b)\nlet p[1] = 7\nprint line p"), "p = ( 1 7 )\n");
+    EXPECT_EQ(printed("compose a values vector(3)\ncompose a\ncompose a foo"),
+              "[messages] compose a values vector(3): vector(3) is a waveform, and one number is needed; left out\n"
+              "compose a: expected compose <variable> values <value> ... or <parameter>=<value> ...; left out\n"
+              "compose a foo: foo has no value; left out\n");
+}
+
+TEST(ControlRows, ComposeRanges) {
+    const auto row = [](const std::string& parameters) { return printed("compose r " + parameters + "\nprint line r"); };
+    EXPECT_EQ(row("start=0 stop=1 step=0.25"), "r = ( 0 0.25 0.5 0.75 1 )\n");
+    EXPECT_EQ(row("start=0 stop=1 step=0.1"), "r = ( 0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8 0.9 1 )\n");
+    EXPECT_EQ(row("start = 0 stop = 1 step = 0.35"), "r = ( 0 0.35 0.7 )\n");
+    EXPECT_EQ(row("start=10 step=-2 stop=3"), "r = ( 10 8 6 4 )\n");
+    EXPECT_EQ(row("start=5 stop=1 lin=3"), "r = ( 5 3 1 )\n");
+    EXPECT_EQ(row("center=5 span=4 lin=3"), "r = ( 3 5 7 )\n");
+    EXPECT_EQ(row("center=3 stop=4 lin=3"), "r = ( 2 3 4 )\n");
+    EXPECT_EQ(row("start=1 step=2 lin=4"), "r = ( 1 3 5 7 )\n");
+    EXPECT_EQ(row("stop=9 step=2 lin=3"), "r = ( 5 7 9 )\n");
+    EXPECT_EQ(row("start=1 stop=100 log=3"), "r = ( 1 10 100 )\n");
+    EXPECT_EQ(row("start=100 stop=1 log=3"), "r = ( 100 10 1 )\n");
+    EXPECT_EQ(row("start=1 stop=100 dec=2"), "r = ( 1 3.16228 10 31.6228 100 )\n");
+    // The nearest number of points that ends at stop: 80^(k/4) and 5^(k/2)
+    EXPECT_EQ(row("start=1 stop=80 dec=2"), "r = ( 1 2.9907 8.94427 26.7496 80 )\n");
+    EXPECT_EQ(row("start=1 stop=5 oct=1"), "r = ( 1 2.23607 5 )\n");
+}
+
+TEST(ControlRows, ComposeRandomNumbers) {
+    EXPECT_EQ(printed("compose u unif=4000 mean=5 span=2\nlet a = vecmin(u) >= 4 and vecmin(u) < 4.01 and vecmax(u) <= 6 and vecmax(u) > 5.99\necho $&a\n"
+                      "compose u unif=4000 start=2 stop=5\nlet a = vecmin(u) >= 2 and vecmin(u) < 2.01 and vecmax(u) <= 5 and vecmax(u) > 4.99\necho $&a\n"
+                      "compose u unif=4000\nlet a = vecmin(u) >= 0 and vecmin(u) < 0.01 and vecmax(u) <= 1 and vecmax(u) > 0.99\necho $&a"), "1\n1\n1\n");
+    // Within 4 standard errors, 2/sqrt(4000)
+    EXPECT_EQ(printed("compose g gauss=4000 mean=5 sd=2\nlet a = abs(mean(g)-5) < 0.127 and abs(stddev(g)-2) < 0.1\necho $&a"), "1\n");
+    EXPECT_EQ(printed("setseed 4\ncompose g gauss=2\nsetseed 4\nlet x = sgauss(vector(2))-g\nprint line x"), "x = ( 0 0 )\n");
+}
+
+TEST(ControlRows, ComposeRefuses) {
+    const auto reason = [](const std::string& parameters) {
+        const auto message = Commands("compose r " + parameters).messages;
+        const std::string begin = "compose r " + parameters + ": ", end = "; left out\n";
+        EXPECT_TRUE(message.starts_with(begin) && message.ends_with(end)) << message;
+        return message.substr(begin.size(), message.size() - begin.size() - end.size());
+    };
+    EXPECT_EQ(reason("start=1 stop=2"), "expected start, stop and step, or one of lin, log, dec, oct, unif and gauss");
+    EXPECT_EQ(reason("start=1 stop=8 step=0"), "step is not 0");
+    EXPECT_EQ(reason("start=-1 stop=8 log=3"), "start and stop are greater than 0 with log");
+    EXPECT_EQ(reason("start=1 stop=8 lin=2.5"), "lin is a whole number");
+    EXPECT_EQ(reason("start=1 stop=8 lin=0"), "the number of points is from 1 to 100000000");
+    EXPECT_EQ(reason("start=1 stop=8 lin=2 dec=3"), "dec and lin do not go together");
+    EXPECT_EQ(reason("start=1 span=8 lin=2"), "span goes with center");
+    EXPECT_EQ(reason("start=1 stop=9 step=1 lin=3"), "three of start, stop, step and lin give the numbers");
+    EXPECT_EQ(reason("gauss=3 start=1"), "start has no place beside gauss");
+    EXPECT_EQ(reason("random=4"), "there is no parameter random: it takes center, mean, sd, span, start, step, stop and one of dec, gauss, lin, log, oct, unif");
+}
+
+// Only the sign is that of ngspice, whose number is the difference of two letters
+TEST(ControlRows, Strcmp) {
+    EXPECT_EQ(printed("strcmp r abc abd\necho $r\nif $r < 0\necho less\nend\nstrcmp r b a\necho $r\nset s = abc\nstrcmp r $s abc\necho $r"),
+              "-1\nless\n1\n0\n");
+    EXPECT_EQ(printed("op\nstrcmp r \"$curplot\" \"op1\"\necho $r\nstrcmp r {$curplot}x op1x\necho $r\nset a = \"x y\"\nstrcmp r \"$a\" \"x y\"\necho $r\n"
+                      "strcmp r Abc abc\necho $r\nstrcmp r a"),
+              "0\n0\n0\n-1\n[messages] strcmp r a: strcmp takes the name of a variable and two texts; left out\n");
+}
+
+// ---- display, print line and print col, > and >>
+
+TEST(ControlOutput, Display) {
+    EXPECT_EQ(printed("op\nlet x = 3\nlet y = vector(4)\nlet z = (1,2)\ndisplay"),
+              "Here are the vectors currently active:\nTitle: t\nName: op1 (Operating Point)\n"
+              "    v(a)                : voltage, real, 1 long\n    v(b)                : voltage, real, 1 long\n"
+              "    i(V1)               : current, real, 1 long\n    x                   : notype, real, 1 long\n"
+              "    y                   : notype, real, 4 long\n    z                   : notype, complex, 1 long\n");
+    EXPECT_EQ(printed("dc V1 0 2 1\nac lin 2 1 2\ndisplay\ndisplay dc1.v(b) v(b) dc1.v-sweep nosuch"),
+              "Here are the vectors currently active:\nTitle: t\nName: ac1 (AC Analysis)\n"
+              "    frequency           : frequency, real, 2 long [default scale]\n    v(a)                : voltage, complex, 2 long\n"
+              "    v(b)                : voltage, complex, 2 long\n    i(V1)               : current, complex, 2 long\n"
+              "    dc1.v(b)            : voltage, real, 3 long\n    v(b)                : voltage, complex, 2 long\n"
+              "[messages] display dc1.v-sweep: dc1 has no variable v\ndisplay nosuch: Expression parse error: nosuch: ERR239 - Undefined symbol: 'nosuch'\n");
+    EXPECT_EQ(printed("setplot new\ndisplay"), "There are no vectors currently active.\n");
+    const auto constants = printed("let k = 1\ndisplay");
+    EXPECT_TRUE(constants.starts_with("Here are the vectors currently active:\nTitle: Constant values\nName: const (constants)\n"
+                                      "    k                   : notype, real, 1 long\n    boltz               : notype, real, 1 long\n")) << constants;
+}
+
+TEST(ControlOutput, PrintLineAndColumns) {
+    EXPECT_EQ(printed("dc V1 0 2 1\nlet x = 3\nprint line v(b) x v(b)[1]\nprint line all"),
+              "v(b) = ( 0 0.5 1 )\nx = 3\nv(b)[1] = 0.5\nv(a) = ( 0 1 2 )\nv(b) = ( 0 0.5 1 )\ni(V1) = ( 0 -0.0005 -0.001 )\n");
+    EXPECT_EQ(printed("dc V1 0 1 1\nop\nlet x = 3\nprint col x dc1.v(b)\nprint line dc1.v(b)\nlet line = 4\nprint line*2 line"),
+              "\n=== Values by Index ===\nIndex\tx\n0\t3\n\n=== DC transfer characteristic ===\nV1\tdc1.v(b)\n0\t0\n1\t0.5\n"
+              "dc1.v(b) = ( 0 0.5 )\nline*2 = 8\nline = 4\n");
+    EXPECT_EQ(printed("op\nac lin 1 1 1\nprint line op1.v(b) v(q)"), "op1.v(b) = 0.5\n[messages] print v(q): no such node, element or value; left out\n");
+}
+
+// A comparison of signals has a column too, in brackets where a name behind > is no file
+TEST(ControlOutput, PrintOfAComparison) {
+    EXPECT_EQ(printed("let x = 3\nlet y = 2\nprint x > 2 (x > y) x>=y x <4\necho x > 1.5k"), "x>2 = 1\n(x > y) = 1\nx>=y = 1\nx<4 = 1\nx > 1.5k\n");
+    const Commands commands("dc V1 0 2 1\nprint (v(b) > 0.4) v(b)>=1");
+    EXPECT_EQ(commands.messages, "");
+    const auto& waveforms = commands.order().back().waveforms;
+    ASSERT_EQ(waveforms.size(), 2u);
+    EXPECT_EQ(waveforms[0]->values, (std::vector<kirimaspice::Complex>{0.0, 1.0, 1.0}));
+    EXPECT_EQ(waveforms[1]->values, (std::vector<kirimaspice::Complex>{0.0, 0.0, 1.0}));
+}
+
+TEST(ControlOutput, Files) {
+    const Commands commands("echo first > a{$curplot}.txt\nop\necho x>b.txt y\necho \"p > q\" [r > s] t >= u\nprint v(b) >> b.txt\nprint 2*3 > \"c d\"\ntf v(b) V1\ndisplay v(b) > e");
+    EXPECT_EQ(commands.text, "p > q [r > s] t >= u\n");
+    const auto& first = commands.parsed.config.control_sweeps.first_files;
+    ASSERT_EQ(first.size(), 1u);
+    EXPECT_EQ(first[0].path, "aconst.txt");
+    EXPECT_EQ(first[0].text, "first\n");
+    ASSERT_EQ(commands.order().size(), 2u);
+    const auto& files = commands.order()[0].data_files;
+    ASSERT_EQ(files.size(), 3u);
+    EXPECT_EQ(files[0].path, "b.txt");
+    EXPECT_EQ(files[0].text, "x y\n");
+    EXPECT_FALSE(files[0].append);
+    EXPECT_EQ(files[1].text, "v(b) = 0.5\n");
+    EXPECT_TRUE(files[1].append);
+    EXPECT_EQ(files[1].file, files[0].file);
+    EXPECT_EQ(files[2].path, "c d");
+    EXPECT_EQ(files[2].text, "2*3 = 6\n");
+    EXPECT_EQ(commands.order()[1].data_files.size(), 1u);
+    // Without a name behind it a > is text
+    EXPECT_EQ(printed("echo --->\necho <x>"), "--->\n<x>\n");
 }
 
 // ---- altermod

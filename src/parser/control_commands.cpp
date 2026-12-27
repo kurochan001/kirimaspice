@@ -35,6 +35,7 @@
 #include <filesystem>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <regex>
@@ -74,7 +75,7 @@ std::vector<std::string> waveform_arguments(const std::vector<std::string>& toke
 // a bracket, or stands behind an operator, belongs to the expression before it,
 // as in ngspice-47: v(b) - v(a) is one column.
 static std::vector<std::string> expression_arguments(const std::vector<std::string>& tokens, std::size_t first) {
-    constexpr std::string_view kOperators = "+-*/^";
+    constexpr std::string_view kOperators = "+-*/^<>=&|";
     std::vector<std::string> expressions;
     for (const auto& word : waveform_arguments(tokens, first)) {
         const bool joins = !expressions.empty() &&
@@ -110,6 +111,39 @@ static std::vector<std::string> data_file_arguments(const std::string& line) {
 
 /// Parse a single control command line
 /// Recognizes command type and extracts arguments
+// Takes > <file> or >> <file> out of the line of a print, echo or display, and gives the file
+// and whether it was >>. As in ngspice-47 (run 2026-12-27) the words behind the file
+// belong to the command, quotes keep a >, and >= is a comparison. Here brackets keep it too,
+// print (v(b) > y), and so does a number behind it, print v(b)>1, for which ngspice writes a
+// file named 1, and the end of the line.
+static std::optional<std::pair<std::string, bool>> take_output_file(std::string& line) {
+    char quote = '\0';
+    int depth = 0;
+    for (std::size_t k = 0; k < line.size(); ++k) {
+        const char c = line[k];
+        if (quote || c == '"' || c == '\'') {
+            quote = quote == c ? '\0' : quote ? quote : c;
+            continue;
+        }
+        depth += (c == '(' || c == '[' || c == '{') - (c == ')' || c == ']' || c == '}');
+        if (c != '>' || depth > 0) continue;
+        if (line.substr(k + 1).starts_with('=')) {
+            ++k;
+            continue;
+        }
+        const bool append = line.substr(k + 1).starts_with('>');
+        const auto name = line.find_first_not_of(" \t", k + (append ? 2 : 1));
+        if (name == std::string::npos || line[name] == '>') return std::nullopt;
+        auto words = data_file_arguments("file " + line.substr(name));
+        static const std::regex kNumber(R"([-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?(t|g|meg|k|m|u|n|p|f)?)", std::regex::icase);
+        if (std::regex_match(words.front(), kNumber)) continue;
+        const auto length = words.front().size() + (line[name] == '"' || line[name] == '\'' ? 2 : 0);
+        line = line.substr(0, k) + " " + line.substr(std::min(name + length, line.size()));
+        return std::pair{words.front(), append};
+    }
+    return std::nullopt;
+}
+
 static ControlCommand parse_control_command(const std::string& line) {
     ControlCommand cmd;
     cmd.raw_command = line;
@@ -117,6 +151,14 @@ static ControlCommand parse_control_command(const std::string& line) {
 
     // Tokenize the line
     std::vector<std::string> tokens = command_words(line);
+    if (!tokens.empty() && (util::equals_icase(tokens[0], "print") || util::equals_icase(tokens[0], "echo") ||
+                            util::equals_icase(tokens[0], "display"))) {
+        std::string text = line;
+        if (auto file = take_output_file(text)) {
+            std::tie(cmd.output_file, cmd.append_output) = std::move(*file);
+            tokens = command_words(text);
+        }
+    }
     if (tokens.empty()) {
         return cmd;
     }
@@ -225,6 +267,10 @@ static ControlCommand parse_control_command(const std::string& line) {
     } else if (keyword == "DEFINE" || keyword == "UNDEFINE" || keyword == "SETSEED") {
         cmd.type = keyword == "DEFINE" ? ControlCommandType::DEFINE : keyword == "UNDEFINE" ? ControlCommandType::UNDEFINE
                  : ControlCommandType::SETSEED;
+        cmd.args.assign(tokens.begin() + 1, tokens.end());
+    } else if (keyword == "COMPOSE" || keyword == "STRCMP" || keyword == "DISPLAY") {
+        cmd.type = keyword == "COMPOSE" ? ControlCommandType::COMPOSE : keyword == "STRCMP" ? ControlCommandType::STRCMP
+                 : ControlCommandType::DISPLAY;
         cmd.args.assign(tokens.begin() + 1, tokens.end());
     } else if (keyword == "DESTROY" || keyword == "UNLET") {
         cmd.type = keyword == "DESTROY" ? ControlCommandType::DESTROY : ControlCommandType::UNLET;
@@ -517,6 +563,7 @@ struct ControlBindings {
     // By the names of their plots, those that the commands since the last analysis have read
     mutable std::map<std::string, PlotResult> results;
     std::string first_text;  // of print and echo before the first analysis
+    std::vector<DataFileRequest> first_files;
 
     void assign_scalar(const std::string& name, const CommandValue& value) {
         const auto key = util::to_upper_copy(name);
@@ -1069,7 +1116,8 @@ struct ControlBindings {
             std::ranges::any_of(names.names, [&](const auto& name) { return find_control_name(variables, name) != variables.end(); }) ||
             (functions.degrees && (names.functions || names_phase(signal))) || is_constant_expression(names);
         const bool expression = has_results &&
-            (names_scale(names) || names.functions || (kind == Kind::AC && names.signals && !names.one_signal));
+            (names_scale(names) || names.functions || (kind == Kind::AC && names.signals && !names.one_signal) ||
+             (names.signals && signal.find_first_of("<>=&|") != std::string::npos));
         if (!own && !(current && expression) && !spectrum && !variables_only) return {signal, {}};
         CommandResult value;
         try {
@@ -1215,11 +1263,20 @@ struct ControlBindings {
         std::rotate(at(place), at(from), list.end());
     }
 
-    // What print and echo write, behind the output of the analysis before them
-    void write(const std::string& text) {
+    // What print and echo write, behind the output of the analysis before them, or
+    // in the file of `command`
+    void write(const std::string& text, const ControlCommand* command = nullptr) {
         const auto asks = [](const auto& netlist) { return !netlist->config.control_sweeps.order.empty(); };
         const auto last = std::find_if(readings.rbegin(), readings.rend(), asks);
-        (last == readings.rend() ? first_text : (*last)->config.control_sweeps.order.back().text) += text;
+        auto* const request = last == readings.rend() ? nullptr : &(*last)->config.control_sweeps.order.back();
+        if (!command || !command->output_file) {
+            (request ? request->text : first_text) += text;
+            return;
+        }
+        DataFileRequest file{.form = DataFileRequest::Form::TEXT, .path = *command->output_file, .append = command->append_output, .text = text};
+        if (!expand_file_name(file.path)) return;
+        file.file = file_number(file.path, file.append);
+        (request ? request->data_files : first_files).push_back(std::move(file));
     }
 
     // The request whose files are written with those of the plot: its own, and for a plot of
@@ -2156,16 +2213,83 @@ static std::string own_table(const std::string& heading, const std::vector<std::
     return text + "\n";
 }
 
+// The tables of waveforms with scales of their own, one for each scale. `every_plot`: one
+// with all points of a plot has the name of its analysis, and not that of a spectrum only.
+static std::string own_tables(const ControlBindings& bindings, std::vector<std::shared_ptr<const ComputedWaveform>> own, bool every_plot) {
+    std::string text;
+    while (!own.empty()) {
+        const auto scale = own.front()->scale;
+        const auto others = std::ranges::stable_partition(own, [&](const auto& column) { return *column->scale == *scale; }).begin();
+        const auto* plot = bindings.plot_named(scale->plot);
+        const bool named = plot && scale->whole && (every_plot || plot->kind == AnalysisRequest::Kind::SPECTRUM);
+        const std::string heading = scale->plot.empty() ? "Values by Index" : plot && !plot->kind ? bindings.title_of(*plot)
+                                  : named ? bindings.type_of(*plot) : "Selected Points";
+        text += own_table(heading, {own.begin(), others});
+        own.erase(own.begin(), others);
+    }
+    return text;
+}
+
+// print line, print col and print > file: the values of the signals here, as lines
+// x = 3 and p = ( 1 2 3 ), or in tables. As usual only the numbers have lines.
+enum class PrintLayout { USUAL, LINES, COLUMNS };
+static std::string printed_values(const ControlBindings& bindings, const std::vector<std::string>& given, PrintLayout layout) {
+    // all and tran1.all: every signal of the analysis
+    std::vector<std::string> signals;
+    for (const auto& signal : given) {
+        const auto dot = signal.find('.');
+        const std::string prefix = dot == std::string::npos ? "" : signal.substr(0, dot + 1);
+        const auto* plot = prefix.empty() ? (bindings.current ? &*bindings.current : nullptr) : bindings.plot_named(signal.substr(0, dot));
+        if (!plot || !util::equals_icase(signal.substr(prefix.size()), "all")) {
+            signals.push_back(signal);
+            continue;
+        }
+        for (const auto& name : solvers::every_signal(*bindings.result_of(*plot).netlist().circuit)) signals.push_back(prefix + name);
+    }
+    std::string lines;
+    std::vector<std::shared_ptr<const ComputedWaveform>> own;
+    for (const auto& signal : signals) {
+        try {
+            const auto value = evaluate_command(bindings.with_node_names(bindings.functions.written_out(signal), true), bindings.sources());
+            if (value.number && layout != PrintLayout::COLUMNS) {
+                lines += fmt::format("{} = {}\n", signal, printed(*value.number, "{:g}"));
+                continue;
+            }
+            auto waveform = value.number ? ComputedWaveform{"", {value.number->value}, value.number->complex,
+                                                            std::make_shared<WaveformScale>(WaveformScale{"", "index", "Index", {0.0}})}
+                                         : *value.waveform;
+            waveform.title = signal;
+            if (layout == PrintLayout::LINES) {
+                lines += signal + " = (";
+                for (const auto& x : waveform.values) lines += " " + printed({x, waveform.complex}, "{:g}");
+                lines += " )\n";
+                continue;
+            }
+            if (!waveform.scale) waveform.scale = std::make_shared<WaveformScale>(bindings.result_named(value.plot).scale());
+            own.push_back(std::make_shared<ComputedWaveform>(std::move(waveform)));
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("print {}: {}; left out", signal, e.what());
+        }
+    }
+    return lines + own_tables(bindings, std::move(own), true);
+}
+
 // print [<analysis>] <signal> ...: the signals go to the .PRINT table of the
 // analysis named first (print ac v(out)), else of the last analysis command
 // before it, or of that of setplot, else of every analysis. What is one number,
 // v(b)[3], x or t50, is a line of its own behind the output of the analysis, and
 // ranges and rows, v(b)[2,4] and vector(5), have tables there, one for each scale.
-static void print_signals(ControlBindings& bindings, std::vector<std::string> args) {
+static void print_signals(ControlBindings& bindings, const ControlCommand& cmd) {
     using Kind = AnalysisRequest::Kind;
     static const std::map<std::string, Kind> kTables = {
         {"op", Kind::OP}, {"dc", Kind::DC}, {"tran", Kind::TRAN}, {"ac", Kind::AC}, {"disto", Kind::DISTO}};
+    auto args = cmd.args;
     if (args.empty() || !bindings.expand_arguments(args)) return;
+    auto layout = PrintLayout::USUAL;
+    if (args.size() > 1 && (util::equals_icase(args.front(), "line") || util::equals_icase(args.front(), "col"))) {
+        layout = util::equals_icase(args.front(), "line") ? PrintLayout::LINES : PrintLayout::COLUMNS;
+        args.erase(args.begin());
+    }
     std::string analysis = bindings.last_analysis;
     const auto named = kTables.find(util::to_lower_copy(args.front()));
 
@@ -2196,6 +2320,14 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
     std::shared_ptr<const WaveformScale> whole;  // of a spectrum, whose waveforms have none
     auto signals = expression_arguments(args, named != kTables.end() ? 1 : 0);
     bindings.write_out_all(signals);
+    if (cmd.output_file || layout != PrintLayout::USUAL) {
+        try {
+            bindings.write(printed_values(bindings, signals, layout), &cmd);
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
+        }
+        return;
+    }
     for (const auto& signal : signals) {
         // tran1.all as behind setplot tran1
         if (const auto dot = signal.find('.'); dot != std::string::npos && util::equals_icase(signal.substr(dot), ".all")) {
@@ -2203,7 +2335,7 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
                 const auto before = std::pair{bindings.last_analysis, bindings.measured};
                 const ControlBindings::CurrentPlot back{bindings.current};
                 bindings.take_plot(*plot);
-                print_signals(bindings, {"all"});
+                print_signals(bindings, {.type = ControlCommandType::PRINT, .raw_command = "print all", .args = {"all"}});
                 std::tie(bindings.last_analysis, bindings.measured) = before;
                 continue;
             }
@@ -2230,15 +2362,64 @@ static void print_signals(ControlBindings& bindings, std::vector<std::string> ar
             spdlog::warn("print {}: {}; left out", signal, e.what());
         }
     }
-    while (!own.empty()) {
-        const auto scale = own.front()->scale;
-        const auto others = std::ranges::stable_partition(own, [&](const auto& column) { return *column->scale == *scale; }).begin();
-        const auto* plot = bindings.plot_named(scale->plot);
-        const std::string heading = scale == whole ? "Spectrum" : scale->plot.empty() ? "Values by Index"
-                                  : plot && !plot->kind ? bindings.title_of(*plot) : "Selected Points";
-        bindings.write(own_table(heading, {own.begin(), others}));
-        own.erase(own.begin(), others);
+    bindings.write(own_tables(bindings, std::move(own), false));
+}
+
+// display [<signal> ...]: the signals of the current plot and the variables on it, or those
+// named, each with its kind and its number of points, in the form of ngspice-47 (run 2026-12-27)
+static void display(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto args = cmd.args;
+    if (!bindings.expand_arguments(args)) return;
+    std::string text;
+    const auto line = [&](const std::string& name, const std::string& quantity, bool complex, std::size_t points, bool scale = false) {
+        text += fmt::format("    {:<20}: {}, {}, {} long{}\n", name, quantity, complex ? "complex" : "real", points, scale ? " [default scale]" : "");
+    };
+    const auto quantity = [](const std::string& name) {
+        const auto dot = name.find('.');
+        const bool of_plot = dot != std::string::npos && name.find('(') > dot;  // tran1.time
+        const auto key = util::to_lower_copy(of_plot ? name.substr(dot + 1) : name);
+        if (key == "time" || key == "frequency" || key == "temp-sweep" || key == "res-sweep") return key;
+        if (key == "v-sweep" || (key.starts_with("v") && names_of_expression(name).one_signal)) return std::string("voltage");
+        if (key == "i-sweep" || (key.starts_with("i") && names_of_expression(name).one_signal)) return std::string("current");
+        return std::string("notype");
+    };
+    const auto variable = [&](const std::string& name) {
+        try {
+            const auto value = evaluate_command(bindings.with_node_names(name, true), bindings.sources());
+            line(name, quantity(name), value.number ? value.number->complex : value.waveform->complex,
+                 value.number ? 1 : value.waveform->values.size());
+        } catch (const std::runtime_error& e) {
+            spdlog::warn("display {}: {}", name, e.what());
+        }
+    };
+    if (!args.empty() && !(args.size() == 1 && util::equals_icase(args.front(), "all"))) {
+        bindings.write_out_all(args);
+        for (const auto& name : args) variable(name);
+        bindings.write(text, &cmd);
+        return;
     }
+
+    const auto& current = bindings.current;
+    if (current && current->kind && ControlBindings::has_results(*current->kind)) {
+        const auto& result = bindings.result();
+        if (const auto scale = result.scale(); *current->kind != AnalysisRequest::Kind::OP) {
+            line(scale.name, quantity(scale.name), false, result.points(), true);
+        }
+        const auto signals = current->signals.empty() ? solvers::every_signal(*result.netlist().circuit) : current->signals;
+        for (const auto& name : signals) line(name, quantity(name), result.is_complex(), result.points());
+    } else if (current && current->kind) {
+        spdlog::warn("{}: the commands read results of op, dc, tran and ac, not of {}", cmd.raw_command, current->name);
+    }
+    for (const auto& name : bindings.variables_of(current ? current->name : ControlBindings::kConstants)) variable(name);
+    if (!current) {
+        for (const auto& [name, value] : ControlBindings::kConstantValues) {
+            if (!bindings.is_constant(name)) line(util::to_lower_copy(name), "notype", false, 1);
+        }
+    }
+    const auto heading = fmt::format("Here are the vectors currently active:\nTitle: {}\nName: {} ({})\n",
+                                     current ? bindings.title_of(*current) : "Constant values",
+                                     current ? current->name : ControlBindings::kConstants, current ? bindings.type_of(*current) : "constants");
+    bindings.write(text.empty() ? "There are no vectors currently active.\n" : heading + text, &cmd);
 }
 
 // meas <analysis> <name> <function> <signal> ...: a waveform of let stands where
@@ -2292,10 +2473,8 @@ static std::optional<std::vector<std::string>> measured_waveforms(const ControlB
     return std::nullopt;
 }
 
-// echo [-n] <text>: a line of the output, -n without its end. As in ngspice-47
-// (run 2026-12-26), one blank stands between two words, quotes keep their
-// blanks, and quotes and braces are not written: out_{$r}.txt.
-static void echo(ControlBindings& bindings, const std::string& command) {
+// The words of a command behind its name. Quotes keep their blanks, and are taken away.
+static std::vector<std::string> words_with_quotes(const std::string& command) {
     std::vector<std::string> words;
     char quote = '\0';
     bool inside = false;
@@ -2312,7 +2491,17 @@ static void echo(ControlBindings& bindings, const std::string& command) {
             words.back() += c;
         }
     }
-    words.erase(words.begin());  // echo itself
+    words.erase(words.begin());
+    return words;
+}
+
+// echo [-n] <text>: a line of the output, -n without its end. As in ngspice-47
+// (run 2026-12-26), one blank stands between two words, quotes keep their
+// blanks, and quotes and braces are not written: out_{$r}.txt.
+static void echo(ControlBindings& bindings, const ControlCommand& cmd) {
+    auto command = cmd.raw_command;
+    take_output_file(command);
+    auto words = words_with_quotes(command);
     const bool open = !words.empty() && words.front() == "-n";
     if (open) words.erase(words.begin());
     std::erase_if(words, [&](std::string& word) {
@@ -2321,9 +2510,67 @@ static void echo(ControlBindings& bindings, const std::string& command) {
         return written && word.empty();  // a name without a value
     });
     for (auto& word : words) std::erase_if(word, [](char c) { return c == '{' || c == '}'; });
-    bindings.write(fmt::format("{}{}", fmt::join(words, " "), open ? "" : "\n"));
+    bindings.write(fmt::format("{}{}", fmt::join(words, " "), open ? "" : "\n"), &cmd);
 }
 
+// strcmp <variable> <text> <text>: $variable is 0 when they are the same, -1 when the
+// first stands before the second, and 1 behind it. ngspice-47 gives the difference
+// of the first letters that differ (run 2026-12-27).
+static void compare_texts(ControlBindings& bindings, const ControlCommand& cmd) {
+    const auto words = words_with_quotes(cmd.raw_command);
+    if (words.size() != 3) {
+        spdlog::warn("{}: strcmp takes the name of a variable and two texts; left out", cmd.raw_command);
+        return;
+    }
+    std::string left = words[1], right = words[2];
+    if (!bindings.expand(left) || !bindings.expand(right)) return;
+    for (auto* text : {&left, &right}) std::erase_if(*text, [](char c) { return c == '{' || c == '}'; });
+    const int order = left.compare(right);
+    bindings.words.insert_or_assign(util::to_upper_copy(words[0]), ControlWords(order < 0 ? "-1" : order > 0 ? "1" : "0"));
+}
+
+// compose <variable> values <value> ..., or with the parameters of CommandFunctions::compose
+static void compose(ControlBindings& bindings, const ControlCommand& cmd) {
+    try {
+        auto args = cmd.args;
+        if (args.size() < 2) throw std::runtime_error("expected compose <variable> values <value> ... or <parameter>=<value> ...");
+        if (!bindings.expand_arguments(args)) return;
+        const auto number = [&](std::string text) {
+            if (text.size() > 1 && text.front() == '{' && text.back() == '}') text = text.substr(1, text.size() - 2);
+            const auto value = bindings.evaluate_any(text);
+            if (!value.number) throw std::runtime_error(fmt::format("{} is a waveform, and one number is needed", text));
+            return *value.number;
+        };
+        auto row = std::make_shared<ComputedWaveform>(ComputedWaveform{args.front(), {}});
+        if (util::equals_icase(args[1], "values")) {
+            if (args.size() < 3) throw std::runtime_error("values needs a number behind it");
+            for (std::size_t k = 2; k < args.size(); ++k) {
+                const auto value = number(args[k]);
+                row->values.push_back(value.value);
+                row->complex = row->complex || value.complex;
+            }
+        } else {
+            std::map<std::string, Real> parameters;
+            for (const auto& setting : read_settings(fmt::format("{}", fmt::join(args.begin() + 1, args.end(), " ")))) {
+                if (!setting.value) throw std::runtime_error(fmt::format("{} has no value", setting.name));
+                const auto value = number(*setting.value);
+                if (value.complex) throw std::runtime_error(fmt::format("{} is complex", setting.name));
+                parameters[util::to_lower_copy(setting.name)] = value.value.real();
+            }
+            for (const Real x : bindings.functions.compose(parameters)) row->values.emplace_back(x);
+        }
+        if (row->values.size() == 1) {
+            bindings.assign_number(args.front(), {row->values.front(), row->complex});
+            return;
+        }
+        WaveformScale numbers{"", "index", "Index", std::vector<Real>(row->values.size())};
+        std::iota(numbers.x.begin(), numbers.x.end(), 0.0);
+        row->scale = std::make_shared<WaveformScale>(std::move(numbers));
+        bindings.assign_waveform(args.front(), {{}, std::move(row), ""});
+    } catch (const std::runtime_error& e) {
+        spdlog::warn("{}: {}; left out", cmd.raw_command, e.what());
+    }
+}
 // save <signal> ...: the files of the analyses from here on have these signals and
 // those of .SAVE, up to the next reset, as in ngspice-47 (run 2026-12-27). The
 // other results are there for the commands.
@@ -2688,7 +2935,7 @@ static Flow execute_commands_range(
             }
 
             case ControlCommandType::ECHO:
-                echo(bindings, cmd.raw_command);
+                echo(bindings, cmd);
                 break;
 
             case ControlCommandType::LET: {
@@ -2737,7 +2984,7 @@ static Flow execute_commands_range(
             }
 
             case ControlCommandType::PRINT:
-                print_signals(bindings, cmd.args);
+                print_signals(bindings, cmd);
                 break;
 
             // The analysis commands mean what their directives mean: dc, ac,
@@ -2854,6 +3101,18 @@ static Flow execute_commands_range(
 
             case ControlCommandType::SETPLOT:
                 choose_plot(bindings, cmd.args);
+                break;
+
+            case ControlCommandType::COMPOSE:
+                compose(bindings, cmd);
+                break;
+
+            case ControlCommandType::STRCMP:
+                compare_texts(bindings, cmd);
+                break;
+
+            case ControlCommandType::DISPLAY:
+                display(bindings, cmd);
                 break;
 
             case ControlCommandType::DESTROY:
@@ -3080,6 +3339,7 @@ void execute_control_commands(std::vector<std::unique_ptr<ControlledNetlist>>& r
         spdlog::debug("The commands end before the block does");
     }
     bindings.now().config.control_sweeps.first_text = std::move(bindings.first_text);
+    bindings.now().config.control_sweeps.first_files = std::move(bindings.first_files);
     if (readings.size() > 1) bindings.now().config.control_block->variables = control_block.variables;
     spdlog::info(".CONTROL block execution complete");
 }

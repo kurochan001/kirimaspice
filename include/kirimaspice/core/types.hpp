@@ -524,6 +524,9 @@ enum class ControlCommandType {
     SETPLOT,    ///< setplot <plot>, such as tran1
     UNSET,      ///< unset <variable>
     OPTION,     ///< option <name>[=<value>] ..., the options of the analyses from here on
+    COMPOSE,    ///< compose <variable> values <value> ... or <parameter>=<value> ...
+    STRCMP,     ///< strcmp <variable> <text> <text>
+    DISPLAY,    ///< display [<signal> ...]
     DESTROY,    ///< destroy [<plot> ... | all]
     UNLET,      ///< unlet <variable> ...
     DEFINE,     ///< define <function>(<argument>, ...) <expression>
@@ -544,8 +547,9 @@ struct ControlCommand {
     std::vector<std::string> args;    ///< Command arguments (tokenized)
     std::size_t line_number = 0;      ///< Its line in the netlist file
 
-    /// Optional: Output file for PRINT command
+    /// Of print, echo and display: the file behind > or >>, as written
     std::optional<std::string> output_file;
+    bool append_output = false;       ///< it was >>
 
     /// Optional: Condition for IF command (e.g., "v(out) > 2.5")
     std::optional<std::string> condition;
@@ -852,7 +856,8 @@ struct ControlWaveformSweep {
 struct DataFileRequest {
     enum class Form {
         TABLE,  ///< of wrdata: columns of numbers
-        RAW     ///< of write: a plot of a SPICE3 raw file
+        RAW,    ///< of write: a plot of a SPICE3 raw file
+        TEXT    ///< of print, echo and display with > or >>: `text`
     };
     Form form = Form::TABLE;
     std::string path;                  ///< as written, from the folder where the program was started
@@ -869,6 +874,7 @@ struct DataFileRequest {
     /// Of a raw file, when it is not that of the analysis: set curplotname and
     /// curplottitle, and the plots of setplot new
     std::optional<std::string> plot_name = {}, plot_title = {};
+    std::string text = {};
     bool of_variables = false;         ///< from setplot new: its waveforms have scales of their own
 };
 
@@ -1189,8 +1195,9 @@ struct SimulationConfig {
         /// ask for; this configuration belongs to the reading after the last.
         /// Their subcircuits are not expanded.
         std::vector<NetlistReading> before_reset;
-        /// What print and echo write before the first analysis of the block
+        /// What print and echo write before the first analysis of the block, and in files
         std::string first_text;
+        std::vector<DataFileRequest> first_files;
     } control_sweeps;
 
     // Measure statements

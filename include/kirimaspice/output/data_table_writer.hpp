@@ -29,6 +29,10 @@ struct DataTable {
     std::vector<Column> columns;
 };
 
+/// Writes `request.text`, at the end of the file when request.append is set
+/// @throws OutputFileError when the file cannot be opened
+void write_text_file(const std::string& path, const DataFileRequest& request);
+
 /// Why the wrdata command may not write to a path, or nothing when it may. A
 /// netlist names this file, not the person who runs it, so it must lie in the
 /// folder where the program was started, or below it, with symbolic links

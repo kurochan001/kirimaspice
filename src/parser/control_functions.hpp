@@ -11,6 +11,7 @@
 #include "kirimaspice/util/random_sequence.hpp"
 
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <vector>
@@ -41,6 +42,12 @@ public:
     /// sunif() lies between -1 and 1, rnd(n) is a whole number from 0 to n - 1,
     /// and poisson(x) and exponential(x) have the mean x
     Real random(const std::string& name, Real x);
+
+    /// The numbers of compose: `points` of them (lin, or evenly in the logarithm log, dec and
+    /// oct), those from start to stop by step, or random ones (unif, gauss)
+    /// @param parameters by their names in lower case
+    /// @throws std::runtime_error when they do not go together
+    std::vector<Real> compose(const std::map<std::string, Real>& parameters);
 
     /// The numbers from here on; without a seed those from the beginning of the block
     void set_seed(std::optional<std::uint64_t> seed) { numbers_ = util::RandomSequence(seed.value_or(kSeed)); }

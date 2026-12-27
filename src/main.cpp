@@ -222,6 +222,37 @@ static std::optional<std::string> refused_file(const std::string& path, const Ou
     return std::nullopt;
 }
 
+// One file of a command of the .CONTROL block. `write` gets its request with the
+// name of the file and whether it adds to it. Whether it was written.
+static bool write_file_of_command(DataFileRequest request, const OutputFiles& files, const std::string& command,
+                                  const std::function<void(const DataFileRequest&)>& write) {
+    request.path = *with_suffix(request.path, files.suffix);
+    try {
+        if (const auto why = refused_file(request.path, files)) throw std::runtime_error(*why);
+        const auto place = std::filesystem::path(request.path).lexically_normal();
+        const auto begun = files.begun->find(place);
+        // A later command, whose analysis has run before this one, has overwritten the file
+        if (begun != files.begun->end() && begun->second > request.file) return false;
+        request.append = request.file == 0 || (begun != files.begun->end() && begun->second == request.file);
+        write(request);
+        files.begun->insert_or_assign(place, request.file);
+        return true;
+    } catch (const output::OutputFileError&) {
+        throw;
+    } catch (const std::runtime_error& e) {
+        spdlog::warn("{} {} is not written: {}", command, request.path, e.what());
+        return false;
+    }
+}
+
+// Those of print, echo and display with > or >>
+static void write_text_files(const std::vector<DataFileRequest>& requests, const OutputFiles& files) {
+    for (const auto& request : requests) {
+        if (request.form != DataFileRequest::Form::TEXT) continue;
+        write_file_of_command(request, files, ">", [](const DataFileRequest& file) { output::write_text_file(file.path, file); });
+    }
+}
+
 // The files of the wrdata and write commands that follow an analysis
 // (output::write_data_table, output::write_raw_plot). `column_of` gives the
 // values of a signal, or throws std::runtime_error: then the file is not
@@ -230,12 +261,14 @@ static std::optional<std::string> refused_file(const std::string& path, const Ou
 static void write_data_files(const std::vector<DataFileRequest>& requests, const ComputedWaveforms& waveforms,
                              const OutputFiles& files, const circuit::CircuitGraph& circuit, const output::SavedSignals& saved,
                              const FileScale& scale, const std::function<output::DataTable::Column(const std::string&)>& column_of) {
-    for (auto request : requests) {
-        const bool raw = request.form == DataFileRequest::Form::RAW;
+    for (const auto& asked : requests) {
+        if (asked.form == DataFileRequest::Form::TEXT) {
+            write_text_files({asked}, files);
+            continue;
+        }
+        const bool raw = asked.form == DataFileRequest::Form::RAW;
         const char* command = raw ? "write" : "wrdata";
-        const std::string path = *with_suffix(request.path, files.suffix);
-        try {
-            if (const auto why = refused_file(path, files)) throw std::runtime_error(*why);
+        write_file_of_command(asked, files, command, [&](const DataFileRequest& request) {
             output::DataTable table{scale.name, scale.values, {}};
             auto plot = scale.raw;
             if (request.of_variables) {
@@ -259,24 +292,14 @@ static void write_data_files(const std::vector<DataFileRequest>& requests, const
                     throw std::runtime_error(fmt::format("{}: {}", signal, e.what()));
                 }
             }
-            const auto place = std::filesystem::path(path).lexically_normal();
-            const auto begun = files.begun->find(place);
-            // A later command, whose analysis has run before this one, has overwritten the file
-            if (begun != files.begun->end() && begun->second > request.file) continue;
-            request.append = request.file == 0 || (begun != files.begun->end() && begun->second == request.file);
             if (raw) {
-                output::write_raw_plot(path, request, request.plot_title.value_or(circuit.title()), plot, table);
+                output::write_raw_plot(request.path, request, request.plot_title.value_or(circuit.title()), plot, table);
             } else {
-                output::write_data_table(path, request, table);
+                output::write_data_table(request.path, request, table);
             }
-            files.begun->insert_or_assign(place, request.file);
             spdlog::info("{}: {} points written to {}", command,
-                         table.columns.empty() ? scale.values.size() : table.columns.front().values.size(), path);
-        } catch (const output::OutputFileError&) {
-            throw;
-        } catch (const std::runtime_error& e) {
-            spdlog::warn("{} {} is not written: {}", command, path, e.what());
-        }
+                         table.columns.empty() ? scale.values.size() : table.columns.front().values.size(), request.path);
+        });
     }
 }
 
@@ -1096,6 +1119,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }();
         if (!success) return kExitAnalysisFailed;
         std::cout << request.text;
+        // The others have written them with their files of wrdata and write, in the order of the commands
+        static const std::set<Kind> kWithoutSignals = {Kind::PZ, Kind::TF, Kind::SENS, Kind::AC_SENS, Kind::SP, Kind::DISTO};
+        if (kWithoutSignals.contains(request.kind)) write_text_files(request.data_files, files);
     }
 
     print_measures("Measurements of Several Analyses",
@@ -1441,6 +1467,9 @@ int main(int argc, char* argv[]) {
             }
             // What the commands print and echo write before the first analysis
             std::cout << parse_result.config.control_sweeps.first_text;
+            OutputFiles first_files{.netlist = netlist_file, .suffix = step_suffix, .raw = raw_output_file,
+                                    .raw_binary = raw_binary_output_file, .begun = begun_files};
+            write_text_files(parse_result.config.control_sweeps.first_files, first_files);
             // Each command `reset` of a .CONTROL block has read the netlist again:
             // the analyses run by reading, without those that nothing asks for one
             auto readings = std::move(parse_result.config.control_sweeps.before_reset);

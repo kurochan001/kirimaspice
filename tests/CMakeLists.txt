@@ -76,6 +76,11 @@ add_test(NAME cli_control_write
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_control_files
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_files.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 add_test(NAME cli_control_spectrum
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_spectrum.py
         --binary $<TARGET_FILE:kirimaspice>
