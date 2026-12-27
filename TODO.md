@@ -397,7 +397,7 @@ commit.
 - [x] **One directory of helpers** (S): `util/`, which has taken in `utils/`.
 - [x] **Split `netlist_parser.cpp`** (M) into the files of `src/parser/`, one for
   each stage of reading ([architecture](docs/ARCHITECTURE.md#parser)).
-- [ ] **Split the other large files** (S): `test_parser.cpp`, `circuit_graph.cpp`, `directives.cpp`
+- [ ] **Split the other large files** (S): `test_parser.cpp`, `circuit_graph.cpp`, `control_commands.cpp`, `directives.cpp`
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [x] **The Monte Carlo "GPU" path** (S): removed. `MonteCarloBatchExecutor`
   had no GPU code and no caller; `MonteCarloExecutor::execute_dc_monte_carlo_fast`

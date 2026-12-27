@@ -2,7 +2,7 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-26** for v0.0.3. Choose a document by what you
+**Updated 2026-12-27** for commit `5f79260`, after v0.0.3. Choose a document by what you
 want to do. The guides and manuals say near their top the commit they were
 checked against, and KNOWN_ISSUES and the examples say the commit of their
 measurements; when a document and the program disagree, the program is
@@ -27,6 +27,7 @@ a result.
 | Which analysis answers my question? | [Choose the analyses](USER_MANUAL.md#choose-the-analyses) | [One amplifier, five analyses](../examples/README.md#one-amplifier-five-analyses) |
 | Does a device model include noise, charge and temperature? | [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes) | [KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models) |
 | How do I repeat an analysis and compute with its results in the netlist? | [User Manual: a `.control` block](USER_MANUAL.md#compute-with-the-results) | [Reference Manual](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block) |
+| Which harmonics are in a waveform, and what is its spectrum? | [FAQ](FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) | [Reference Manual](REFERENCE_MANUAL.md#spectra-in-a-control-block) |
 | How do I drive it from Python? | [User Manual: Python tools](USER_MANUAL.md#use-the-python-tools) | |
 | How is the code organised? | [Architecture](ARCHITECTURE.md) | |
 | How do I change the code, test it and push? | [Development](DEVELOPMENT.md) | [CONTRIBUTING](../CONTRIBUTING.md), [CLAUDE.md](../CLAUDE.md) |

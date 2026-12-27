@@ -7,7 +7,8 @@ netlists, scripts and messages of the answers added then were run with
 v0.0.1 (`d7389e3`) on Ubuntu 24.04 (x86-64, GCC 13.3.0). The device
 integration paths were checked in the code at `bbf12e0`. On 2026-12-26 the
 answers on `.control` blocks, sweeps, waveform files and speed were brought up to date,
-and the tables of time steps and methods were run again with v0.0.3.
+and the tables of time steps and methods were run again with v0.0.3. The answer on
+spectra was added on 2026-12-27 and run at `5f79260`.
 These answers describe what
 kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 [Reference Manual](REFERENCE_MANUAL.md) give the details,
@@ -42,6 +43,7 @@ whole answer.
 | A supply current is negative | It delivers current; SPICE counts into the `+` terminal | [Answer](#why-is-the-current-of-my-supply-negative) |
 | A sweep or a transient prints nothing | Add `.PRINT`, or write a raw file | [Answer](#why-is-my-dc-sweep-not-printed) |
 | A waveform to look at | Python tools, ngspice, a CSV file or a text table | [Answer](#how-do-i-look-at-a-waveform) |
+| The harmonics or the spectrum of a waveform | `.FOUR`, or `linearize` and `fft` in a `.control` block | [Answer](#how-do-i-get-the-spectrum-of-a-waveform) |
 | Several values of a resistor | `.STEP PARAM`, or a loop in a `.control` block | [Answer](#how-do-i-sweep-a-component-value-or-the-temperature) |
 | An analysis for a question, such as a delay or the noise | A table of questions with an example for each | [User Manual](USER_MANUAL.md#choose-the-analyses) |
 | A model for a transistor | `LEVEL=1` to learn, `LEVEL=54` for short channels and BSIM4 cards | [Device models](DEVICE_MODELS.md#choose-a-model) |
@@ -75,8 +77,8 @@ cmake --build build --target kirimaspice
 
 Measured with v0.0.1 on a virtual machine with two CPU cores (2.3 GHz,
 Ubuntu 24.04, GCC 13.3.0, 2026-12-20), after a configure step of about a
-minute. The 1,826 tests then ran in 22 s. v0.0.3 has 2,424 tests: GitHub's runner needs 11 to 12 minutes to configure,
-build everything and run them ([CI of 2026-12-26](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068)). Without the
+minute. The 1,826 tests then ran in 22 s. v0.0.3 has 2,424 tests: GitHub's runners need 11 to 20 minutes to configure,
+build everything and run them ([CI of v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) and four runs around it). Without the
 tests nothing checks your build: run at least the
 [examples](../examples/README.md).
 
@@ -189,6 +191,51 @@ wrdata rc_step.txt v(in) v(out)
 
 The first line of the file holds the names, and the others the time and the two voltages
 ([form](REFERENCE_MANUAL.md#table-files-wrdata)).
+
+### How do I get the spectrum of a waveform?
+
+| You want | Write |
+| --- | --- |
+| the harmonics of one frequency, and the THD | `.FOUR 1k v(out)`, or `fourier 1k v(out)` in a `.control` block |
+| every frequency | `linearize` and then `fft v(out)` in a `.control` block, after `tran` |
+
+This one takes the spectra of a square wave of 1 kHz and of the output of a
+filter with its corner at 1 kHz:
+
+```spice
+The spectrum of a square wave
+V1 in 0 PULSE(0 1 0 1n 1n 0.5m 1m)
+R1 in out 1k
+C1 out 0 159.155n
+.control
+tran 5u 14.995m
+let lin-tstart = 5m
+linearize
+set specwindow=none
+fft in out
+print mag(in)[10] mag(out)[10] mag(in)[30] mag(out)[30]
+wrdata spectrum.txt mag(in) mag(out)
+.endc
+.end
+```
+
+It has a line every 100 Hz, so line 10 is 1 kHz and line 30 is 3 kHz:
+
+| Amplitude | Exact | Printed |
+| --- | ---: | ---: |
+| input, 1 kHz | 2/π = 0.63662 | 0.636646 |
+| output, 1 kHz | 2/(π√2) = 0.45016 | 0.45021 |
+| input, 3 kHz | 2/(3π) = 0.21221 | 0.212285 |
+| output, 3 kHz | 2/(3π√10) = 0.06711 | 0.0671559 |
+
+- `linearize` gives the waveform even times, which `fft` needs. `lin-tstart` leaves out the
+  first 5 ms, in which the filter settles.
+- From 5 ms to 14.995 ms the waveform has ten whole periods, one point short of the eleventh. When the
+  length is not a whole number of periods, leave out `set specwindow=none`: the
+  default window, `hanning`, keeps a frequency from spreading over the others.
+- `spectrum.txt` holds the columns for a plot. The Python tools do not read spectra.
+
+[Commands, windows and rules](REFERENCE_MANUAL.md#spectra-in-a-control-block)
 
 ### Why does Python see the operating point and not the transient?
 
@@ -699,9 +746,9 @@ looked for reference data in a directory where it was not; they now run.
 So do the BSIM4 temperature and VDSAT branch tests, against a committed
 ngspice-45.2 reference and values verified with ngspice-45.2, and the
 BSIM4 inverter-chain transient, against a stored ngspice-47 waveform
-([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). At `b3e4d99`, each
-[compiler job](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068) skipped one of 2,424 tests. The
-[nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/51859997807) with ngspice 42 passed all 2,383 of `f61664b`.
+([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). For v0.0.3, each
+[compiler job](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) skipped one of 2,424 tests, and the
+[nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) with ngspice 42 passed them all.
 
 ## Co-simulation with a digital simulator
 
@@ -746,8 +793,8 @@ place at a time; sessions on several threads were not tested.
 
 ### Which platforms does it run on?
 
-At commit `b3e4d99` it was built and tested on macOS 27.3.0 (arm64) with
-GCC 16.2.0, and in CI on Ubuntu 24.04 (x86-64) with GCC and clang
+At commit `5f79260` it was built and tested on macOS 27.3.0 (arm64) with
+GCC 16.2.0, and v0.0.3 in CI on Ubuntu 24.04 (x86-64) with GCC and clang
 ([results](../README.md#status)). Homebrew's clang 23.1.4 and Apple clang 21.0.0 gave the same test
 results on 2026-11-14; with this commit they are not confirmed (build
 with `CMAKE_CXX_COMPILER` set to each and run CTest to check). Windows is

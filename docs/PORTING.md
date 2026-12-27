@@ -2,7 +2,7 @@
 
 [日本語](PORTING.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-26** for v0.0.3. This guide is for running with
+**Updated 2026-12-27** for commit `5f79260`, after v0.0.3. This guide is for running with
 kirimaspice a netlist written for ngspice. It says what is the same, how
 the commands map, and what to check in the netlist, in the order in which
 it is usually met. Each difference was found by running kirimaspice and
@@ -50,7 +50,8 @@ ngspice-47 loads the ASCII and binary raw files that kirimaspice writes
 
 Three tables show at a glance what carries over. The ngspice columns are
 from its manual (version 42, Table 2.1, sections 2.2 and 11.2); the
-kirimaspice columns were checked by running v0.0.3 on 2026-12-26.
+kirimaspice columns were checked by running v0.0.3 on 2026-12-26, and the row of `.CONTROL`
+with commit `5f79260` on 2026-12-27.
 
 **First letters.** Look for the rows in bold: the letter exists in both
 programs and means another device.

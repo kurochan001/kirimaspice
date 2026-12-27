@@ -4,7 +4,7 @@
 
 Terms used in the [README](../README.md), the [User Manual](USER_MANUAL.md),
 the [Reference Manual](REFERENCE_MANUAL.md) and the other documents, with
-what they mean in kirimaspice. **Updated 2026-12-26** for v0.0.3.
+what they mean in kirimaspice. **Updated 2026-12-27** for commit `5f79260`.
 For practical questions see the [FAQ](FAQ.md).
 
 - [Netlists](#netlists) · [Sources and devices](#sources-and-devices) ·
@@ -28,7 +28,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="parameter"></a>parameter | A name defined with `.PARAM`, used in `{...}` expressions. The global `.PARAM` lines are read before the others, and of two definitions of a name the last is used. `.FUNC` defines a function for `{...}` expressions and `B` sources |
 | expression | A value in braces, `{...}`, evaluated with the ExprTk library; its numbers take scale factors, as in ngspice |
 | <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise`, `disto` and `sp` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, in the order of the block; other commands change the circuit, repeat, and compute with the results ([User Manual](USER_MANUAL.md#compute-with-the-results)) |
-| <a id="plot"></a>plot | The results of one analysis. A raw file holds one for each analysis; in a control block each has a name, `op1`, `dc1`, `tran1` or `ac1`, by which commands read it later: `tran1.v(out)`, `setplot tran1` |
+| <a id="plot"></a>plot | The results of one analysis. A raw file holds one for each analysis; in a control block each has a name, such as `op1`, `dc1`, `tran1`, `ac1` or `sp2` for a spectrum, by which commands read it later: `tran1.v(out)`, `setplot tran1` |
 | <a id="control-variable"></a>variable of a control block | A name that `let` gives a real or complex number or a whole waveform. It belongs to the plot of the analysis before it ([Reference Manual](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)) |
 | <a id="scale-factor"></a>scale factor | A suffix that scales a number, in any case: `T`, `G`, `MEG`, `K`, `MIL`, `M` (milli), `U`, `N`, `P`, `F`, `A` (atto). Mega is `MEG` |
 
@@ -76,10 +76,12 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="measure"></a>measure | A value taken from the result of a transient, a DC sweep or an AC analysis, such as a delay, a crossing, an extreme or an average (`.MEASURE`), printed after the analysis |
 | temperature sweep | Every analysis at each temperature of a `.TEMP` list; one value is `.OPTIONS TEMP` ([Reference Manual](REFERENCE_MANUAL.md#directives)) |
 | <a id="parameter-step"></a>parameter step | Every analysis once for each value of a parameter (`.STEP PARAM`), the netlist read again with that value |
-| <a id="fourier"></a>Fourier analysis | The harmonics and the THD of a signal over the last period of a transient (`.FOUR`), printed after the transient |
+| <a id="fourier"></a>Fourier analysis | The harmonics and the THD of a signal over the last period of a transient (`.FOUR`, or the command `fourier`), printed after the transient |
+| <a id="spectrum"></a>spectrum | The amplitude and the phase of a waveform at each frequency, from 0 Hz up in steps of one over its length: the commands `linearize` and `fft` ([example](FAQ.md#how-do-i-get-the-spectrum-of-a-waveform)) |
+| <a id="window"></a>window | A weight that falls towards both ends of a waveform before its spectrum is computed, so that a frequency without a whole number of periods spreads less over the others (`set specwindow=`, [list](REFERENCE_MANUAL.md#spectra-in-a-control-block)) |
 | <a id="uic"></a>`UIC` | "Use initial conditions": on a `.TRAN` line, start the transient from the `.IC` values instead of from an operating point. Without `UIC`, the operating point holds the `.IC` nodes at their values |
 | <a id="pole-zero"></a>poles and zeros | The complex frequencies at which a linearized transfer function grows without limit (poles) or vanishes (zeros), in s⁻¹ (`.PZ`). An RC low-pass has one pole at −1/(RC) |
-| THD | Total harmonic distortion: the size of the harmonics of a signal relative to its fundamental, printed by `.FOUR` |
+| THD | Total harmonic distortion: the size of the harmonics of a signal relative to its fundamental, printed by `.FOUR` and `fourier` |
 | small-signal distortion | The harmonics and the products of two tones that the curvature of the characteristics makes of signals so small that only the second and the third order count (`.DISTO`, [reference](REFERENCE_MANUAL.md#small-signal-distortion)) |
 | Monte Carlo analysis | Many runs of one netlist with random values of its parts, to see how far the tolerances spread the results (`.MC`, [example](USER_MANUAL.md#choose-the-analyses)) |
 | worst-case analysis | The largest and the smallest result with every part at a limit of its tolerance (`.WCASE`, [example](USER_MANUAL.md#choose-the-analyses)) |

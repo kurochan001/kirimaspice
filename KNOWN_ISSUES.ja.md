@@ -441,6 +441,9 @@ ngspice について書いていることは、それぞれのマニュアルに
 - **レベル 1 JFET は Parker–Skellern のドーピングの裾（`B`）、チャネルの熱雑音、フリッカー雑音を扱います。**
   ゲートの両接合の電荷を過渡積分と可変刻みの誤差推定に反映します（`47e0cb5`、`63b232e`）。
   以前の容量の比較値はこの変更前のものです。
+- **`LEVEL=2` の JFET のカードは、レベル 1 として計算します。** `level` とレベル 2 のパラメーターを使わないことは、警告で知らせます。
+  ngspice では、Parker と Skellern の別のモデルです。`NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`、V(gs) = −1 V、
+  V(ds) = 5 V でのドレイン電流は、ここでは 2.000 mA、ngspice-47 では 2.227 mA です（2026-12-27 に実行）。
 - **FinFET は簡略化したモデルです**（`src/devices/finfet.cpp`）。1 つの式で、二乗則、サブスレッショルド
   スイング `SS`、飽和速度 `VSAT` を極限に持ちます。`CGS` と `CGD` は一定です。直列抵抗、`DIBL` 以外の
   チャネル長変調、量子効果、`SS` と `VSAT` の温度依存はありません
@@ -482,5 +485,6 @@ ngspice について書いていることは、それぞれのマニュアルに
   clang では確かめていません。確かめるには、それでビルドして、`src/` と `include/` の `warning:` の行を数えます。
   警告のオプションはライブラリに付けていて、`src/main.cpp`、C のインターフェース（`src/solvers/transient_c.cpp`）、
   テストには付けていません。
-- **大きいファイル。** 2000 行を超えるソースのファイルが 3 つあります（2026-12-26 に v0.0.3 で数えました）。
-  `tests/unit/test_parser.cpp`（4552 行）、`src/circuit/circuit_graph.cpp`（2531 行）、`src/parser/directives.cpp`（2066 行）です。
+- **大きいファイル。** 2000 行を超えるソースのファイルが 4 つあります（2026-12-27 に `5f79260` で数えました）。
+  `tests/unit/test_parser.cpp`（4552 行）、`src/circuit/circuit_graph.cpp`（2531 行）、
+  `src/parser/control_commands.cpp`（2495 行）、`src/parser/directives.cpp`（2068 行）です。

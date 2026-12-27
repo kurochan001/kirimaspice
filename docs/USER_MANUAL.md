@@ -7,7 +7,7 @@ analyses the program offers and reading the results. It was reviewed on
 **2026-12-06** against commit `60c52d5`, built on macOS 27.2.1 (arm64)
 with GCC 16.2.0; the program reported `kirimaspice v0.0.0`, and the values
 its examples show were checked by running that build. It is updated with the
-program since; on 2026-12-26 its complete netlists ran without an error at `b3e4d99`.
+program since; on 2026-12-27 its complete netlists ran without an error at `5f79260`.
 
 For lookup by option, element, directive or output format, use the
 [Reference Manual](REFERENCE_MANUAL.md). For what is known to be wrong or
@@ -239,6 +239,7 @@ More questions have an analysis of their own, each with an example to run:
 | How does the result change with a component's value? | `.STEP PARAM` | [Three capacitors in one run](../examples/README.md#three-capacitors-in-one-run) |
 | How long is a delay, how high is a peak? | `.MEASURE` | [CMOS inverter](../examples/README.md#cmos-inverter) |
 | Which harmonics does a waveform have? | `.FOUR` | [Harmonics of a square wave](../examples/README.md#harmonics-of-a-square-wave) |
+| Which frequencies does it hold? | `.control` with `linearize` and `fft` | [The spectrum of a square wave](FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) |
 | What are `gm` and `vth` of a transistor, and how wide should it be? | `.OP`, `@m1[gm]` | [The width from gm/ID](../examples/README.md#the-width-of-a-transistor-from-gmid) |
 | How much noise is there? | `.NOISE` | [Thermal noise of a filter](../examples/README.md#thermal-noise-of-a-filter) |
 | How much does an amplifier distort? | `.DISTO` | [Distortion of an amplifier](../examples/README.md#distortion-of-an-amplifier) |

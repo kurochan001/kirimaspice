@@ -3039,11 +3039,13 @@ write both.raw v(out) tran1.v(out)
 - **Without signals, `write` writes them all;** with a `.SAVE`, those that it names. `write` alone writes the
   file `rawspice.raw`. A signal may be an expression or a waveform of `let`.
 - The file is binary; after `set filetype=ascii` it is text, with 15 digits behind the point.
-- **Names, quantities and plots are those of ngspice-47** (run 2026-12-27), and so differ from the files of
+- **The plots and the names and quantities of signals are those of ngspice-47** (run 2026-12-27), and so differ from the files of
   `--raw-out`: `Title` is the netlist's title, the first variable of a DC sweep is `v(v-sweep)`, `i(i-sweep)`,
   `res-sweep`, `temp-sweep` or the name of the parameter, and AC values are complex. The plots are `Operating Point`,
   `DC transfer characteristic`, `Transient Analysis`, `AC Analysis`, `Noise Spectral Density Curves`,
-  `Integrated Noise`, and behind `linearize` and `fft` `Transient Analysis (linearized)` and `Spectrum`. An expression and a variable of `let` have the quantity `notype`. ngspice-47 loads the files.
+  `Integrated Noise`, and behind `linearize` and `fft` `Transient Analysis (linearized)` and `Spectrum`. ngspice-47 loads the files.
+- **Expressions and variables of `let` have the quantity `notype`,** and a variable keeps its name. ngspice-47 derives both: `let g = db(v(out))` is a
+  `decibel`, `v(in)*i(V1)` a `power`, and `let u = v(in)` becomes `v(u)`, a `voltage`. `db(v(out))` is written as the signal `vdb(out)` here. The values are the same.
 - **Signals of several analyses** make a plot for each, in the order of the analyses.
   `set appendwrite` adds the plots to a file that is there.
 - The signals of one plot need the same points, so a [range](#ranges-points-and-rows-in-a-control-block) goes with

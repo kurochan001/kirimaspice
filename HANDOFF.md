@@ -1,11 +1,11 @@
 # 開発引き継ぎ（2026年12月27日更新）
 
-最新のリリースは v0.0.3（2026年12月27日）で、変更点は [リリースノート](CHANGELOG.ja.md) にある。
+最新のリリースは v0.0.3（2026年12月27日、`b46b89c`）で、変更点は [リリースノート](CHANGELOG.ja.md) にある。`main` には、その後の変更が入っている。
 
 ## 検証
 
-- `python3 tools/local_ci.py` は `b3e4d99` で 2,424 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-26）。
-- 同じコミットの [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。
+- `python3 tools/local_ci.py` は `5f79260` で 2,436 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-27）。
+- v0.0.3 の [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は 2,424 件すべて成功。
 
 ## 12月20日版の残件の結果
 
@@ -33,11 +33,23 @@
 | 過渡解析の速さ：反復の始めと終わり、BSIM4 と BSIM3 の接線、波形ファイルの書き出し、電流則の確認、線形素子の行列の使い回し | `9417831`〜`8f8e499`、`09233f3`、`44f70dc` |
 | `.control`：波形の範囲、点への代入、`vector()` と `unitvec()` | `1dce0d3`〜`1acfdc6` |
 
+## v0.0.3 の後に加えたもの（未リリース）
+
+| 項目 | コミット |
+| --- | --- |
+| `.control` の `write`（ngspice-47 の形の raw ファイル） | `01f17d4` |
+| `.control` の `option` と、`set` でのオプションの変更 | `9d42055` |
+| 関数 `avg()` と `norm()` | `c09e9c6` |
+| `print b`、`v1#branch` | `84e1a8a` |
+| スペクトル：`linearize`、`fft`、`fourier`、窓 | `1c6325c` |
+| `save` | `5f79260` |
+
 ## 次の候補
 
 | 項目 | 状態 |
 | --- | --- |
 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
+| JFET の `LEVEL=2` | 今は警告を出してレベル 1 で計算する（[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#デバイスモデル)）。モデルを加えるか、エラーにするかを決めてから |
 | SCR と TRIAC の、保持電流より下での式 | 保留。モデル式を決めてから着手する |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。

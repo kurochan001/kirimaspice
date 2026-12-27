@@ -3,7 +3,7 @@
 [English](ARCHITECTURE.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
 **2026-12-06 に全体を確認**。基準は `60c52d5` で、その後もプログラムに合わせて直しています。名前を挙げたファイル、クラス、関数は、
-v0.0.3 のものです（2026-12-26）。積分法とモデルの関係は `bbf12e0` のコードで確認しました。
+`5f79260` のものです（2026-12-27）。積分法とモデルの関係は `bbf12e0` のコードで確認しました。
 この文書は、kirimaspice の作りを説明します。
 ライブラリの部品、ネットリストがそれらを通る道筋、設計がまだ意図どおりになっていない箇所です。コードを
 読んで書きました。実行しても確かめたものは、そう書いています。場所は行番号ではなく、ファイルと関数で
@@ -84,6 +84,8 @@ flowchart LR
 | `util/time_functions` | 時間についての関数の一覧：`ddt`、`sdt`、`idt`、`idtmod`、`delay`、`absdelay` |
 | `solvers/output_signal` | `v(a,b)`、`i(V1)`、`@M1[gm]` のような出力を読み、解の中からその値を取り出す |
 | `solvers/operating_point_table` | トランジスタとダイオードの動作点の値 |
+| `solvers/fourier_analyzer` | 信号の高調波とその表。`.FOUR` とコマンド `fourier` に使う |
+| `solvers/spectrum` | 等間隔の時刻への変換（`EvenTimes`）、窓、スペクトル（`Spectrum`）。コマンド `linearize` と `fft` に使う |
 | `measure/analysis_measures` | 解析の測定。出力にも、`.control` ブロックのコマンドにも使う |
 
 ## プログラムの 1 回の実行
@@ -138,7 +140,7 @@ flowchart LR
 書き直します。`.TEMP` に複数の値を並べると、raw ファイルにはすべての実行のプロットが入り、各実行の
 SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`out_27C.ssf`、`out_ac_27C.csv`）。`.STEP param` の
 もとでは、パラメータの名前と値が付きます（`out_rv_1000.ssf`）。`.FOUR` の行は、過渡解析のソルバーの中で
-評価します。
+評価し、コマンド `fourier` は、過渡解析が残した結果を使います。どちらも `FourierAnalyzer` を呼びます。
 
 ## パーサー
 

@@ -44,13 +44,13 @@ Linux または macOS でソースからビルドできます。
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-26 に、コミット `b3e4d99` が、ngspice 47 を入れた macOS で CTest 全 2,424 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51859997807) は ngspice を入れて、このテストも実行します。
+2026-12-27 に、コミット `5f79260` が、ngspice 47 を入れた macOS で CTest 全 2,436 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は ngspice を入れて、このテストも実行します。v0.0.3 の後に `main` に入ったものは[変更履歴](CHANGELOG.ja.md#未リリース)にあります。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04、GCC・Clang の各ジョブ（[`b3e4d99`](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068)） | 2,424 | 2,423 | 0 | 1 | 0 |
-| macOS arm64、GCC 16.2.0、ngspice 47（`b3e4d99`、ローカル） | 2,424 | 2,424 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC、ngspice あり（[`f61664b`、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51859997807)） | 2,383 | 2,383 | 0 | 0 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（`5f79260`、ローカル） | 2,436 | 2,436 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)） | 2,424 | 2,423 | 0 | 1 | 0 |
+| Ubuntu 24.04、GCC、ngspice 42（[v0.0.3、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)） | 2,424 | 2,424 | 0 | 0 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.2](https://github.com/kurochan001/kirimaspice/actions/runs/51606104926)） | 2,070 | 2,069 | 0 | 1 | 0 |
 | Debian 13、GCC 14.2、ngspice 44.2（`13e1dbe`、ローカル） | 1,809 | 1,809 | 0 | 0 | 0 |
 
@@ -109,7 +109,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 ## ほかの SPICE シミュレータとの比較
 
 無料で使える SPICE シミュレータと kirimaspice を並べました。有償の商用製品は含めていません。最初の表は 2026-12-06 に、
-ほかの表は 2026-12-20 に、この節の終わりの出典で確認しました。kirimaspice の列は 2026-12-26 のものです。「未確認」は、その出典では分からなかった項目です。
+ほかの表は 2026-12-20 に、この節の終わりの出典で確認しました。kirimaspice の列は 2026-12-27 のものです。「未確認」は、その出典では分からなかった項目です。
 その機能がないという意味ではありません。「ライブラリのみ」は、C++ のライブラリとそのテストにはあり、
 プログラムからは実行できないものです。
 
@@ -135,7 +135,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX ワークステーション | 未確認 |
 | 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
 | デジタル・アナログ混在 | kirimasim と、C API と VPI プラグインでつなぐ | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | Python か VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
-| テスト | Ubuntu の `f61664b` で ngspice を入れて CTest 全 2,383 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
+| テスト | v0.0.3 は、ngspice を入れた Ubuntu で CTest 全 2,424 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
 | ソースからのビルド | CMake と Ninja | `configure` と `make` | CMake（Autotools は 7.10 で非推奨） | ソースなし（インストーラ） | ソースなし（インストーラ） | 未確認 | 未確認 |
 | 主な用途 | kirimasim とのデジタル・アナログ混在。ソルバーを順に追う文書 | 汎用。KiCad や Qucs-S の裏で動く | 並列計算機（MPI）での大規模な回路 | Analog Devices のモデルを使うアナログ回路 | 電源回路とアナログ回路 | ngspice の土台 | SPICE を広く使われるものにした版 |
 
@@ -153,7 +153,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 感度（`.SENS`） | DC と AC | DC と AC | あり | 未確認 | 未確認 | DC と AC | DC |
 | 極と零点（`.PZ`） | あり | あり | 未確認 | 未確認 | 未確認 | あり | 未確認 |
 | 小信号のひずみ（`.DISTO`） | あり | あり | 未確認 | 未確認 | 未確認 | あり | あり |
-| 過渡解析の高調波 | `.FOUR` | `.FOUR` | `.FOUR`、`.FFT` | `.FOUR` | 波形の FFT | `.FOUR` | `.FOUR` |
+| 過渡解析の高調波とスペクトル | `.FOUR`。`.control` ブロックの [`fourier` と `fft`](docs/FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | `.FOUR`。`.control` スクリプトの `fourier` と `fft` | `.FOUR`、`.FFT` | `.FOUR` | 波形の FFT | `.FOUR` | `.FOUR` |
 | S パラメータ（`.SP`） | あり。Touchstone のファイル | `.SP` | `.LIN` | `.NET`（回路網パラメータ） | 未確認 | 未確認 | 未確認 |
 | 周期定常解析 | なし | `.PSS`（実験的） | ハーモニックバランス | 未確認 | 未確認 | 未確認 | 未確認 |
 | パラメータのスイープ | `.STEP PARAM`（1 行だけ）、`.DC PARAM`、`.control` の繰り返し | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | あり | 未確認 | 未確認 |
@@ -209,7 +209,8 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
   [Quality](https://ngspice.sourceforge.io/quality.html)（`make check`）、
   [Debian のソースパッケージの ChangeLog](https://sources.debian.org/src/ngspice/26-1/doc/ChangeLog)（1999 年からの記録）、
   [Wikipedia: List of free electronics circuit simulators](https://en.wikipedia.org/wiki/List_of_free_electronics_circuit_simulators)（KiCad、Qucs-S）、
-  [マニュアル](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml)。Ubuntu の `ngspice-doc` パッケージにある版 42 を読み（解析 1.2 と 15.3、MOSFET のレベル 11.2、オプション 15.1、動作点 15.3.5、OpenMP 16.10、互換モード 16.14、Verilog-A 13.2）、2026 年 3 月の版 47+ の目次と合わせた
+  [マニュアル](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml)。Ubuntu の `ngspice-doc` パッケージにある版 42 を読み（解析 1.2 と 15.3、MOSFET のレベル 11.2、オプション 15.1、動作点 15.3.5、OpenMP 16.10、互換モード 16.14、Verilog-A 13.2）、2026 年 3 月の版 47+ の目次と合わせた。
+  `fourier` と `fft` は、2026-12-27 に ngspice-47 を動かして確かめた
 - Xyce：[About Xyce](https://xyce.sandia.gov/about-xyce/)（C++、1999 年から、MPI、ライセンス、デバイスモデル、ADMS、式）、
   [Downloads](https://xyce.sandia.gov/downloads/)（OS）、
   [News](https://xyce.sandia.gov/news/)（7.10、XDM、HICUM、サンプリング）、

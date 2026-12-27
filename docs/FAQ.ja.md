@@ -6,6 +6,7 @@
 メッセージは、Ubuntu 24.04（x86-64、GCC 13.3.0）の v0.0.1（`d7389e3`）で動かして確かめています。
 素子ごとの積分法は `bbf12e0` のコードで確認しました。`.control` ブロック、スイープ、波形のファイル、速さについての
 答えは、2026-12-26 に今のプログラムに合わせました。時間刻みと積分法の表は、同じ日に v0.0.3 で測り直しました。
+スペクトルについての答えは 2026-12-27 に加え、`5f79260` で動かして確かめました。
 ここでの答えは、今の kirimaspice の振る舞いです。詳しくは
 [ユーザーマニュアル](USER_MANUAL.ja.md)と[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)に、分かっている
 問題は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) に、用語は[用語集](GLOSSARY.ja.md)にあります。
@@ -37,6 +38,7 @@
 | 電源の電流が負になる | 電流を供給している。SPICE は `+` 端子へ入る向きを正とする | [答え](#電源の電流が負になるのはなぜですか) |
 | スイープや過渡解析で何も表示されない | `.PRINT` を足すか、raw ファイルに書く | [答え](#dc-スイープの結果が表示されないのはなぜですか) |
 | 波形を見たい | Python のツール、ngspice、CSV ファイル、テキストの表 | [答え](#波形はどうすれば見られますか) |
+| 波形の高調波やスペクトルを知りたい | `.FOUR`、または `.control` ブロックの `linearize` と `fft` | [答え](#波形のスペクトルはどうすれば求められますか) |
 | 抵抗の値をいくつか試したい | `.STEP PARAM`、または `.control` ブロックの繰り返し | [答え](#部品の値や温度を変えながら実行するにはどうしますか) |
 | 遅延や雑音など、調べたいことに合う解析は？ | 知りたいことごとの表と例題がある | [ユーザーマニュアル](USER_MANUAL.ja.md#解析を選ぶ) |
 | トランジスタのモデルを選びたい | 学習には `LEVEL=1`、短いチャネルと BSIM4 のカードには `LEVEL=54` | [素子モデル](DEVICE_MODELS.ja.md#モデルを選ぶ) |
@@ -69,8 +71,8 @@ cmake --build build --target kirimaspice
 
 CPU 2 コアの仮想マシン（2.3 GHz、Ubuntu 24.04、GCC 13.3.0）で、2026-12-20 に v0.0.1 を測りました。ほかに configure に
 約 1 分かかります。1,826 件のテストは、そのあと 22 秒で終わりました。
-v0.0.3 のテストは 2,424 件です。GitHub のランナーでは、configure とすべてのビルド、テストに 11〜12 分かかります
-（[2026-12-26 の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068)）。テストを除くと、ビルドの結果を確かめるものがありません。少なくとも
+v0.0.3 のテストは 2,424 件です。GitHub のランナーでは、configure とすべてのビルド、テストに 11〜20 分かかります
+（[v0.0.3 の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)と、その前後の 4 回）。テストを除くと、ビルドの結果を確かめるものがありません。少なくとも
 [例題](../examples/README.ja.md)は動かしてください。
 
 ### CMake が `SuiteSparse (KLU) was not found` と言います。何が足りませんか？
@@ -170,6 +172,49 @@ wrdata rc_step.txt v(in) v(out)
 
 ファイルの 1 行目は名前で、その後の行に時刻と 2 つの電圧が並びます
 （[書式](REFERENCE_MANUAL.ja.md#表のファイルwrdata)）。
+
+### 波形のスペクトルはどうすれば求められますか？
+
+| 知りたいこと | 書くもの |
+| --- | --- |
+| 1 つの周波数の高調波と THD | `.FOUR 1k v(out)`、または `.control` ブロックの `fourier 1k v(out)` |
+| すべての周波数 | `.control` ブロックで、`tran` の後に `linearize`、続けて `fft v(out)` |
+
+次のネットリストは、1 kHz の方形波と、それを遮断周波数 1 kHz のフィルタに通した出力の、2 つのスペクトルを求めます。
+
+```spice
+The spectrum of a square wave
+V1 in 0 PULSE(0 1 0 1n 1n 0.5m 1m)
+R1 in out 1k
+C1 out 0 159.155n
+.control
+tran 5u 14.995m
+let lin-tstart = 5m
+linearize
+set specwindow=none
+fft in out
+print mag(in)[10] mag(out)[10] mag(in)[30] mag(out)[30]
+wrdata spectrum.txt mag(in) mag(out)
+.endc
+.end
+```
+
+線は 100 Hz ごとにあるので、10 番が 1 kHz、30 番が 3 kHz です。
+
+| 振幅 | 正確な値 | 表示された値 |
+| --- | ---: | ---: |
+| 入力、1 kHz | 2/π = 0.63662 | 0.636646 |
+| 出力、1 kHz | 2/(π√2) = 0.45016 | 0.45021 |
+| 入力、3 kHz | 2/(3π) = 0.21221 | 0.212285 |
+| 出力、3 kHz | 2/(3π√10) = 0.06711 | 0.0671559 |
+
+- `linearize` は、`fft` に必要な等間隔の時刻に波形を直します。`lin-tstart` で、フィルタが落ち着くまでの最初の 5 ms を
+  除いています。
+- 5 ms から 14.995 ms までで、ちょうど 10 周期です。11 周期目の最初の点は含みません。長さが周期の整数倍でないときは、`set specwindow=none` を
+  書かないでください。既定の窓 `hanning` が、1 つの周波数がほかの線へ広がるのを抑えます。
+- `spectrum.txt` には、グラフにするための列が入ります。Python のツールは、スペクトルを読めません。
+
+[コマンド、窓、規則](REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める)
 
 ### Python で読むと、過渡解析ではなく動作点になるのはなぜですか？
 
@@ -614,8 +659,8 @@ transient step 21 from t=1.875e-10 s with dt=1e-15 s: Newton iteration limit (IT
 実行されます。BSIM4 の温度のテストはリポジトリに入れた ngspice-45.2 の参照データに対して、
 VDSAT 分岐のテストは ngspice-45.2 で確認した参照値に対して、BSIM4 のインバーターチェーンの過渡解析は
 保存した ngspice-47 の波形に対して実行されます（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#テスト)）。
-`b3e4d99` では、[通常の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068) の各ジョブで 2,424 件のうち 1 件をスキップしました。
-ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51859997807) では、`f61664b` の全 2,383 件に合格しました。
+v0.0.3 では、[通常の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) の各ジョブで 2,424 件のうち 1 件をスキップし、
+ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) では、すべてに合格しました。
 
 ## デジタルシミュレータとの協調シミュレーション
 
@@ -657,8 +702,8 @@ ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/act
 
 ### どのプラットフォームで動きますか？
 
-コミット `b3e4d99` では、macOS 27.3.0（arm64）で GCC 16.2.0 を使って、CI では Ubuntu 24.04（x86-64）で
-GCC と clang を使って、ビルドとテストを行いました（[結果](../README.ja.md#現状)）。Homebrew の clang 23.1.4 と Apple clang 21.0.0
+コミット `5f79260` は macOS 27.3.0（arm64）の GCC 16.2.0 で、v0.0.3 は CI の Ubuntu 24.04（x86-64）の
+GCC と clang で、ビルドとテストを行いました（[結果](../README.ja.md#現状)）。Homebrew の clang 23.1.4 と Apple clang 21.0.0
 は 2026-11-14 には同じテストの結果でしたが、このコミットでは未確認です（`CMAKE_CXX_COMPILER` にそれぞれを
 指定してビルドし、CTest を実行すれば確かめられます）。Windows は試していません。WSL 2 の Ubuntu 24.04 なら CI と同じ
 システムなので、最初に試す候補になります。これも未確認です。

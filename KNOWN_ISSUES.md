@@ -639,6 +639,10 @@ says otherwise.
   channel thermal noise and flicker noise.** Both gate junction charges
   enter transient integration and the adaptive error estimate (`47e0cb5`,
   `63b232e`). The older constant-capacitance comparison predates this change.
+- **A JFET card with `LEVEL=2` is computed as level 1,** with a warning that `level` and the parameters of level 2
+  are not used. In ngspice it is another model, of Parker and Skellern. With
+  `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`, V(gs) = −1 V and V(ds) = 5 V the drain current is 2.000 mA here
+  and 2.227 mA in ngspice-47 (run 2026-12-27).
 - **The FinFET is a simplified model** (`src/devices/finfet.cpp`), one
   equation with the square law, the subthreshold swing `SS` and the velocity
   `VSAT` as its limits. `CGS` and `CGD` are constant. It has no series
@@ -690,6 +694,7 @@ Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
   `include/`. The warning flags are set for the library; `src/main.cpp`,
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
-- **Large files.** Three source files have more than 2000 lines (counted on
-  2026-12-26 for v0.0.3): `tests/unit/test_parser.cpp` (4552),
-  `src/circuit/circuit_graph.cpp` (2531) and `src/parser/directives.cpp` (2066).
+- **Large files.** Four source files have more than 2000 lines (counted on
+  2026-12-27 at `5f79260`): `tests/unit/test_parser.cpp` (4552),
+  `src/circuit/circuit_graph.cpp` (2531), `src/parser/control_commands.cpp` (2495)
+  and `src/parser/directives.cpp` (2068).

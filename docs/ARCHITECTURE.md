@@ -3,7 +3,7 @@
 [日本語](ARCHITECTURE.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
 **Reviewed 2026-12-06** at `60c52d5`, and updated with the program since; the files,
-classes and functions it names are those of v0.0.3 (2026-12-26). The model integration paths were checked in the code at `bbf12e0`.
+classes and functions it names are those of `5f79260` (2026-12-27). The model integration paths were checked in the code at `bbf12e0`.
 This document describes how
 kirimaspice is built: the parts of the library, the path a netlist takes
 through them, and the places where the design is not yet as intended. It
@@ -92,6 +92,8 @@ Parts that several places share:
 | `util/time_functions` | the list of the functions over the time: `ddt`, `sdt`, `idt`, `idtmod`, `delay`, `absdelay` |
 | `solvers/output_signal` | reads an output such as `v(a,b)`, `i(V1)` or `@M1[gm]` and finds its value in a solution |
 | `solvers/operating_point_table` | the operating values of the transistors and diodes |
+| `solvers/fourier_analyzer` | the harmonics of a signal and their table, for `.FOUR` and the command `fourier` |
+| `solvers/spectrum` | even times (`EvenTimes`), windows and spectra (`Spectrum`) for the commands `linearize` and `fft` |
 | `measure/analysis_measures` | the measures of an analysis, for its output and for the commands of a `.control` block |
 
 ## A run of the program
@@ -161,7 +163,7 @@ the raw files hold the plots of every run, and the SSF, WAV, CSV and Touchstone
 names of a run carry its temperature (`out_27C.ssf`, `out_ac_27C.csv`);
 under `.STEP param` they carry the parameter and its value
 (`out_rv_1000.ssf`). A `.FOUR` line is evaluated inside the transient
-solver.
+solver, and the command `fourier` with the result that the transient left; both call `FourierAnalyzer`.
 
 ## Parser
 

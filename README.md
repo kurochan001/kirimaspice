@@ -48,13 +48,13 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-26 commit `b3e4d99` passed all of its 2,424 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/51859997807) installs ngspice and runs that test too.
+On 2026-12-27 commit `5f79260` passed all of its 2,436 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) installs ngspice and runs that test too. What `main` has beyond v0.0.3 is in the [changelog](CHANGELOG.md#unreleased).
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Ubuntu 24.04, GCC or Clang, per job ([`b3e4d99`](https://github.com/kurochan001/kirimaspice/actions/runs/51944851068)) | 2,424 | 2,423 | 0 | 1 | 0 |
-| macOS arm64, GCC 16.2.0, ngspice 47 (`b3e4d99`, local) | 2,424 | 2,424 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC, ngspice installed ([`f61664b`, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/51859997807)) | 2,383 | 2,383 | 0 | 0 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`5f79260`, local) | 2,436 | 2,436 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)) | 2,424 | 2,423 | 0 | 1 | 0 |
+| Ubuntu 24.04, GCC, ngspice 42 ([v0.0.3, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)) | 2,424 | 2,424 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.2](https://github.com/kurochan001/kirimaspice/actions/runs/51606104926)) | 2,070 | 2,069 | 0 | 1 | 0 |
 | Debian 13, GCC 14.2, ngspice 44.2 (`13e1dbe`, local) | 1,809 | 1,809 | 0 | 0 | 0 |
 
@@ -122,7 +122,7 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 The tables set kirimaspice beside SPICE simulators that are free to use;
 paid commercial products are left out. The first table was checked on
 2026-12-06 and the others on 2026-12-20, against the sources listed at the
-end of this section; the column of kirimaspice is that of 2026-12-26. "Not confirmed" marks what those sources did not
+end of this section; the column of kirimaspice is that of 2026-12-27. "Not confirmed" marks what those sources did not
 settle; it does not mean that the program lacks the feature. "Library only"
 marks what kirimaspice has in its C++ library and its tests but the program
 does not run.
@@ -149,7 +149,7 @@ does not run.
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX workstations | Not confirmed |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
 | Mixed-signal | With kirimasim, through the C API and a VPI plugin | XSPICE digital models; Verilog or VHDL through `d_cosim` | Coupling through Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
-| Tests | 2,383 CTest tests passed with ngspice on Ubuntu at `f61664b` | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
+| Tests | 2,424 CTest tests passed with ngspice on Ubuntu for v0.0.3 | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 
@@ -167,7 +167,7 @@ does not run.
 | Sensitivity (`.SENS`) | DC and AC | DC and AC | Yes | Not confirmed | Not confirmed | DC and AC | DC |
 | Poles and zeros (`.PZ`) | Yes | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Not confirmed |
 | Small-signal distortion (`.DISTO`) | Yes | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Yes |
-| Harmonics of a transient | `.FOUR` | `.FOUR` | `.FOUR`, `.FFT` | `.FOUR` | FFT of a waveform | `.FOUR` | `.FOUR` |
+| Harmonics and spectrum of a transient | `.FOUR`; [`fourier` and `fft`](docs/FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) in a `.control` block | `.FOUR`; `fourier` and `fft` in a `.control` script | `.FOUR`, `.FFT` | `.FOUR` | FFT of a waveform | `.FOUR` | `.FOUR` |
 | S-parameters (`.SP`) | Yes, a Touchstone file | `.SP` | `.LIN` | `.NET` (network parameters) | Not confirmed | Not confirmed | Not confirmed |
 | Periodic steady state | No | `.PSS`, experimental | Harmonic balance | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Parameter sweep | `.STEP PARAM`, one line; `.DC PARAM`; loop in a `.control` block | Loop in a `.control` script | `.STEP` | `.STEP` | Yes | Not confirmed | Not confirmed |
@@ -224,7 +224,8 @@ No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)
   [Quality](https://ngspice.sourceforge.io/quality.html) (`make check`);
   [ChangeLog in Debian's source package](https://sources.debian.org/src/ngspice/26-1/doc/ChangeLog) (entries from 1999);
   [Wikipedia: List of free electronics circuit simulators](https://en.wikipedia.org/wiki/List_of_free_electronics_circuit_simulators) (KiCad, Qucs-S);
-  the [manual](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml), read as version 42 from Ubuntu's `ngspice-doc` package (analyses 1.2 and 15.3, MOSFET levels 11.2, options 15.1, operating point 15.3.5, OpenMP 16.10, compatibility modes 16.14, Verilog-A 13.2), with the contents of the 47+ manual of March 2026
+  the [manual](https://ngspice.sourceforge.io/docs/ngspice-html-manual/manual.xhtml), read as version 42 from Ubuntu's `ngspice-doc` package (analyses 1.2 and 15.3, MOSFET levels 11.2, options 15.1, operating point 15.3.5, OpenMP 16.10, compatibility modes 16.14, Verilog-A 13.2), with the contents of the 47+ manual of March 2026;
+  `fourier` and `fft` as run with ngspice-47 on 2026-12-27
 - Xyce: [About Xyce](https://xyce.sandia.gov/about-xyce/) (C++, since 1999, MPI, license, device models, ADMS, expressions);
   [Downloads](https://xyce.sandia.gov/downloads/) (systems);
   [News](https://xyce.sandia.gov/news/) (7.10, XDM, HICUM, sampling);

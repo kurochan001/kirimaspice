@@ -2608,12 +2608,15 @@ write both.raw v(out) tran1.v(out)
 - **信号を書かなければ、全部の信号を書きます。** `.SAVE` があれば、そこに書いた信号だけです。`write` だけなら、ファイルは
   `rawspice.raw` です。信号には、式と、`let` の波形も書けます。
 - ファイルはバイナリです。`set filetype=ascii` の後はテキストで、小数点の後は 15 桁です。
-- **信号の名前、量の種類、プロットは ngspice-47 と同じです**（2026-12-27 に実行）。そのため、`--raw-out` のファイルとは違います。
+- **プロットと、信号の名前と量の種類は、ngspice-47 と同じです**（2026-12-27 に実行）。そのため、`--raw-out` のファイルとは違います。
   `Title` はネットリストのタイトルです。DC スイープの最初の変数は、`v(v-sweep)`、`i(i-sweep)`、`res-sweep`、`temp-sweep`、または
   パラメーターの名前です。AC の値は複素数です。プロットの名前は、`Operating Point`、`DC transfer characteristic`、
   `Transient Analysis`、`AC Analysis`、`Noise Spectral Density Curves`、`Integrated Noise` で、`linearize` と `fft` の後では
-  `Transient Analysis (linearized)` と `Spectrum` です。式と `let` の変数の量の種類は
-  `notype` です。このファイルは ngspice-47 で読み込めます。
+  `Transient Analysis (linearized)` と `Spectrum` です。このファイルは
+  ngspice-47 で読み込めます。
+- **式と `let` の変数の量の種類は `notype` です。** 変数は、付けた名前のまま書きます。ngspice-47 は、どちらも中身から決めます。
+  `let g = db(v(out))` は `decibel`、`v(in)*i(V1)` は `power` で、`let u = v(in)` は `v(u)`、量は `voltage` になります。
+  `db(v(out))` は、ここでは信号 `vdb(out)` として書きます。値は同じです。
 - **いくつかの解析の信号**を書くと、解析ごとに 1 つのプロットになり、解析の順に並びます。`set appendwrite` で、すでにあるファイルに
   プロットを書き足します。
 - 1 つのプロットの信号は、点が同じでなければなりません。[範囲](#control-ブロックで波形の一部を使う)と一緒に書けるのは、同じ点の信号だけで、
