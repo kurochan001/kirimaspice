@@ -1357,6 +1357,8 @@ private:
     std::unique_ptr<SubcircuitRegistry> subcircuits_;      ///< Subcircuit registry
     const SimulationConfig* config_;                       ///< Simulation config (for model parameter access)
     std::shared_ptr<SubcircuitLineReader> subcircuit_line_reader_;  ///< Reads subcircuit body lines
+
+    std::shared_ptr<devices::Device> named_by(const devices::Device& device, const std::string& name) const;
 };
 
 } // namespace circuit

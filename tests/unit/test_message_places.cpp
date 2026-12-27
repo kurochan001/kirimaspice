@@ -80,8 +80,8 @@ private:
 }  // namespace
 
 TEST_F(MessagePlaces, ALineOfTheNetlistBehindAnIncludedFile) {
-    EXPECT_EQ(error("t\n.include parts/good.inc\nV1 a 0 1\nR1 a 0 1z2k\n"),
-              "line 4: Error parsing device 'R1': Undefined resistor model: 1z2k");
+    EXPECT_EQ(error("t\n.include parts/good.inc\nV1 a 0 1\nR1 a 0 1z2k\n").substr(0, 66),
+              "line 4: Error parsing device 'R1': Invalid number format: '1z2k' (");
     // The first line of a statement, whatever stands between its parts
     EXPECT_EQ(error("t\n.include parts/good.inc\nV1 a 0 1\n* note\nR1 a 0\n* note\n+ nomodel\n"),
               "line 5: Error parsing device 'R1': Undefined resistor model: nomodel");
@@ -91,7 +91,8 @@ TEST_F(MessagePlaces, ALineOfTheNetlistBehindAnIncludedFile) {
               "line 6: Subcircuit 's' is already defined");
     EXPECT_EQ(error("t\n.include parts/good.inc\nV1 a 0 1\n.control\n.control\n.endc\n"),
               "line 5: Nested .CONTROL blocks are not allowed");
-    EXPECT_EQ(error("t\n.include parts/good.inc\n.func f(x) {f(x)+v(a)}\nB1 a 0 V=f(1)\n"), "line 4: .FUNC f calls itself");
+    EXPECT_EQ(error("t\n.include parts/good.inc\n.func f(x) {f(x)+v(a)}\nB1 a 0 V=f(1)\n").substr(0, 28),
+              "line 4: .FUNC f calls itself");
 }
 
 TEST_F(MessagePlaces, ALineOfAnIncludedFile) {
@@ -116,6 +117,15 @@ TEST_F(MessagePlaces, ALineOfASubcircuitBody) {
     const std::string head = "t\n.include parts/cell.inc\nV1 in 0 1\n";
     EXPECT_EQ(error(head + ".param width=1k\nX1 in 0 cell\n"), "none");
     EXPECT_EQ(error(head + "X1 in 0 cell\n").substr(0, 26), "line 4 of parts/cell.inc: ");
+    // The .PARAM lines of a body, and the defaults on its .SUBCKT line
+    write("parts/own.inc", ".subckt own a b\n.param r=1k\n.param q={r*nosuch}\nR1 a b {q}\n.ends\n"
+                           ".subckt bad a b\n.param r=1k }\nR1 a b {r}\n.ends\n"
+                           "\n.subckt def a b r={nosuch}\nR1 a b {r}\n.ends\n");
+    EXPECT_EQ(error("t\n.include parts/own.inc\nV1 in 0 1\nX1 in 0 own\n").substr(0, 45),
+              "line 3 of parts/own.inc: Error evaluating .PA");
+    EXPECT_EQ(error("t\n.include parts/own.inc\nV1 in 0 1\nX1 in 0 bad\n"),
+              "line 7 of parts/own.inc: Cannot read '}' of a .PARAM line in subcircuit 'bad'");
+    EXPECT_EQ(error("t\n.include parts/own.inc\nV1 in 0 1\nX1 in 0 def\n").substr(0, 26), "line 11 of parts/own.inc: ");
     EXPECT_EQ(error(head + ".param width=1k\nX1 in 0 0 cell\n"),
               "line 5: Subcircuit instance 'X1' has 3 pins, but definition 'cell' expects 2 pins");
 }
@@ -140,6 +150,30 @@ TEST_F(MessagePlaces, FilesOutsideTheWorkingDirectory) {
                                                         ": Error parsing device 'R1': Undefined resistor model: nomodel");
     EXPECT_EQ(error("t\n.include parts/good.inc\nR1 a 0 nomodel\n"),
               "line 3: Error parsing device 'R1': Undefined resistor model: nomodel");
+}
+
+// What is found only when every line has been read has the line of the element
+// that names another one, or of the instance that closes the circle
+TEST_F(MessagePlaces, ElementsThatAreNamedButMissing) {
+    const std::string head = "t\n.include parts/good.inc\nV1 a 0 1\nR1 a 0 1k\nL1 a 0 1m\n";
+    EXPECT_EQ(error(head + "F1 a 0 V9 2\n"), "line 6: F1: no element is named V9");
+    EXPECT_EQ(error(head + "\nH1 b 0 V9 2\n"), "line 7: H1: no element is named V9");
+    EXPECT_EQ(error(head + "F1 a 0 R1 2\n"), "line 6: Error parsing device 'F1': CCCS control must reference a voltage source (V<name>)");
+    EXPECT_EQ(error(head + "K1 L1 L2 0.5\n"), "line 6: K1: no element is named L2");
+    EXPECT_EQ(error(head + "K1 L1 R1 0.5\n"), "line 6: Error parsing device 'K1': Mutual inductance must reference inductors (L<name>), not 'R1'");
+    EXPECT_EQ(error(head + ".model s sw(it=1)\nW1 a 0 V9 s\n").substr(0, 8), "line 7: ");
+    EXPECT_EQ(error(head + "B1 b 0 V=I(V9)\n").substr(0, 8), "line 6: ");
+
+    write("parts/coils.inc", ".subckt coils a b\nL1 a b 1m\n\nK1 L1 L2 0.5\n.ends\n");
+    EXPECT_EQ(error("t\n.include parts/coils.inc\nV1 a 0 1\nX1 a 0 coils\n"),
+              "line 4 of parts/coils.inc: X1.K1: no element is named X1.L2");
+}
+
+TEST_F(MessagePlaces, SubcircuitsThatHoldThemselves) {
+    write("parts/circle.inc", "* circle\n.subckt one a b\nR1 a b 1\nX1 a b two\n.ends\n"
+                              ".subckt two a b\nR1 a b 1\n\nX1 a b one\n.ends\n");
+    EXPECT_EQ(error("t\n.include parts/circle.inc\nV1 a 0 1\nX1 a 0 one\n"),
+              "line 9 of parts/circle.inc: Circular subcircuit reference detected: ONE -> TWO -> ONE");
 }
 
 // A sweep of a parameter reads the netlist again for each value

@@ -10,6 +10,8 @@
 - **An error or a warning about a line of an included file names the file:** `Parse error at line 2 of models/diodes.lib: ...`.
   The numbers of the lines behind an `.INCLUDE` or `.LIB` line are those of your editor. The lines of the included files counted
   too, and no file was named.
+- **More errors give the line:** a missing element that an `F`, `H`, `K`, `B` or switch line names, a subcircuit that holds itself,
+  and a parameter or an `{expression}` of a `.SUBCKT` body that cannot be computed.
 
 ## v0.0.4 — 2026-12-28
 

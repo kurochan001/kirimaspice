@@ -1678,6 +1678,7 @@ void parse_element(const std::vector<std::string>& line_tokens, char dev_type,
         const auto& devices = state.circuit->get_devices();
         for (std::size_t i = first_added; i < devices.size(); ++i) {
             devices[i]->set_own_temperature(options.temperature, options.temperature_difference);
+            devices[i]->set_netlist_line(state.line_number);
         }
     } catch (const UnresolvedDefinition& e) {
         if (!state.resolving_deferred) {

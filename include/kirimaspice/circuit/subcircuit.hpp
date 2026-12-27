@@ -253,7 +253,8 @@ public:
     }
 
     /// Detect circular references in subcircuit hierarchy
-    /// @throws std::runtime_error if circular reference detected
+    /// @throws LineError if a circular reference is detected, with the line of
+    ///         the instance that closes the circle
     /// @return Ordered list of subcircuit names (dependency order, leaves first)
     std::vector<std::string> check_circular_references() const;
 
@@ -289,14 +290,15 @@ private:
     /// Post-order DFS: nodes are added to result after all dependencies are visited
     /// @param subckt_name Current subcircuit being visited
     /// @param visited Visit status (0=unvisited, 1=visiting, 2=visited)
-    /// @param dependencies Dependency graph (subcircuit -> list of used subcircuits)
+    /// @param dependencies Dependency graph (subcircuit -> the subcircuits that it uses, each with
+    ///        the line of the instance)
     /// @param result Topological sort result (post-order, will be reversed later)
     /// @param path Current DFS path (for circular reference error messages)
     /// @param depth Current recursion depth (for stack overflow prevention)
     void dfs_topological_sort(
         const std::string& subckt_name,
         std::map<std::string, int>& visited,
-        const std::map<std::string, std::vector<std::string>>& dependencies,
+        const std::map<std::string, std::vector<std::pair<std::string, std::size_t>>>& dependencies,
         std::vector<std::string>& result,
         std::vector<std::string>& path,
         int depth = 0) const;

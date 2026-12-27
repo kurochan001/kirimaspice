@@ -2174,6 +2174,15 @@ DenseVector CircuitGraph::device_values(const DenseVector& solution) const {
     return values;
 }
 
+// What another element names must exist: an error with the line of `device`
+std::shared_ptr<devices::Device> CircuitGraph::named_by(const devices::Device& device, const std::string& name) const {
+    const auto found = device_map_.find(device_key(name));
+    if (found == device_map_.end()) {
+        throw LineError(fmt::format("{}: no element is named {}", device.name(), name), device.netlist_line());
+    }
+    return found->second;
+}
+
 void CircuitGraph::resolve_controlled_source_references() {
     // Resolve control voltage source references for CCCS and CCVS
     for (auto& device : devices_) {
@@ -2181,8 +2190,9 @@ void CircuitGraph::resolve_controlled_source_references() {
             auto& current_switch = static_cast<devices::Switch&>(*device);
             const auto branch = current_branch(current_switch.control_vsource_name());
             if (!branch) {
-                throw std::runtime_error(fmt::format("{}: the control {} is not a voltage source of the circuit",
-                                                     device->name(), current_switch.control_vsource_name()));
+                throw LineError(fmt::format("{}: the control {} is not a voltage source of the circuit",
+                                            device->name(), current_switch.control_vsource_name()),
+                                device->netlist_line());
             }
             current_switch.set_control_branch_id(*branch);
             continue;
@@ -2204,12 +2214,12 @@ void CircuitGraph::resolve_controlled_source_references() {
                 const auto branch = current_branch(source);
                 if (!branch) {
                     const bool exists = device_map_.contains(device_key(source));
-                    throw std::runtime_error(fmt::format(
+                    throw LineError(fmt::format(
                         "{}: I({}) reads the current into the first terminal of an element of "
                         "the B source's own .SUBCKT or of the top level; {}",
                         bsource->name(), source,
                         exists ? fmt::format("{} is not one (a K line has no terminal)", source)
-                                : fmt::format("no element is named {}", source)));
+                                : fmt::format("no element is named {}", source)), device->netlist_line());
                 }
                 branches.push_back(*branch);
             }
@@ -2224,7 +2234,7 @@ void CircuitGraph::resolve_controlled_source_references() {
 
             // Find controlling voltage source
             std::string control_name = cccs->control_vsource_name();
-            auto control_device = get_device(control_name);
+            auto control_device = named_by(*device, control_name);
 
             // Try VoltageSource first
             auto vsource = std::dynamic_pointer_cast<devices::VoltageSource>(control_device);
@@ -2236,9 +2246,9 @@ void CircuitGraph::resolve_controlled_source_references() {
             }
 
             // Not a voltage source
-            throw std::runtime_error(
+            throw LineError(
                 fmt::format("CCCS {}: control device '{}' is not a voltage source",
-                           cccs->name(), control_name));
+                           cccs->name(), control_name), device->netlist_line());
         }
 
         if (device->type() == DeviceType::CCVS) {
@@ -2249,7 +2259,7 @@ void CircuitGraph::resolve_controlled_source_references() {
 
             // Find controlling voltage source
             std::string control_name = ccvs->control_vsource_name();
-            auto control_device = get_device(control_name);
+            auto control_device = named_by(*device, control_name);
 
             // Try VoltageSource first
             auto vsource = std::dynamic_pointer_cast<devices::VoltageSource>(control_device);
@@ -2261,9 +2271,9 @@ void CircuitGraph::resolve_controlled_source_references() {
             }
 
             // Not a voltage source
-            throw std::runtime_error(
+            throw LineError(
                 fmt::format("CCVS {}: control device '{}' is not a voltage source",
-                           ccvs->name(), control_name));
+                           ccvs->name(), control_name), device->netlist_line());
         }
     }
 
@@ -2281,20 +2291,20 @@ void CircuitGraph::resolve_mutual_inductance_references() {
 
             // Find L1 (first inductor)
             std::string l1_name = mutual->inductor1_name();
-            auto l1_device = get_device(l1_name);
+            auto l1_device = named_by(*device, l1_name);
             if (l1_device->type() != DeviceType::INDUCTOR) {
-                throw std::runtime_error(
+                throw LineError(
                     fmt::format("MutualInductance {}: {} is not an inductor",
-                               mutual->name(), l1_name));
+                               mutual->name(), l1_name), device->netlist_line());
             }
 
             // Find L2 (second inductor)
             std::string l2_name = mutual->inductor2_name();
-            auto l2_device = get_device(l2_name);
+            auto l2_device = named_by(*device, l2_name);
             if (l2_device->type() != DeviceType::INDUCTOR) {
-                throw std::runtime_error(
+                throw LineError(
                     fmt::format("MutualInductance {}: {} is not an inductor",
-                               mutual->name(), l2_name));
+                               mutual->name(), l2_name), device->netlist_line());
             }
 
             // Set inductor pointers

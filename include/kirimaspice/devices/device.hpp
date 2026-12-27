@@ -250,6 +250,11 @@ public:
         own_temperature_ = kelvin;
         temperature_difference_ = difference;
     }
+    /// The line of the netlist that made the device, for an error that is
+    /// found later; 0 without one
+    void set_netlist_line(std::size_t line) { netlist_line_ = line; }
+    std::size_t netlist_line() const { return netlist_line_; }
+
     /// Set the temperature of the circuit (kelvin), and so the device's own
     void set_circuit_temperature(Real kelvin) {
         circuit_temperature_ = kelvin;
@@ -363,6 +368,7 @@ private:
     Real circuit_temperature_ = 300.15;
     std::optional<Real> own_temperature_;
     Real temperature_difference_ = 0.0;
+    std::size_t netlist_line_ = 0;
     Real copies_ = 1.0;
 };
 

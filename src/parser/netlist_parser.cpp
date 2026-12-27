@@ -1206,11 +1206,13 @@ private:
         add_probe_signals(*circuit, config);
         circuit->set_device_values(config.device_values);
 
-        // Resolve control voltage source references for CCCS and CCVS
-        circuit->resolve_controlled_source_references();
-
-        // Resolve inductor references for MutualInductance devices
-        circuit->resolve_mutual_inductance_references();
+        // The elements that other elements name
+        try {
+            circuit->resolve_controlled_source_references();
+            circuit->resolve_mutual_inductance_references();
+        } catch (const circuit::LineError& error) {
+            throw ParseError(error.what(), error.line);
+        }
 
         for (const auto& parameter : changes.parameters) {
             // An .IF may have taken the subcircuit out

@@ -124,15 +124,16 @@ void SubcircuitRegistry::add_instance(const SubcircuitInstance& instance) {
 }
 
 std::vector<std::string> SubcircuitRegistry::check_circular_references() const {
-    // Build dependency graph: subcircuit_name -> list of used subcircuits
-    std::map<std::string, std::vector<std::string>> dependencies;
+    // Build dependency graph: subcircuit_name -> the subcircuits that it uses, each with its line
+    std::map<std::string, std::vector<std::pair<std::string, std::size_t>>> dependencies;
 
     for (const auto& [name, def] : definitions_) {
         dependencies[name] = {};
 
         // The type of each instance line in the body, itself included: a
         // definition that holds an instance of itself never ends
-        for (const auto& line : def.internal_netlist_lines) {
+        for (std::size_t i = 0; i < def.internal_netlist_lines.size(); ++i) {
+            const auto& line = def.internal_netlist_lines[i];
             const auto first = line.find_first_not_of(" \t");
             if (first == std::string::npos || std::toupper(static_cast<unsigned char>(line[first])) != 'X') {
                 continue;
@@ -141,7 +142,8 @@ std::vector<std::string> SubcircuitRegistry::check_circular_references() const {
             std::transform(type.begin(), type.end(), type.begin(),
                            [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
             if (has_subcircuit(type)) {
-                dependencies[name].push_back(type);
+                dependencies[name].emplace_back(
+                    type, i < def.internal_line_numbers.size() ? def.internal_line_numbers[i] : def.definition_line);
             }
         }
     }
@@ -172,7 +174,7 @@ std::vector<std::string> SubcircuitRegistry::check_circular_references() const {
 void SubcircuitRegistry::dfs_topological_sort(
     const std::string& subckt_name,
     std::map<std::string, int>& visited,
-    const std::map<std::string, std::vector<std::string>>& dependencies,
+    const std::map<std::string, std::vector<std::pair<std::string, std::size_t>>>& dependencies,
     std::vector<std::string>& result,
     std::vector<std::string>& path,
     int depth) const {
@@ -191,7 +193,7 @@ void SubcircuitRegistry::dfs_topological_sort(
 
     // Visit all dependencies
     if (dependencies.find(subckt_name) != dependencies.end()) {
-        for (const auto& dep : dependencies.at(subckt_name)) {
+        for (const auto& [dep, line] : dependencies.at(subckt_name)) {
             if (visited[dep] == 1) {
                 // Circular reference detected!
                 // Build cycle path from the point where cycle starts
@@ -210,8 +212,8 @@ void SubcircuitRegistry::dfs_topological_sort(
                 }
                 cycle_path += " -> " + dep;
 
-                throw std::runtime_error(fmt::format(
-                    "Circular subcircuit reference detected: {}", cycle_path));
+                throw LineError(fmt::format(
+                    "Circular subcircuit reference detected: {}", cycle_path), line);
             }
 
             // Recursively visit unvisited dependencies
@@ -309,13 +311,22 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     const std::regex& assignment = parameter_assignment();
     const auto is_param_line = [&](const std::string& line) { return is_directive(line, ".PARAM"); };
 
+    const auto line_of = [&](std::size_t index) {
+        return index < internal_line_numbers.size() ? internal_line_numbers[index] : definition_line;
+    };
+
     // The definitions of each name, in order: the default of the .SUBCKT
     // line, then the .PARAM lines of the body
-    std::map<std::string, std::vector<std::string>> definitions;
+    struct Definition {
+        std::string text;
+        std::size_t line;
+    };
+    std::map<std::string, std::vector<Definition>> definitions;
     for (const auto& [key, text] : default_expressions) {
-        definitions[upper(key)].push_back(text);
+        definitions[upper(key)].push_back({text, definition_line});
     }
-    for (const auto& line : internal_netlist_lines) {
+    for (std::size_t i = 0; i < internal_netlist_lines.size(); ++i) {
+        const std::string& line = internal_netlist_lines[i];
         if (!is_param_line(line)) {
             continue;
         }
@@ -326,17 +337,17 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         rest = std::regex_replace(rest, assignment, " ");
         const auto bad = rest.find_first_not_of(" \t,");
         if (bad != std::string::npos) {
-            throw std::runtime_error(fmt::format(
-                "Cannot read '{}' of a .PARAM line in subcircuit '{}'", rest.substr(bad), name));
+            throw LineError(fmt::format(
+                "Cannot read '{}' of a .PARAM line in subcircuit '{}'", rest.substr(bad), name), line_of(i));
         }
         for (auto it = std::sregex_iterator(line.begin(), line.end(), assignment);
              it != std::sregex_iterator(); ++it) {
-            definitions[upper((*it)[1].str())].push_back((*it)[2].str());
+            definitions[upper((*it)[1].str())].push_back({(*it)[2].str(), line_of(i)});
         }
     }
     auto given = instance_params;
     for (const auto& [key, text] : altered_params) {
-        definitions[key] = {text};
+        definitions[key] = {{text, definition_line}};
         std::erase_if(given, [&key = key](const auto& entry) { return util::equals_icase(entry.first, key); });
     }
 
@@ -363,7 +374,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     // .param q=2k the 7k of q=7k on the X line; run 2026-12-18).
     struct Pending {
         std::string name;
-        std::vector<std::string> steps;
+        std::vector<Definition> steps;
         std::optional<Real> before;  // the name's value that the first step sees
     };
     std::vector<Pending> pending;
@@ -377,7 +388,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
             return found;
         };
         auto first = texts.end();
-        while (first != texts.begin() && names_itself(*std::prev(first))) {
+        while (first != texts.begin() && names_itself(std::prev(first)->text)) {
             --first;
         }
         Pending entry{key, {}, std::nullopt};
@@ -402,12 +413,15 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     while (!pending.empty()) {
         std::vector<Pending> waiting;
         std::string error;
+        std::size_t error_line = definition_line;
         for (auto& entry : pending) {
             auto value = entry.before;
             std::optional<std::string> redrawn;
+            std::size_t line = definition_line;
             try {
                 for (const auto& step : entry.steps) {
-                    const std::string text = util::substitute_parameter_names(step, [&](const std::string& word) {
+                    line = step.line;
+                    const std::string text = util::substitute_parameter_names(step.text, [&](const std::string& word) {
                         return util::equals_icase(word, entry.name) ? value : std::nullopt;
                     });
                     // A number or an expression, in braces or not, as on a
@@ -421,12 +435,13 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
                 if (error.empty()) {
                     error = fmt::format("Error evaluating .PARAM {} in subcircuit '{}': {}",
                                         entry.name, name, e.what());
+                    error_line = line;
                 }
                 waiting.push_back(std::move(entry));
             }
         }
         if (waiting.size() == pending.size()) {
-            throw std::runtime_error(error);
+            throw LineError(error, error_line);
         }
         pending = std::move(waiting);
     }
@@ -435,7 +450,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     substituted_lines.reserve(internal_netlist_lines.size());
 
     // `line` with each {expression} replaced by its value
-    const auto with_values = [&](const std::string& line) {
+    const auto with_values = [&](const std::string& line, std::size_t line_number) {
         static const std::regex braces(R"(\{([^}]+)\})");
         std::string replaced_line;
         std::size_t last_pos = 0;
@@ -449,9 +464,9 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
                 const auto written = std::to_chars(buffer, buffer + sizeof(buffer), evaluate(expression));
                 replaced_line.append(buffer, written.ptr);
             } catch (const std::exception& e) {
-                throw std::runtime_error(fmt::format(
+                throw LineError(fmt::format(
                     "Error evaluating parameter expression '{{{}}}' in subcircuit '{}': {}",
-                    expression, name, e.what()));
+                    expression, name, e.what()), line_number);
             }
             last_pos = static_cast<std::size_t>(it->position() + it->length());
         }
@@ -460,8 +475,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
 
     for (std::size_t i = 0; i < internal_netlist_lines.size(); ++i) {
         const std::string& line = internal_netlist_lines[i];
-        const std::size_t line_number =
-            i < internal_line_numbers.size() ? internal_line_numbers[i] : definition_line;
+        const std::size_t line_number = line_of(i);
         if (is_param_line(line)) {
             continue;  // a .PARAM line is not an element
         }
@@ -476,10 +490,10 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         auto tokens = util::split_netlist_line(behavioral_line(line));
         const auto form = tokens.empty() ? std::nullopt : behavioral_form(tokens, upper(tokens[0])[0]);
         if (!form) {
-            substituted_lines.push_back({with_values(line), {}, line_number});
+            substituted_lines.push_back({with_values(line, line_number), {}, line_number});
             continue;
         }
-        for (std::size_t k = 3; k + 1 < tokens.size(); ++k) tokens[k] = with_values(tokens[k]);
+        for (std::size_t k = 3; k + 1 < tokens.size(); ++k) tokens[k] = with_values(tokens[k], line_number);
         set_behavioral_expression(tokens, util::substitute_parameter_names(
             form->expression, [&](const std::string& parameter) -> std::optional<Real> {
                 const auto it = scope.find(upper(parameter));
