@@ -251,9 +251,8 @@ class ControlWrite(unittest.TestCase):
             "write ../d.raw is not written: it leaves the folder where the program was started",
             "write deck.cir is not written: it is the netlist",
             "write out.raw is not written: it is the file of --raw-out",
-            "set filetype=text: the type of a raw file is ascii or binary",
-            "write e.raw: write writes results of op, dc, tran, ac and noise, not of tf1; not written"]))
-        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["deck.cir", "out.raw"])
+            "set filetype=text: the type of a raw file is ascii or binary"]))
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["deck.cir", "e.raw", "out.raw"])
 
     def test_names_of_the_files(self):
         self.assertEqual(self.run_deck(DIVIDER + ".temp 0 50\n.save v(b)\n", "foreach r 1k 3k\nalter R2 = $r\nop\nwrite r{$r}.raw\nend\nwrite"), [])

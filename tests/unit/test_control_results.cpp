@@ -257,7 +257,7 @@ TEST(ControlResults, WhatIsNoNumber) {
     EXPECT_EQ(message("let w = v(b)[1] 2"), "LET command failed for 'w': no operator stands between v(b)[1] and 2\n");
     EXPECT_EQ(Commands("let w = v(b)[1]").messages, "LET command failed for 'w': there is no analysis before the command\n");
     EXPECT_EQ(Commands("tf v(b) V1\nlet w = v(b)[1]").messages,
-              "LET command failed for 'w': the commands read results of op, dc, tran and ac, not of tf1\n");
+              "LET command failed for 'w': v(b) is not in tf1, which has transfer_function, output_impedance_at_v(b), v1#input_impedance\n");
 }
 
 // Only a command that needs it runs the analysis at once, and the program has its result then
@@ -1031,8 +1031,7 @@ TEST(ControlWaveforms, WhatIsRefused) {
         EXPECT_EQ(message("let w = " + name + "(5)"),
                   "LET command failed for 'w': the function " + name + "() of ngspice is not implemented here\n");
     }
-    EXPECT_EQ(message("noise v(b) V1 lin 1 1k 1k\nprint db(onoise_spectrum)"),
-              "print db(onoise_spectrum): the commands read results of op, dc, tran and ac, not of noise2; left out\n");
+    EXPECT_EQ(message("noise v(b) V1 lin 1 1k 1k\nprint db(onoise_spectrum)"), "");
     // Functions of whole waveforms
     EXPECT_EQ(message("let w = integ(5)"), "LET command failed for 'w': integ() takes a waveform, and 5 is one number\n");
     EXPECT_EQ(message("let w = mean(p, 2)"), "LET command failed for 'w': mean() takes one argument\n");
