@@ -3838,8 +3838,7 @@ static Flow execute_commands_range(
                 request_touchstone_file(bindings, cmd);
                 break;
 
-            default:
-                spdlog::warn("Unknown command type: {}", cmd.raw_command);
+            default:  // the reading of the command has given the warning
                 break;
         }
     }

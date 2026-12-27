@@ -170,6 +170,10 @@ class ControlLoad(unittest.TestCase):
         self.assertEqual(self.warnings, ["wrs2p ../d.s2p is not written: it leaves the folder where the program was started"])
         self.assertEqual([name for name in ("a.s2p", "b.s2p", "c.s3p") if (self.folder / name).exists()], [])
 
+    def test_an_unknown_command_has_one_warning(self):
+        self.run_deck("op\nfoo bar\nprint v(b)")
+        self.assertEqual(self.warnings, ["Unknown .CONTROL command: FOO"])
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
