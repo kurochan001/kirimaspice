@@ -179,6 +179,8 @@ wrdata rc_step.txt v(in) v(out)
 | --- | --- |
 | 1 つの周波数の高調波と THD | `.FOUR 1k v(out)`、または `.control` ブロックの `fourier 1k v(out)` |
 | すべての周波数 | `.control` ブロックで、`tran` の後に `linearize`、続けて `fft v(out)` |
+| 少数の周波数や、`fft` の線の間の周波数 | `linearize`、続けて `spec 0 5k 50 v(out)` |
+| 電力密度（V²/Hz） | `linearize`、続けて `psd 1 v(out)` |
 
 次のネットリストは、1 kHz の方形波と、それを遮断周波数 1 kHz のフィルタに通した出力の、2 つのスペクトルを求めます。
 

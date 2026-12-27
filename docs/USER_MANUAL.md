@@ -241,7 +241,7 @@ More questions have an analysis of their own, each with an example to run:
 | Which harmonics does a waveform have? | `.FOUR` | [Harmonics of a square wave](../examples/README.md#harmonics-of-a-square-wave) |
 | Which frequencies does it hold? | `.control` with `linearize` and `fft` | [The spectrum of a square wave](FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) |
 | What are `gm` and `vth` of a transistor, and how wide should it be? | `.OP`, `@m1[gm]` | [The width from gm/ID](../examples/README.md#the-width-of-a-transistor-from-gmid) |
-| How much noise is there? | `.NOISE` | [Thermal noise of a filter](../examples/README.md#thermal-noise-of-a-filter) |
+| How much noise is there, and from which part? | `.NOISE`; `noise` in `.control` | [Thermal noise of a filter](../examples/README.md#thermal-noise-of-a-filter), [parts](REFERENCE_MANUAL.md#results-of-noise-tf-pz-sens-sp-and-disto-in-a-control-block) |
 | How much does an amplifier distort? | `.DISTO` | [Distortion of an amplifier](../examples/README.md#distortion-of-an-amplifier) |
 | Does the circuit ring, and how fast? | `.PZ` | [RLC step response](../examples/README.md#rlc-step-response) |
 | What is the power, the mean or the largest value, and for which part? | `.control` with `let` | [Compute with the results](#compute-with-the-results) |
@@ -346,7 +346,11 @@ passes 1 V after 50 µs × ln(1/0.6) = 25.54 µs. ngspice-47 reads the same netl
 | make a function of your own | `define last(x) x[length(x)-1]` |
 | draw random part values | `alter R1 = 1k*(1+0.05*sgauss(0))` |
 | get a gain in dB in AC | `print db(v(out)/v(in))` |
-| get the harmonics or the spectrum of a transient | `fourier 1k v(out)`; `linearize`, `fft v(out)`, `print db(v(out))` |
+| get the harmonics or the spectrum of a transient | `fourier 1k v(out)`; `linearize`, `fft v(out)`, `print db(v(out))`; `psd 1 v(out)` for the power density |
+| get the noise, the gain, a pole or an S-parameter as a number | `noise`, `tf`, `pz` or `sp`, and then `inoise_total`, `transfer_function`, `pole(1)`, `db(S_2_1)` |
+| get the bandwidth of a two-port | `let g = db(S_2_1)`, `meas sp fc when g=-3` |
+| compare with an earlier or a measured result | `load ref.raw`, and behind the analysis `v(out) - tran1.v(out)` |
+| draw one signal over another | `setscale v(in)`, `print v(out)` |
 | decide and repeat | `if x > 1`, `while`, `repeat 5`, `foreach r 1k 2k` |
 | change an element, a model card, or a parameter of the netlist | `alter R1 = 2k`; `altermod nm vto=0.6`; `alterparam rv=2k` and then `reset` |
 | change the temperature or another option | `option temp=125 reltol=1e-4` |
@@ -363,7 +367,8 @@ The rules are in the Reference Manual: [numbers](REFERENCE_MANUAL.md#numbers-fro
 [other options](REFERENCE_MANUAL.md#other-options-in-a-control-block),
 [variables and functions](REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block),
 [plots and text files](REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block),
-[table files](REFERENCE_MANUAL.md#table-files-wrdata) and [raw files](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write).
+[table files](REFERENCE_MANUAL.md#table-files-wrdata) and [raw files](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write), [`load`](REFERENCE_MANUAL.md#raw-files-as-a-reference-load),
+[noise, gain and S-parameters](REFERENCE_MANUAL.md#results-of-noise-tf-pz-sens-sp-and-disto-in-a-control-block).
 
 ### Repeat every analysis
 

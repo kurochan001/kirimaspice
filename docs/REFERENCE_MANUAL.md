@@ -2185,9 +2185,9 @@ parser stores it, but the program does not use it (the library can).
 | `.WCASE` | `.WCASE DC\|TRAN\|AC <output> MAX\|MIN VAR=<parameter>:<deviation>%[,...] ...` | used: after the analyses with nominal values, the output with every combination of the nominal, the lowest and the highest value of each [parameter](#worst-case-and-optimization). Printed under `=== Worst-Case Analysis ===`: the output and the parameters of the nominal case, of the worst (the `MAX` or the `MIN`) and of the best (the other end). n parameters take 3<sup>n</sup> runs, and n is at most 10. A case that fails is named in a warning and left out; if all fail, the exit code is 1. Runs again for each value of `.STEP` and `.TEMP`. With a `.CONTROL` block it is not run, with a warning |
 | `.OPTIMIZE` | `.OPTIMIZE COBYLA\|BOBYQA\|SLSQP\|NELDERMEAD OBJECTIVE=<output> MIN\|MAX\|TARGET=<value> PARAM=<parameter>:<initial>:<lower>:<upper> ... [CONSTRAINT=<output>:<lower>:<upper> ...] [TOL=<x>]` | used: after the analyses with nominal values, the search for the [parameters](#worst-case-and-optimization) within their bounds that give the smallest or the largest output, or the one nearest to `TARGET`. Printed under `=== Optimization ===`: the output, the parameters and the constraints with their bounds. The exit code is 1 if no values meet the constraints. Repeated by `.STEP` and `.TEMP`, and not run with a `.CONTROL` block, as `.WCASE` |
 | `.DISTO` | `.DISTO DEC\|OCT\|LIN <n> <fstart> <fstop> [<f2overf1>]` | used: the [distortion of small signals](#small-signal-distortion) that the sources apply with `DISTOF1` and `DISTOF2`; the frequencies are those of `.AC` with the same numbers. The results are the tables of `.PRINT DISTO` and a [CSV file](#distortion-csv). SPICE2's form `.DISTO <rload> <inter>` is an error |
-| `.CONTROL` / `.ENDC` | | Runs `op`, `dc`, `tran`, `ac`, `disto`, `tf`, `sens`, `pz`, `noise` and `sp` (the last `sp` only). An `alter` applies to subsequent requests, and `altermod` and `alterparam` with `reset` [change a model card or a parameter](#other-parameter-values-in-a-control-block). `set`, `define`, `continue`, `goto` and others [steer the block](#variables-and-functions-in-a-control-block); `quit` or `exit` ends the block. Conditions and `let` take the comparison words `gt`, `lt`, `ge`, `le`, `eq` and `ne` beside the symbols, as in ngspice. [Order and output](#how-the-program-chooses-analyses) |
-| `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref), either node of which may be ground, and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; a gain below 1e-10 is taken as 1e-10, so that the input-referred noise stays finite where the gain is 0, as ngspice-47 gives it (run 2026-12-06); then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC; the points per summary are not used |
-| `.MEASURE`, `.MEAS` | `.MEASURE TRAN\|DC\|AC <name> <measure>`, with `<t>` a time, a value of the swept source or a frequency, and `<measure>` one of: `TRIG <signal> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <signal> VAL=<v> ...` (either side may be `AT=<t>`); `FIND <signal> AT=<t>`; `FIND <signal> WHEN <signal>=<v> ...`; `WHEN <signal>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`, where `<v>` may be a second signal or a waveform expression such as `par('v(in)-0.25')` or `par({v(in)-0.25})`; `MAX\|MIN\|MAX_AT\|MIN_AT\|PP\|AVG\|RMS\|INTEG <signal> [FROM=<t>] [TO=<t>]`, where `MAX_AT` and `MIN_AT` give the `<t>` of the maximum and the minimum; `PARAM=<expression>` | used after its analysis: each measure is printed under `=== Measurements for Transient Analysis ===` (or `DC`, `AC`) as `<name> = <value>`, followed by `targ=` and `trig=`, `at=` or `from=` and `to=`, as ngspice-45.2 prints them. A signal is `v(<node>)`, `v(<node>,<node>)`, a [current](#output-signals) or an [expression of signals](#expressions-of-signals) `par('...')`, and a value a number, a parameter or an expression of parameters (`VAL={half}`, `AT='tmid'`, `AT=tmid`). In AC the letters after `v` or `i` name a part, as for `.PRINT AC` (`vdb`, `vm`, `vp` in radians, `vr`, `vi`), and `v(<node>)` alone is the real part, as in ngspice-45.2. Between two points of the analysis a waveform is the straight line through them; a crossing on `TD`, `FROM` or `TO` counts; `WHEN <signal>=<signal>` is where the two cross, with `RISE` and `FALL` those of the left signal less the right one. A bare AC signal on the right may name its own part (`vdb(a)=vdb(b)`). A `par` expression in AC uses the small-signal response at the operating point and the part named on the left; `TRIG`/`TARG` gives the target less the trigger (negative when the target comes first); `MAX`, `MIN` and `PP` count the ends of `FROM`..`TO`, and `at=` is the last x of an extreme the waveform has more than once; `AVG`, `RMS` and `INTEG` integrate by the trapezoidal rule. A measure that cannot be evaluated (no such crossing, a time outside the run, an unknown signal) is printed as `<name> failed: <reason>`, the others are printed, and the exit code stays 0, as in ngspice-45.2. A DC sweep whose values fall is measured on its points in their order: `RISE` and `FALL` are those of the points as swept, `TRIG`/`TARG` and `INTEG` come out negative, `FROM` and `TO` name the two ends of an interval in either order, and `TD` is where the count of crossings starts on the way down. A nested sweep is measured once for each value of its outer source, on the inner sweep of the first source at that value, each group printed under `<outer source> = <value>:`, and a `PARAM` names the measures of its own group. `PARAM=<expression>` (in quotes, in braces or bare) (also `PARAM <expression>`) is an expression of measures, the global parameters and the `.FUNC` functions, evaluated after the other measures in the order of the netlist, as in ngspice-45.2: it may name a measure that stands after it and a `PARAM` before it, a measure hides a parameter of its name, and it fails when it names a measure that failed or a `PARAM` after it. A `PARAM` that names a measure of another analysis is evaluated after all analyses and printed under `=== Measurements of Several Analyses ===`; a name that its own analysis and another have is that of its own. `GOAL`, `MINVAL` and `WEIGHT`, for the optimizers of other simulators, are left out with a warning: [`.OPTIMIZE`](#worst-case-and-optimization) has `TARGET`. A value behind `=` in `WHEN`, `VAL` and the `AT` of `FIND` may be an expression with measures that stand before it, `WHEN vm(out)=top/sqrt(2)`, and such a measure is evaluated in the order of the `PARAM`s; `TRIG v(a)=0.5` stands for `TRIG v(a) VAL=0.5`. As in LTspice, `FROM 0 TO 1m` stands for `FROM=0 TO=1m` (so for `AT`, `VAL`, `TD` and the edges), `AVG V(a)*I(R1)` for `AVG par('V(a)*I(R1)')`, and the analysis may be left out in a netlist with only one of `.TRAN`, `.DC` and `.AC`. A line of another analysis (`SP`, `NOISE`) or of another form (`DERIV`) is named in a warning and not evaluated, and so is a measure in a netlist without its analysis. The `meas` command of a `.control` block is read as this directive (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
+| `.CONTROL` / `.ENDC` | | Runs `op`, `dc`, `tran`, `ac`, `disto`, `tf`, `sens`, `pz`, `noise` and `sp`, whose [results](#results-of-noise-tf-pz-sens-sp-and-disto-in-a-control-block) the commands after them can read. An `alter` applies to subsequent requests, and `altermod` and `alterparam` with `reset` [change a model card or a parameter](#other-parameter-values-in-a-control-block). `set`, `define`, `continue`, `goto` and others [steer the block](#variables-and-functions-in-a-control-block); `quit` or `exit` ends the block. Conditions and `let` take the comparison words `gt`, `lt`, `ge`, `le`, `eq` and `ne` beside the symbols, as in ngspice. [Order and output](#how-the-program-chooses-analyses) |
+| `.NOISE` | `.NOISE V(<out>[,<ref>]) <source> DEC\|OCT\|LIN <points> <fstart> <fstop> [<points per summary>]` | used: at each frequency the output noise at V(out, ref), either node of which may be ground, and the input-referred noise, the output noise over the gain from the source (an independent voltage or current source), as ngspice-45.2 gives `onoise_spectrum` and `inoise_spectrum`; a gain below 1e-10 is taken as 1e-10, so that the input-referred noise stays finite where the gain is 0, as ngspice-47 gives it (run 2026-12-06); then `onoise_total` and `inoise_total`, the square root of the integral of the noise power over the sweep, taken as a power of the frequency between points; printed under `=== Noise Analysis ===` after AC. With a number behind `<fstop>`, whatever its value, the [plot of the totals](#results-of-noise-tf-pz-sens-sp-and-disto-in-a-control-block) in a `.control` block lists the part of each element |
+| `.MEASURE`, `.MEAS` | `.MEASURE TRAN\|DC\|AC <name> <measure>`, with `<t>` a time, a value of the swept source or a frequency, and `<measure>` one of: `TRIG <signal> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <signal> VAL=<v> ...` (either side may be `AT=<t>`); `FIND <signal> AT=<t>`; `FIND <signal> WHEN <signal>=<v> ...`; `WHEN <signal>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`, where `<v>` may be a second signal or a waveform expression such as `par('v(in)-0.25')` or `par({v(in)-0.25})`; `MAX\|MIN\|MAX_AT\|MIN_AT\|PP\|AVG\|RMS\|INTEG <signal> [FROM=<t>] [TO=<t>]`, where `MAX_AT` and `MIN_AT` give the `<t>` of the maximum and the minimum; `PARAM=<expression>` | used after its analysis: each measure is printed under `=== Measurements for Transient Analysis ===` (or `DC`, `AC`) as `<name> = <value>`, followed by `targ=` and `trig=`, `at=` or `from=` and `to=`, as ngspice-45.2 prints them. A signal is `v(<node>)`, `v(<node>,<node>)`, a [current](#output-signals) or an [expression of signals](#expressions-of-signals) `par('...')`, and a value a number, a parameter or an expression of parameters (`VAL={half}`, `AT='tmid'`, `AT=tmid`). In AC the letters after `v` or `i` name a part, as for `.PRINT AC` (`vdb`, `vm`, `vp` in radians, `vr`, `vi`), and `v(<node>)` alone is the real part, as in ngspice-45.2. Between two points of the analysis a waveform is the straight line through them; a crossing on `TD`, `FROM` or `TO` counts; `WHEN <signal>=<signal>` is where the two cross, with `RISE` and `FALL` those of the left signal less the right one. A bare AC signal on the right may name its own part (`vdb(a)=vdb(b)`). A `par` expression in AC uses the small-signal response at the operating point and the part named on the left; `TRIG`/`TARG` gives the target less the trigger (negative when the target comes first); `MAX`, `MIN` and `PP` count the ends of `FROM`..`TO`, and `at=` is the last x of an extreme the waveform has more than once; `AVG`, `RMS` and `INTEG` integrate by the trapezoidal rule. A measure that cannot be evaluated (no such crossing, a time outside the run, an unknown signal) is printed as `<name> failed: <reason>`, the others are printed, and the exit code stays 0, as in ngspice-45.2. A DC sweep whose values fall is measured on its points in their order: `RISE` and `FALL` are those of the points as swept, `TRIG`/`TARG` and `INTEG` come out negative, `FROM` and `TO` name the two ends of an interval in either order, and `TD` is where the count of crossings starts on the way down. A nested sweep is measured once for each value of its outer source, on the inner sweep of the first source at that value, each group printed under `<outer source> = <value>:`, and a `PARAM` names the measures of its own group. `PARAM=<expression>` (in quotes, in braces or bare) (also `PARAM <expression>`) is an expression of measures, the global parameters and the `.FUNC` functions, evaluated after the other measures in the order of the netlist, as in ngspice-45.2: it may name a measure that stands after it and a `PARAM` before it, a measure hides a parameter of its name, and it fails when it names a measure that failed or a `PARAM` after it. A `PARAM` that names a measure of another analysis is evaluated after all analyses and printed under `=== Measurements of Several Analyses ===`; a name that its own analysis and another have is that of its own. `GOAL`, `MINVAL` and `WEIGHT`, for the optimizers of other simulators, are left out with a warning: [`.OPTIMIZE`](#worst-case-and-optimization) has `TARGET`. A value behind `=` in `WHEN`, `VAL` and the `AT` of `FIND` may be an expression with measures that stand before it, `WHEN vm(out)=top/sqrt(2)`, and such a measure is evaluated in the order of the `PARAM`s; `TRIG v(a)=0.5` stands for `TRIG v(a) VAL=0.5`. As in LTspice, `FROM 0 TO 1m` stands for `FROM=0 TO=1m` (so for `AT`, `VAL`, `TD` and the edges), `AVG V(a)*I(R1)` for `AVG par('V(a)*I(R1)')`, and the analysis may be left out in a netlist with only one of `.TRAN`, `.DC` and `.AC`. A line of another analysis (`SP`, `NOISE`) or of another form (`DERIV`) is named in a warning and not evaluated, and so is a measure in a netlist without its analysis. The `meas` command of a `.control` block is read as this directive, and takes `sp` too, by the rules of AC (see [KNOWN_ISSUES.md](../KNOWN_ISSUES.md#netlist-input)) |
 | `.TITLE`, others | | ignored; each name in one warning |
 
 ### Output signals
@@ -2398,7 +2398,9 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   `wrdata` writes signals of the analysis before it to a [table in a file](#table-files-wrdata), and `write` to a
   [raw file](#raw-files-of-a-control-block-write).
   `setplot tran1` turns `print`, `wrdata` and `write` to an earlier analysis, by the name that ngspice
-  gives its result. [`linearize`, `fft` and `fourier`](#spectra-in-a-control-block) make even times and spectra of a transient,
+  gives its result, and [`load`](#raw-files-as-a-reference-load) reads the results in a raw file. The results of
+  [`noise`, `tf`, `pz`, `sens`, `sp` and `disto`](#results-of-noise-tf-pz-sens-sp-and-disto-in-a-control-block) have names of their own.
+  [`linearize`, `fft`, `psd`, `spec` and `fourier`](#spectra-in-a-control-block) make even times and spectra of a transient,
   and [`save`](#directives) adds signals to those of `.SAVE`. `option` and `set` [change the options](#other-options-in-a-control-block), such as `temp`, for the analyses
   after them. [Variables, functions and jumps](#variables-and-functions-in-a-control-block) and
   [plots and text files](#plots-and-text-files-in-a-control-block) have sections of their own. `plot` is logged and not executed.
@@ -2611,6 +2613,7 @@ variable stands in `print` (a column of the table), `wrdata`, `meas`, other expr
 | `abs(p)`, `sqrt(p)`, `exp(p)` ... | the function at each point |
 | `mag(h)`, `db(h)`, `ph(h)`, `real(h)`, `imag(h)` | in AC the magnitude, 20 log10 of it, the phase in radians, and the two parts. `magnitude`, `phase`, `re` and `im` are other names |
 | `cph(h)` | the phase without jumps of 2π |
+| `group_delay(h)` | the group delay in seconds, −dφ/dω: `print group_delay(v(out))` |
 | `conj(h)`, `j(h)` | the conjugate, and i times h |
 
 - **The numbers in the expression** are those at the `let`: `let p = k*v(a)` stays as it is when `k` changes.
@@ -2661,8 +2664,10 @@ The harmonics at 1, 2 and 3 kHz have 3.0, −9.1 and −19.4 dB, relative to 1 V
 | --- | --- |
 | `linearize`, `linearize v(b) p` | the transient before it at the times TSTART, TSTART + TSTEP ... up to TSTOP, interpolated linearly: all signals and the waveforms of `let`, or those named |
 | `fft v(b) p v(a)-v(b)` | the spectra of signals, variables and expressions |
+| `psd 5 v(b)` | the power density in V²/Hz, each value the mean of 5 lines; prints the total power and its root |
+| `spec 0 5k 50 v(b)` | the spectrum at the frequencies 0, 50 Hz ... 5 kHz |
 | `fourier 1k v(b)` | prints the harmonics of 1 kHz over the last period, as [`.FOUR`](#directives) does |
-| `set specwindow=blackman` | the window of the next `fft` (below) |
+| `set specwindow=blackman` | the window of the next `fft`, `psd` or `spec` (below) |
 | `set nfreqs=20` | the lines of the next `fourier`, with the mean: 19 harmonics. Without it there are 10 |
 
 - **Each result is a new plot,** and the commands after it read this one: `linearize` makes `tran2` of `tran1`, and `fft`
@@ -2670,15 +2675,22 @@ The harmonics at 1, 2 and 3 kHz have 3.0, −9.1 and −19.4 dB, relative to 1 V
 - **A spectrum** has N/2 + 1 lines from 0 Hz on for N points, 1/(N·TSTEP) apart. Each value is complex, with
   the peak amplitude and the phase of a cosine: `SIN(0 2 1k)` gives 2 at −π/2. The line at 0 Hz is the mean. `print`, `let`, `wrdata` and `write` take it like a result of
   AC: `mag(b)`, `db(b)`, `ph(b)`, `vdb(b)`, `frequency`. A spectrum has only the signals that `fft` named.
+- **`psd`** squares the lines of `fft`: their sum times the distance of the lines is the mean square of the waveform times the window. So
+  `psd 1` of a sine of 2 V gives 2 V² with the window `none`. ngspice-47 sets its lines one part in N too far apart, so that its values
+  differ, by 1 to 3 % for 100 points and by more in the first lines of a mean, and writes them as complex numbers.
+- **`spec`** takes any step that is no less than one over the length of the transient, and integrates over that length by trapezoids. For frequencies
+  between the lines of `fft`, or a few of them. It starts where it is told to and has the phase of `fft`; ngspice-47 begins at a multiple of the step
+  and gives the phase with the other sign. The amplitudes are the same.
+- **Measures:** `meas sp fmax max_at vm(b)` reads such a plot like one of `sp`.
 - **Whole periods** put a harmonic on a line. The points from 0 to 9.995 ms above are 10 periods of 1 kHz; up to 10 ms
   they would be one too many, and part of each harmonic would fall on the lines beside it. A window makes this part small.
-- **Uneven times give no spectrum,** but a warning that names `linearize`. A transient with fixed steps can have them too, because
+- **Uneven times give no spectrum,** neither with `psd` and `spec`, but a warning that names `linearize`. A transient with fixed steps can have them too, because
   the edges of its sources get points of their own. ngspice-47 takes any times for even ones, without a message.
 - **Other times for `linearize`:** `let lin-tstart=1m`, `let lin-tstop=5m` and `let lin-tstep=2u` before it take
   the place of those of the `tran`. No point lies behind TSTOP; ngspice-47 rounds the number of steps and may give one.
 - The program prints the tables and measures that the commands ask of such a plot. The files of `-o`, `--raw-out` and
   `--wav-out` have the transient alone; `write` writes the plots.
-- **Not there:** `meas` on a spectrum, `psd`, `spec` and the variable `polydegree` of `fourier`.
+- **Not there:** the variable `polydegree` of `fourier`.
 
 | Window (`specwindow`) | Use |
 | --- | --- |
@@ -2689,8 +2701,63 @@ The harmonics at 1, 2 and 3 kHz have 3.0, −9.1 and −19.4 dB, relative to 1 V
 | `flattop` | the amplitude of a line between two frequencies |
 | `gaussian` | with its order `set specwindoworder=3`, from 2 on; 2 without it. Its amplitudes are 0.7 % too small at order 2 and up to 4 % too large above |
 
-A window keeps the amplitude of a line and spreads it over its neighbours. Values, windows and names of the plots are those of
-ngspice-47 (run 2026-12-27).
+A window keeps the amplitude of a line and spreads it over its neighbours. Where the list names no difference, values, windows and
+names of the plots are those of ngspice-47 (run 2026-12-27).
+
+### Results of `noise`, `tf`, `pz`, `sens`, `sp` and `disto` in a `.control` block
+
+These analyses give results with names of their own. `print`, `let`, `if`, `echo $&x`, `display`, `wrdata` and `write` read them:
+
+```spice
+Noise and gain of an amplifier
+V1 in 0 DC 0.65 AC 1
+VCC vcc 0 5
+R1 in b 1k
+RC vcc out 1k
+Q1 out b 0 npn
+.model npn NPN(IS=1e-15 BF=100 CJC=2p CJE=5p TF=0.3n)
+.control
+tf v(out) V1
+print transfer_function
+noise v(out) V1 dec 10 10 100k 1
+let share = (onoise_total_r1/onoise_total)^2
+echo input noise $&inoise_total V, and R1 makes $&share of its power
+pz in 0 out 0 vol pol
+let corner = -real(pole(1))/(2*pi)
+echo first pole at $&corner Hz
+.endc
+.end
+```
+
+The gain is −2.984, the input noise 1.468 µV, of whose power R1 makes 0.769, and the first pole lies at 230 MHz.
+
+| Command | Plot | Results |
+| --- | --- | --- |
+| `noise v(out) V1 dec 10 10 100k` | `noise1` | the densities `onoise_spectrum` and `inoise_spectrum` over `frequency` |
+| | `noise2` | the totals `onoise_total` and `inoise_total`. This is the current plot; the densities are found from it too |
+| `tf v(out) V1` | `tf1` | `transfer_function`, `output_impedance_at_v(out)`, `v1#input_impedance` |
+| `pz in 0 out 0 vol pz` | `pz1` | `pole(1)`, `pole(2)` ..., `zero(1)` ..., complex, in s⁻¹ |
+| `sens v(out)` | `sens1`, one for each output | the derivative by each value and parameter: `r1`, `v1`, `q1:bf`, `m1_w` |
+| `sens v(out) ac dec 10 1 1k` | `sens1` | the same over `frequency`, complex, and `v1_acmag` and `v1_acphase` of the sources |
+| `sp dec 10 1Meg 1G` | `sp1` | `S_2_1`, `Y_2_1` and `Z_2_1` for each pair of ports, over `frequency`, complex |
+| `disto dec 10 1k 1Meg` | `disto1`, `disto2` | `v(out)`, `i(V1)` ... at the 2nd and at the 3rd harmonic. With an `f2overf1` there are three plots, for f1+f2, f1−f2 and 2f1−f2 |
+
+- **The part of one element in a noise** is `onoise_r1` or `inoise_r1` among the densities and `onoise_total_r1` among the totals; the
+  parts in a transistor are `onoise_total_q1_ic`, `_ib` and `_1overf`. The squares of the parts have the sum of the square of the whole. They
+  are always there by their names, and `display` and `all` list them when the command has a number at its end: `noise v(out) V1 dec 10 10 100k 1`.
+- **S-parameters** are read as AC results are: `db(S_2_1)`, `vdb(S_2_1)`, `ph(S_1_1)`, `group_delay(S_2_1)`. `meas sp` measures them by the rules of AC:
+
+  ```text
+  sp dec 50 10Meg 1G
+  let loss = db(S_2_1)
+  meas sp fc when loss=-3
+  ```
+- **A name goes with its plot.** Behind another analysis it is `tf1.transfer_function`, or `setplot tf1` turns back to it.
+- **Each `sp` command is run,** and the Touchstone file has the last one. `wrs2p` [writes each](#touchstone-sp).
+- **Differences from ngspice-47:** the totals of a noise are the exact integral of the power between the points, as after a line `.NOISE`; those of ngspice-47
+  differ, `inoise_total` by 26 % in [one example](../KNOWN_ISSUES.md#analyses) where the gain changes with the frequency. `sens` has the parameters of its table here. `sp` gives no noise parameters (`NF`) and no voltages.
+
+The names and the values are else those of ngspice-47 (run 2026-12-27).
 
 ### Ranges, points and rows in a `.control` block
 
@@ -2945,6 +3012,8 @@ print line t50 > t50.txt
 | `print unknown1.all`, `print tran1.all` | every variable of that plot; every signal of that analysis |
 | `set curplottitle = "R1 = 1k"`, `set curplotname = Corners` | the title and the kind of the plot, also in the files of [`write`](#raw-files-of-a-control-block-write) |
 | `display` | lists the signals and the variables of the plot, with their lengths |
+| `setscale p` | puts `p` in place of the time, the frequency or the swept value of the plot; `setscale time` takes it back, and `setscale` alone prints the name |
+| `settype power p` | what `display` and `write` call `p`: `voltage`, `current`, `power`, `decibel`, `impedance`, `time` and others, which the warning for an unknown one lists |
 | `print line v(out) t50` | one line for each: `t50 = ( 6.9e-07 7.2e-07 )` |
 | `print col v(out) i(V1)` | a table, one column for each |
 | `echo text > notes.txt`, `print v(out) >> notes.txt` | writes to a file, or adds to it; `display` can do so too |
@@ -2953,6 +3022,10 @@ print line t50 > t50.txt
 
 - **A waveform keeps its own times** in a plot of variables, so that `let {$p}.r{$k} = v(out)` in a loop gathers runs of different lengths.
   `write` gives each scale a plot of its own in the raw file. `wrdata` and `write` from such a plot need an analysis before them.
+- **After `setscale v(in)`** the first column of `print` and `wrdata` is `v(in)`, and so is the first variable of `write`. `meas ... when v(out)=1` gives the
+  value of `v(in)` there, `deriv(v(out))` is the slope over `v(in)`, and `integ()` and the ranges `v(out)[[0.5,1]]` go by it too. `fft`, `psd`, `spec`,
+  `fourier` and `linearize` stay with the time. The scale is real and has as many points as the plot; for `meas` it must rise or fall all the way.
+  In ngspice-47 `from=` and `to=` of `meas` go by the old scale.
 - **`destroy` and `unlet` do not take back output:** the tables and files of the analysis are written all the same. `unlet`
   takes variables only; ngspice-47 takes the signals of an analysis too.
 - **Files of `>` follow the rules of [`wrdata`](#table-files-wrdata):** they lie in the folder where the program was started, or below it, and
@@ -3190,7 +3263,7 @@ wrdata gain.txt vdb(out) v(out)/v(in)
   a hidden name (`.x`), a symbolic link that leads out and the netlist itself are refused with a warning, and
   the run goes on. For it is the netlist that names this file, and you may have it from someone else.
   ngspice-47 writes anywhere. A folder must exist. A file of that name is overwritten.
-- `wrdata` follows `op`, `dc`, `tran`, `ac`, `noise` and `run`, after which it takes the last analysis in the
+- `wrdata` follows any analysis, and `run`, after which it takes the last analysis in the
   order of ngspice: AC, DC, operating point, transient, noise. For another, put `setplot ac1` before it.
 - After `noise` the signals are `onoise_spectrum` and `inoise_spectrum`, or `onoise_total` and `inoise_total`
   in a file of their own. ngspice needs `setplot noise1` for the first two.
@@ -3203,7 +3276,7 @@ wrdata gain.txt vdb(out) v(out)/v(in)
 ### Raw files of a control block (`write`)
 
 The command `write <file> <signal> ...` of a `.control` block writes signals of the analysis before it to a
-SPICE3 raw file, for a waveform viewer, the command `load` of ngspice or a script:
+SPICE3 raw file, for a waveform viewer, the command [`load`](#raw-files-as-a-reference-load) here or in ngspice, or a script:
 
 ```spice
 .control
@@ -3223,7 +3296,8 @@ write both.raw v(out) tran1.v(out)
   `--raw-out`: `Title` is the netlist's title, the first variable of a DC sweep is `v(v-sweep)`, `i(i-sweep)`,
   `res-sweep`, `temp-sweep` or the name of the parameter, and AC values are complex. The plots are `Operating Point`,
   `DC transfer characteristic`, `Transient Analysis`, `AC Analysis`, `Noise Spectral Density Curves`,
-  `Integrated Noise`, and behind `linearize` and `fft` `Transient Analysis (linearized)` and `Spectrum`. ngspice-47 loads the files.
+  `Integrated Noise`, `Transfer Function`, `Pole-Zero Analysis`, `Sensitivity Analysis`, `SP Analysis`, `DISTORTION - 2nd harmonic` and such, and behind
+  `linearize`, `fft` and `psd` `Transient Analysis (linearized)`, `Spectrum` and `PSD`. ngspice-47 loads the files.
 - **Expressions and variables of `let` have the quantity `notype`,** and a variable keeps its name. ngspice-47 derives both: `let g = db(v(out))` is a
   `decibel`, `v(in)*i(V1)` a `power`, and `let u = v(in)` becomes `v(u)`, a `voltage`. `db(v(out))` is written as the signal `vdb(out)` here. The values are the same.
 - **Signals of several analyses** make a plot for each, in the order of the analyses.
@@ -3236,6 +3310,31 @@ write both.raw v(out) tran1.v(out)
   `.TEMP` and `.STEP` runs: as for [`wrdata`](#table-files-wrdata). The file of `--raw-out` or `--raw-binary-out`
   is refused too. Before the first analysis nothing is written; ngspice-47 writes its constants.
 
+### Raw files as a reference (`load`)
+
+The command `load <file> ...` of a `.control` block reads raw files, those of `write`, `--raw-out`, `--raw-binary-out` or ngspice, so
+that the commands can compare the circuit with an earlier one or with measured values:
+
+```spice
+.control
+load ref.raw
+tran 10n 1m
+let d = v(out) - tran1.v(out)
+let worst = vecmax(abs(d))
+echo the largest difference is $&worst V
+.endc
+```
+
+- **Each plot of the file becomes a plot,** with the name that ngspice-47 gives it: `tran1` for a `Transient Analysis`, `ac2` for an `AC Analysis`. A line
+  in the output tells it, `load ref.raw: tran1 is Transient Analysis, 1001 points`. The last one is the current plot.
+- **The signals have the names in the file,** whatever the circuit has. `v(out)`, `out`, `vdb(out)`, `v(out,in)`, `time` and expressions of them work as for an
+  analysis, and so do `display`, `meas`, `setscale`, `wrdata`, `write`, `fft`, `psd`, `spec` and `fourier`. `linearize` takes a transient of the netlist only.
+- **`v(out) - tran1.v(out)` needs the same number of points,** so write the reference with the same steps, or behind `linearize`.
+- **A file that this run writes cannot be read in it,** as the program writes the files behind all commands. The warning names the plot that has the same
+  signals. ngspice-47 writes at once.
+- A file that is no raw file, or is cut off, gives a warning, and the commands go on. Files of LTspice are in another form and are refused.
+- With `load` and no analysis in the netlist, the program runs none: a netlist can only read a file and print from it.
+
 ### Touchstone (`.SP`)
 
 The file `<base>.s<N>p` for N ports, such as `circuit.s2p`, with `<base>`
@@ -3246,6 +3345,9 @@ frequency in the order S11, S21, S12, S22; more ports give the matrix row by
 row. With one Z0 for all ports the file is of version 1 of the format. Ports
 with different Z0 need version 2.0, whose `[Reference]` line has one
 resistance per port; not every tool may read it.
+
+The command `wrs2p <file>` of a `.control` block writes such a file for the `sp` before it, with two ports; without a name it is `s_param.s2p`. The file
+may lie where those of [`wrdata`](#table-files-wrdata) may. The reference resistance is that of the ports; ngspice-47 takes the variable `Rbase` for it.
 
 ### Monte Carlo CSV (`.MC`)
 

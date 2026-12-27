@@ -28,7 +28,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="parameter"></a>parameter | A name defined with `.PARAM`, used in `{...}` expressions. The global `.PARAM` lines are read before the others, and of two definitions of a name the last is used. `.FUNC` defines a function for `{...}` expressions and `B` sources |
 | expression | A value in braces, `{...}`, evaluated with the ExprTk library; its numbers take scale factors, as in ngspice |
 | <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise`, `disto` and `sp` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, in the order of the block; other commands change the circuit, repeat, and compute with the results ([User Manual](USER_MANUAL.md#compute-with-the-results)) |
-| <a id="plot"></a>plot | The results of one analysis. A raw file holds one for each analysis; in a control block each has a name, such as `op1`, `dc1`, `tran1`, `ac1` or `sp2` for a spectrum, by which commands read it later: `tran1.v(out)`, `setplot tran1`. `setplot new` makes one for variables alone, `unknown1` |
+| <a id="plot"></a>plot | The results of one analysis. A raw file holds one for each analysis; in a control block each has a name, such as `op1`, `dc1`, `tran1`, `ac1` or `sp2` for a spectrum, by which commands read it later: `tran1.v(out)`, `setplot tran1`. `load` makes plots of those in a raw file. `setplot new` makes one for variables alone, `unknown1` |
 | <a id="control-variable"></a>variable of a control block | A name that `let` gives a real or complex number or a whole waveform. It belongs to the plot of the analysis before it ([Reference Manual](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)) |
 | <a id="scale-factor"></a>scale factor | A suffix that scales a number, in any case: `T`, `G`, `MEG`, `K`, `MIL`, `M` (milli), `U`, `N`, `P`, `F`, `A` (atto). Mega is `MEG` |
 
@@ -78,6 +78,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="parameter-step"></a>parameter step | Every analysis once for each value of a parameter (`.STEP PARAM`), the netlist read again with that value |
 | <a id="fourier"></a>Fourier analysis | The harmonics and the THD of a signal over the last period of a transient (`.FOUR`, or the command `fourier`), printed after the transient |
 | <a id="spectrum"></a>spectrum | The amplitude and the phase of a waveform at each frequency, from 0 Hz up in steps of one over its length: the commands `linearize` and `fft` ([example](FAQ.md#how-do-i-get-the-spectrum-of-a-waveform)) |
+| <a id="power-density"></a>power density | The power of a waveform in each hertz of a spectrum, in V²/Hz: the command `psd` ([rules](REFERENCE_MANUAL.md#spectra-in-a-control-block)) |
 | <a id="window"></a>window | A weight that falls towards both ends of a waveform before its spectrum is computed, so that a frequency without a whole number of periods spreads less over the others (`set specwindow=`, [list](REFERENCE_MANUAL.md#spectra-in-a-control-block)) |
 | <a id="uic"></a>`UIC` | "Use initial conditions": on a `.TRAN` line, start the transient from the `.IC` values instead of from an operating point. Without `UIC`, the operating point holds the `.IC` nodes at their values |
 | <a id="pole-zero"></a>poles and zeros | The complex frequencies at which a linearized transfer function grows without limit (poles) or vanishes (zeros), in s⁻¹ (`.PZ`). An RC low-pass has one pole at −1/(RC) |
@@ -112,7 +113,7 @@ For practical questions see the [FAQ](FAQ.md).
 | Term | Meaning |
 | --- | --- |
 | <a id="raw-file"></a>SPICE3 raw file | The waveform file of SPICE3 and ngspice, in ASCII (`--raw-out`) or binary (`--raw-binary-out`). Each analysis is a [plot](#plot): a header listing the variables, then one value per variable for each point |
-| scale variable | The first variable of a plot, against which the others are given: `time`, or the swept source |
+| scale variable | The first variable of a plot, against which the others are given: `time`, `frequency`, or the swept source. In a control block `setscale` [puts another one there](REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block) |
 | `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN` or `AC` prints a table of its signals after that analysis; `.SAVE` limits the raw and SSF files to its signals ([User Manual](USER_MANUAL.md#save-the-results)) |
 | <a id="ssf"></a>SSF | kirimaspice's own binary waveform format (`-o`), with zstd-compressed data blocks. Its specification is not published yet |
 | AC CSV | The text file of an AC analysis, `<base>_ac.csv`: real part, imaginary part, magnitude in dB and phase of each node voltage per frequency |

@@ -93,7 +93,9 @@ Parts that several places share:
 | `solvers/output_signal` | reads an output such as `v(a,b)`, `i(V1)` or `@M1[gm]` and finds its value in a solution |
 | `solvers/operating_point_table` | the operating values of the transistors and diodes |
 | `solvers/fourier_analyzer` | the harmonics of a signal and their table, for `.FOUR` and the command `fourier` |
-| `solvers/spectrum` | even times (`EvenTimes`), windows and spectra (`Spectrum`) for the commands `linearize` and `fft` |
+| `solvers/spectrum` | even times (`EvenTimes`), windows and spectra (`Spectrum`) for the commands `linearize`, `fft`, `psd` and `spec` |
+| `solvers/named_results` | the results of noise, `.TF`, `.PZ`, `.SENS`, `.SP`, `.DISTO` and of a file as signals with names, for the commands (`NamedResults`) |
+| `output/raw_plot_reader` | the plots of a raw file, for the command `load` (`read_raw_plots`) |
 | `measure/analysis_measures` | the measures of an analysis, for its output and for the commands of a `.control` block |
 
 ## A run of the program
@@ -225,7 +227,7 @@ solver, and the command `fourier` with the result that the transient left; both 
    `AnalysisRequest::result`, from which the program writes its output later without computing it again.
    So do `wrdata` and `write`: they leave a `DataFileRequest` with the analysis, and the program writes the table
    (`output::write_data_table`) or the plot (`output::write_raw_plot`) with the other output.
-   `linearize` and `fft` compute a result from such a result (`solvers::EvenTimes`, `solvers::Spectrum`), and leave it as
+   `linearize`, `fft`, `psd` and `spec` compute a result from such a result (`solvers::EvenTimes`, `solvers::Spectrum`), and leave it as
    a request of its own (`AnalysisRequest::derived`), for which the program runs no analysis.
 
 ```mermaid

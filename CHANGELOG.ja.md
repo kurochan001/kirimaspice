@@ -6,7 +6,7 @@
 
 **既存のネットリストの結果が変わることがあります。** `.control` ブロックに `option temp=125` や `set reltol=1e-5` があるネットリストは、
 これまでネットリストの行の設定で計算していましたが、いまはこの値で計算します。`linearize`、`fft`、`fourier`、`save`、`altermod`、
-`continue`、`goto` も、書いてあれば働き、`> file` の付いた `echo` と `print` はそのファイルを書きます。コマンドの式の中の `e` や `pi` は、その名前のノードがあれば、定数ではなくノードの電圧になります。`LEVEL=2` の JFET のカードは、
+`continue`、`goto`、`psd`、`spec`、`setscale`、`load` も、書いてあれば働き、`sp` はいくつあってもすべて実行し、`> file` の付いた `echo` と `print` はそのファイルを書きます。コマンドの式の中の `e` や `pi` は、その名前のノードがあれば、定数ではなくノードの電圧になります。`LEVEL=2` の JFET のカードは、
 これまでレベル 1 として計算していましたが、別のモデルになります。`LEVEL=3` など、対応していないレベルの JFET のカードはエラーになります。
 
 - **`LEVEL=2` の JFET のカードを、** ngspice と同じ Parker と Skellern のモデルで計算します。すべての解析で使えます。
@@ -41,6 +41,15 @@
   `write out.raw v(out) v(a)-v(b) p` は名指した信号を書きます。式と `let` の波形も書けます。形は ngspice-47 と同じで、
   バイナリか、`set filetype=ascii` の後ならテキストです。これまでは、警告で名指しするだけで、何も書きませんでした。
   [control ブロックの raw ファイル](docs/REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)
+- **コマンドで `noise`、`tf`、`pz`、`sens`、`sp`、`disto` の結果を読めます。** 名前は ngspice-47 と同じです。`print inoise_total onoise_total_r1`、
+  `let g = transfer_function`、`pole(1)`、`db(S_2_1)`、`meas sp fc when g=-3` のように書きます。`sp` のコマンドは、最後のものだけでなく、すべて実行します。
+  [control ブロックで雑音や S パラメータの結果を使う](docs/REFERENCE_MANUAL.ja.md#control-ブロックで雑音や-s-パラメータの結果を使う)
+- **コマンド `load ref.raw`** で raw ファイルの中のプロットを読めます。`v(out) - tran1.v(out)` のように、前の結果や測定値と比べられます。
+  [raw ファイルを基準にして比べる](docs/REFERENCE_MANUAL.ja.md#raw-ファイルを基準にして比べるload)
+- **コマンド `psd` と `spec`** を加えました。波形の電力密度と、選んだ周波数でのスペクトルです。関数 `group_delay()` は、AC での群遅延です。
+- **コマンド `setscale v(in)`** で、`print`、`meas`、`wrdata`、`write` の時刻の代わりに、信号を目盛りにできます。`settype` は変数の量の種類を決め、
+  `wrs2p` は `sp` ごとの S パラメータをファイルに書きます。
+- プログラムの知らないコマンドの警告は、1 回になりました。これまでは 2 回でした。
 - `set appendwrite` と `setplot` を一緒に使うと、`wrdata` のデータが失われることがありました。`tran` と `ac` の後で、`ac` の表で始めた
   ファイルに `tran` の表を書き足すと、`tran` の表が上書きされて消えました。いまは、コマンドが書いたものがすべて、解析の順に入ります。
 

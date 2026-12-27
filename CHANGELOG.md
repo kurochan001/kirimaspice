@@ -6,7 +6,7 @@
 
 **Results of existing netlists can change:** a netlist whose `.control` block has `option temp=125` or `set reltol=1e-5`
 was computed with the settings of its lines before, and is computed with these now. One with `linearize`, `fft`, `fourier`,
-`save`, `altermod`, `continue` or `goto` follows these commands, and `echo` and `print` with `> file` write that file. In an expression of its commands, a name such as `e` or `pi` is
+`save`, `altermod`, `continue`, `goto`, `psd`, `spec`, `setscale` or `load` follows these commands, one with several `sp` runs each, and `echo` and `print` with `> file` write that file. In an expression of its commands, a name such as `e` or `pi` is
 the voltage of the node with that name, if there is one, and not the constant. A JFET card with `LEVEL=2` was
 computed as level 1 and is another model now; one with `LEVEL=3` or another level that is not implemented is an error.
 
@@ -41,6 +41,15 @@ computed as level 1 and is another model now; one with `LEVEL=3` or another leve
   it, `write out.raw v(out) v(a)-v(b) p` those named, also expressions and waveforms of `let`, in the form of ngspice-47, binary or
   with `set filetype=ascii` as text. It was named in a warning before, and nothing was written.
   [Raw files of a control block](docs/REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)
+- **The commands read the results of `noise`, `tf`, `pz`, `sens`, `sp` and `disto`,** by the names of ngspice-47: `print inoise_total onoise_total_r1`,
+  `let g = transfer_function`, `pole(1)`, `db(S_2_1)`, and `meas sp fc when g=-3`. Each `sp` command is run, not the last alone.
+  [Results in a control block](docs/REFERENCE_MANUAL.md#results-of-noise-tf-pz-sens-sp-and-disto-in-a-control-block)
+- **The command `load ref.raw`** reads the plots of a raw file, so that `v(out) - tran1.v(out)` compares the circuit with an earlier or a measured
+  result. [Raw files as a reference](docs/REFERENCE_MANUAL.md#raw-files-as-a-reference-load)
+- **The commands `psd` and `spec`** give the power density of a waveform, and its spectrum at chosen frequencies. `group_delay()` is the group delay in AC.
+- **The command `setscale v(in)`** puts a signal in place of the time in `print`, `meas`, `wrdata` and `write`; `settype` names the
+  quantity of a variable, and `wrs2p` writes the S-parameters of each `sp`.
+- A command that the program does not know gives one warning; it gave two.
 - `set appendwrite` and `setplot` together lost data of `wrdata`: after `tran` and `ac`, a table of the first that was added
   to a file begun with the second was overwritten. Now each file has what the commands wrote to it, in
   the order of the analyses.

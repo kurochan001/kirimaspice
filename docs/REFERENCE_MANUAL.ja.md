@@ -1851,9 +1851,9 @@ V<sub>SG</sub> と V<sub>SD</sub> で使い、電流はソースからドレイ�
 | `.WCASE` | `.WCASE DC\|TRAN\|AC <出力> MAX\|MIN VAR=<パラメータ>:<偏差>%[,...] ...` | 使う：公称値での解析の後、[パラメータ](#ワーストケースと最適化)のそれぞれに公称値、下限、上限を与え、すべての組み合わせで出力を求める。`=== Worst-Case Analysis ===` の下に、公称値の場合、最悪の場合（`MAX` なら最大、`MIN` なら最小）、最良の場合（その逆の端）の出力とパラメータを表示する。パラメータが n 個なら 3<sup>n</sup> 回実行し、n は 10 まで。失敗した場合は警告で名指しして除き、全部が失敗したら終了コードは 1。`.STEP` と `.TEMP` の値ごとに繰り返す。`.CONTROL` のブロックがあると、警告を出して実行しない |
 | `.OPTIMIZE` | `.OPTIMIZE COBYLA\|BOBYQA\|SLSQP\|NELDERMEAD OBJECTIVE=<出力> MIN\|MAX\|TARGET=<値> PARAM=<パラメータ>:<初期値>:<下限>:<上限> ... [CONSTRAINT=<出力>:<下限>:<上限> ...] [TOL=<x>]` | 使う：公称値での解析の後、上下限の中で、出力を最小か最大にする、または `TARGET` に最も近づける[パラメータ](#ワーストケースと最適化)を探す。`=== Optimization ===` の下に、出力、パラメータ、制約を、上下限とともに表示する。制約を満たす値がなければ終了コードは 1。`.STEP`、`.TEMP`、`.CONTROL` の扱いは `.WCASE` と同じ |
 | `.DISTO` | `.DISTO DEC\|OCT\|LIN <点数> <開始> <終了> [<f2overf1>]` | 使う：電源が `DISTOF1` と `DISTOF2` で加える[小信号のひずみ](#小信号のひずみ)。周波数は、同じ数を書いた `.AC` と同じ。結果は `.PRINT DISTO` の表と [CSV ファイル](#ひずみの-csv)に出る。SPICE2 の形 `.DISTO <rload> <inter>` はエラー |
-| `.CONTROL` / `.ENDC` | | `op`、`dc`、`tran`、`ac`、`disto`、`tf`、`sens`、`pz`、`noise`、`sp`（最後の `sp` だけ）を実行します。`alter` は後続の解析に反映されます。`altermod` で、または `alterparam` と `reset` で、[モデルのカードやパラメーターを変えます](#control-ブロックでパラメーターを変える)。`set`、`define`、`continue`、`goto` などで[ブロックの流れを決めます](#control-ブロックで変数と関数を使う)。`quit` か `exit` でブロックが終わります。条件と `let` では、ngspice と同じく、記号のほかに比較の語 `gt`、`lt`、`ge`、`le`、`eq`、`ne` を使えます。[実行順と出力](#プログラムが解析を選ぶ仕組み) |
-| `.NOISE` | `.NOISE V(<出力>[,<基準>]) <電源> DEC\|OCT\|LIN <点数> <開始> <終了> [<要約の点数>]` | 使う：ngspice-45.2 の `onoise_spectrum`、`inoise_spectrum` と同じく、周波数ごとの V(出力, 基準) の出力の雑音（どちらのノードもグラウンドでよい）と、それを電源（独立の電圧源か電流源）からの利得で割った入力換算の雑音。1e-10 より小さい利得は 1e-10 とするので、利得が 0 のところでも入力換算の雑音は有限で、ngspice-47 の値と同じ（2026-12-06 に実行）。続いて `onoise_total` と `inoise_total`。掃引全体の雑音の電力を、点の間で周波数のべきとして積分した値の平方根。AC の後に `=== Noise Analysis ===` の下に表示する。要約の点数は使わない |
-| `.MEASURE`、`.MEAS` | `.MEASURE TRAN\|DC\|AC <名前> <測定>`。`<t>` は時刻、掃引する電源の値、または周波数。`<測定>` は次のどれか：`TRIG <信号> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <信号> VAL=<v> ...`（どちらの側も `AT=<t>` でよい）、`FIND <信号> AT=<t>`、`FIND <信号> WHEN <信号>=<v> ...`、`WHEN <信号>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`（`<v>` には 2 つめの信号または `par('v(in)-0.25')`、`par({v(in)-0.25})` のような波形式も書ける）、`MAX\|MIN\|MAX_AT\|MIN_AT\|PP\|AVG\|RMS\|INTEG <信号> [FROM=<t>] [TO=<t>]`（`MAX_AT` と `MIN_AT` は、最大・最小になる `<t>` を求める）、`PARAM=<式>` | その解析の後に使う：測定ごとに、`=== Measurements for Transient Analysis ===`（または `DC`、`AC`）の下に `<名前> = <値>` を表示し、ngspice-45.2 の表示と同じく、`targ=` と `trig=`、`at=`、または `from=` と `to=` を続ける。信号は `v(<ノード>)`、`v(<ノード>,<ノード>)`、[電流](#出力の信号)、または[信号の式](#信号の式) `par('...')`。値は、数、パラメーター、パラメーターの式（`VAL={half}`、`AT='tmid'`、`AT=tmid`）。AC では、`.PRINT AC` と同じく、`v` や `i` の後の文字が成分を指す（`vdb`、`vm`、ラジアンの `vp`、`vr`、`vi`）。`v(<ノード>)` だけなら、ngspice-45.2 と同じく実部。解析の 2 つの点の間の波形は、その 2 点を通る直線とする。`TD`、`FROM`、`TO` ちょうどの交差は数える。`WHEN <信号>=<信号>` は 2 つが交わる点で、`RISE` と `FALL` は左の信号から右の信号を引いた差の向き。AC で右辺が単独の信号なら `vdb(a)=vdb(b)` のように成分を選べる。右辺が `par` 式なら、動作点での小信号応答から左辺で指定した成分を取り出す。`TRIG`/`TARG` はターゲットからトリガーを引いた値（ターゲットが先なら負）。`MAX`、`MIN`、`PP` は `FROM`〜`TO` の両端を含め、波形が同じ極値を何度も取るときの `at=` は、その最後の x。`AVG`、`RMS`、`INTEG` は台形則で積分する。評価できない測定（交差がない、時刻が実行の範囲の外、信号がない）は `<名前> failed: <理由>` と表示し、ほかの測定は表示して、終了コードは ngspice-45.2 と同じく 0 のまま。値が下がっていく DC スイープは、点をその順のまま測る：`RISE` と `FALL` は掃引した順での向き、`TRIG`/`TARG` と `INTEG` は負になり、`FROM` と `TO` は区間の両端をどちらの順でも指し、`TD` は下がっていく途中で交差を数え始める位置。入れ子のスイープは、外側の電源の値ごとに、その値での 1 つ目の電源の内側のスイープの上で測り、組ごとに `<外側の電源> = <値>:` の下に表示する。`PARAM` が名指すのは同じ組の測定。`PARAM=<式>`（引用符、波かっこ、またはそのまま。`PARAM <式>` とも書ける）は、測定、グローバルパラメーター、`.FUNC` の関数からなる式で、ngspice-45.2 と同じく、ほかの測定の後にネットリストの順で評価する。後ろにある測定と、前にある `PARAM` を名指せる。測定は同じ名前のパラメーターを隠す。失敗した測定や、後ろにある `PARAM` を名指すと失敗する。ほかの解析の測定を名指す `PARAM` は、すべての解析の後に評価し、`=== Measurements of Several Analyses ===` の下に表示する。自分の解析とほかの解析に同じ名前の測定があれば、自分の解析のものを使う。ほかのシミュレーターの最適化で使う `GOAL`、`MINVAL`、`WEIGHT` は、警告を出して除く。[`.OPTIMIZE`](#ワーストケースと最適化) では `TARGET` を使う。`WHEN` の `=` の右、`VAL`、`FIND` の `AT` の値には、`WHEN vm(out)=top/sqrt(2)` のように、前にある測定を使った式も書け、その測定は `PARAM` と同じ順番で評価する。`TRIG v(a)=0.5` は `TRIG v(a) VAL=0.5` と同じ。LTspice と同じく、`FROM=0 TO=1m` は `FROM 0 TO 1m` とも書け（`AT`、`VAL`、`TD`、向きの指定も同じ）、`AVG V(a)*I(R1)` は `AVG par('V(a)*I(R1)')` と同じ。ネットリストに `.TRAN`、`.DC`、`.AC` のうち 1 種類だけがあれば、解析の名前を省ける。ほかの解析（`SP`、`NOISE`）やほかの形式（`DERIV`）の行は、警告で名指しして評価しない。その解析のないネットリストの測定も同じ。`.control` ブロックの `meas` のコマンドは、このディレクティブとして読む（[KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md#ネットリストの入力) を参照） |
+| `.CONTROL` / `.ENDC` | | `op`、`dc`、`tran`、`ac`、`disto`、`tf`、`sens`、`pz`、`noise`、`sp` を実行します。続くコマンドで、その[結果](#control-ブロックで雑音や-s-パラメータの結果を使う)を読めます。`alter` は後続の解析に反映されます。`altermod` で、または `alterparam` と `reset` で、[モデルのカードやパラメーターを変えます](#control-ブロックでパラメーターを変える)。`set`、`define`、`continue`、`goto` などで[ブロックの流れを決めます](#control-ブロックで変数と関数を使う)。`quit` か `exit` でブロックが終わります。条件と `let` では、ngspice と同じく、記号のほかに比較の語 `gt`、`lt`、`ge`、`le`、`eq`、`ne` を使えます。[実行順と出力](#プログラムが解析を選ぶ仕組み) |
+| `.NOISE` | `.NOISE V(<出力>[,<基準>]) <電源> DEC\|OCT\|LIN <点数> <開始> <終了> [<要約の点数>]` | 使う：ngspice-45.2 の `onoise_spectrum`、`inoise_spectrum` と同じく、周波数ごとの V(出力, 基準) の出力の雑音（どちらのノードもグラウンドでよい）と、それを電源（独立の電圧源か電流源）からの利得で割った入力換算の雑音。1e-10 より小さい利得は 1e-10 とするので、利得が 0 のところでも入力換算の雑音は有限で、ngspice-47 の値と同じ（2026-12-06 に実行）。続いて `onoise_total` と `inoise_total`。掃引全体の雑音の電力を、点の間で周波数のべきとして積分した値の平方根。AC の後に `=== Noise Analysis ===` の下に表示する。`<終了>` の後に数を書くと（値は問わない）、`.control` ブロックの[合計のプロット](#control-ブロックで雑音や-s-パラメータの結果を使う)の一覧に、素子ごとの分も入る |
+| `.MEASURE`、`.MEAS` | `.MEASURE TRAN\|DC\|AC <名前> <測定>`。`<t>` は時刻、掃引する電源の値、または周波数。`<測定>` は次のどれか：`TRIG <信号> VAL=<v> [TD=<t>] [RISE\|FALL\|CROSS=<n>\|LAST] TARG <信号> VAL=<v> ...`（どちらの側も `AT=<t>` でよい）、`FIND <信号> AT=<t>`、`FIND <信号> WHEN <信号>=<v> ...`、`WHEN <信号>=<v> [RISE\|FALL\|CROSS=<n>\|LAST] [TD=<t>] [FROM=<t>] [TO=<t>]`（`<v>` には 2 つめの信号または `par('v(in)-0.25')`、`par({v(in)-0.25})` のような波形式も書ける）、`MAX\|MIN\|MAX_AT\|MIN_AT\|PP\|AVG\|RMS\|INTEG <信号> [FROM=<t>] [TO=<t>]`（`MAX_AT` と `MIN_AT` は、最大・最小になる `<t>` を求める）、`PARAM=<式>` | その解析の後に使う：測定ごとに、`=== Measurements for Transient Analysis ===`（または `DC`、`AC`）の下に `<名前> = <値>` を表示し、ngspice-45.2 の表示と同じく、`targ=` と `trig=`、`at=`、または `from=` と `to=` を続ける。信号は `v(<ノード>)`、`v(<ノード>,<ノード>)`、[電流](#出力の信号)、または[信号の式](#信号の式) `par('...')`。値は、数、パラメーター、パラメーターの式（`VAL={half}`、`AT='tmid'`、`AT=tmid`）。AC では、`.PRINT AC` と同じく、`v` や `i` の後の文字が成分を指す（`vdb`、`vm`、ラジアンの `vp`、`vr`、`vi`）。`v(<ノード>)` だけなら、ngspice-45.2 と同じく実部。解析の 2 つの点の間の波形は、その 2 点を通る直線とする。`TD`、`FROM`、`TO` ちょうどの交差は数える。`WHEN <信号>=<信号>` は 2 つが交わる点で、`RISE` と `FALL` は左の信号から右の信号を引いた差の向き。AC で右辺が単独の信号なら `vdb(a)=vdb(b)` のように成分を選べる。右辺が `par` 式なら、動作点での小信号応答から左辺で指定した成分を取り出す。`TRIG`/`TARG` はターゲットからトリガーを引いた値（ターゲットが先なら負）。`MAX`、`MIN`、`PP` は `FROM`〜`TO` の両端を含め、波形が同じ極値を何度も取るときの `at=` は、その最後の x。`AVG`、`RMS`、`INTEG` は台形則で積分する。評価できない測定（交差がない、時刻が実行の範囲の外、信号がない）は `<名前> failed: <理由>` と表示し、ほかの測定は表示して、終了コードは ngspice-45.2 と同じく 0 のまま。値が下がっていく DC スイープは、点をその順のまま測る：`RISE` と `FALL` は掃引した順での向き、`TRIG`/`TARG` と `INTEG` は負になり、`FROM` と `TO` は区間の両端をどちらの順でも指し、`TD` は下がっていく途中で交差を数え始める位置。入れ子のスイープは、外側の電源の値ごとに、その値での 1 つ目の電源の内側のスイープの上で測り、組ごとに `<外側の電源> = <値>:` の下に表示する。`PARAM` が名指すのは同じ組の測定。`PARAM=<式>`（引用符、波かっこ、またはそのまま。`PARAM <式>` とも書ける）は、測定、グローバルパラメーター、`.FUNC` の関数からなる式で、ngspice-45.2 と同じく、ほかの測定の後にネットリストの順で評価する。後ろにある測定と、前にある `PARAM` を名指せる。測定は同じ名前のパラメーターを隠す。失敗した測定や、後ろにある `PARAM` を名指すと失敗する。ほかの解析の測定を名指す `PARAM` は、すべての解析の後に評価し、`=== Measurements of Several Analyses ===` の下に表示する。自分の解析とほかの解析に同じ名前の測定があれば、自分の解析のものを使う。ほかのシミュレーターの最適化で使う `GOAL`、`MINVAL`、`WEIGHT` は、警告を出して除く。[`.OPTIMIZE`](#ワーストケースと最適化) では `TARGET` を使う。`WHEN` の `=` の右、`VAL`、`FIND` の `AT` の値には、`WHEN vm(out)=top/sqrt(2)` のように、前にある測定を使った式も書け、その測定は `PARAM` と同じ順番で評価する。`TRIG v(a)=0.5` は `TRIG v(a) VAL=0.5` と同じ。LTspice と同じく、`FROM=0 TO=1m` は `FROM 0 TO 1m` とも書け（`AT`、`VAL`、`TD`、向きの指定も同じ）、`AVG V(a)*I(R1)` は `AVG par('V(a)*I(R1)')` と同じ。ネットリストに `.TRAN`、`.DC`、`.AC` のうち 1 種類だけがあれば、解析の名前を省ける。ほかの解析（`SP`、`NOISE`）やほかの形式（`DERIV`）の行は、警告で名指しして評価しない。その解析のないネットリストの測定も同じ。`.control` ブロックの `meas` のコマンドは、このディレクティブとして読み、AC と同じ規則で `sp` も使える（[KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md#ネットリストの入力) を参照） |
 | `.TITLE`、そのほか | | 無視。名前ごとに 1 回警告する |
 
 ### 出力の信号
@@ -2028,7 +2028,9 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   [`let p=v(a)*i(V1)`](#control-ブロックで波形を計算する) は波形を計算します。
   `wrdata` は、直前の解析の信号を[表のファイル](#表のファイルwrdata)に、`write` は
   [raw ファイル](#control-ブロックの-raw-ファイルwrite)に書きます。`setplot tran1` と書くと、`print`、`wrdata`、`write` は、
-  ngspice が結果に付ける名前で選んだ、前の解析を使います。[`linearize`、`fft`、`fourier`](#control-ブロックでスペクトルを求める) は
+  ngspice が結果に付ける名前で選んだ、前の解析を使います。[`load`](#raw-ファイルを基準にして比べるload) は、raw ファイルの結果を読みます。
+  [`noise`、`tf`、`pz`、`sens`、`sp`、`disto` の結果](#control-ブロックで雑音や-s-パラメータの結果を使う)には、それぞれの名前があります。
+  [`linearize`、`fft`、`psd`、`spec`、`fourier`](#control-ブロックでスペクトルを求める) は
   過渡解析を等間隔の時刻の値にし、スペクトルを求めます。[`save`](#ディレクティブ) は、`.SAVE` の信号に加えます。`option` と `set` は、その後の解析の
   [オプション](#control-ブロックでオプションを変える)（`temp` など）を変えます。[変数、関数、ジャンプ](#control-ブロックで変数と関数を使う)と、
   [プロットとテキストのファイル](#control-ブロックでプロットとファイルを扱う)には、別の節があります。`plot` はログに記録するだけです。
@@ -2227,6 +2229,7 @@ meas ac fc when g=-3
 | `abs(p)`、`sqrt(p)`、`exp(p)` など | 各点での関数の値 |
 | `mag(h)`、`db(h)`、`ph(h)`、`real(h)`、`imag(h)` | AC での大きさ、その 20 log10、位相（ラジアン）、実部、虚部。`magnitude`、`phase`、`re`、`im` とも書けます |
 | `cph(h)` | 2π の跳びのない位相 |
+| `group_delay(h)` | 群遅延（秒）、−dφ/dω。例 `print group_delay(v(out))` |
 | `conj(h)`、`j(h)` | 共役と、h の i 倍 |
 
 - **式の中の数の変数**は、`let` を実行したときの値で計算します。`let p = k*v(a)` の後で `k` を変えても、`p` は変わりません。
@@ -2277,8 +2280,10 @@ fourier 1k v(out)
 | --- | --- |
 | `linearize`、`linearize v(b) p` | 直前の過渡解析を、TSTART、TSTART + TSTEP、… と TSTOP までの時刻の値にする（直線で補間）。すべての信号と `let` の波形か、名指したもの |
 | `fft v(b) p v(a)-v(b)` | 信号、変数、式のスペクトル |
+| `psd 5 v(b)` | 電力密度（V²/Hz）。それぞれの値は 5 本の線の平均。全体の電力とその平方根も表示する |
+| `spec 0 5k 50 v(b)` | 0、50 Hz、… 5 kHz の周波数でのスペクトル |
 | `fourier 1k v(b)` | 最後の 1 周期について、1 kHz の高調波の表を表示する。[`.FOUR`](#ディレクティブ) と同じ |
-| `set specwindow=blackman` | 次からの `fft` の窓（下の表） |
+| `set specwindow=blackman` | 次からの `fft`、`psd`、`spec` の窓（下の表） |
 | `set nfreqs=20` | 次からの `fourier` の、平均を含めた行の数。この例では 19 次まで。書かなければ 10 |
 
 - **結果は新しいプロットになり、**続きのコマンドはそれを読みます。`tran1` の後の `linearize` は `tran2` を、その後の `fft` は `sp2` を
@@ -2286,15 +2291,20 @@ fourier 1k v(out)
 - **スペクトル**は、N 点から、0 Hz から 1/(N·TSTEP) おきに N/2 + 1 本の線になります。値は複素数で、大きさは振幅（ピーク値）、
   位相は余弦を基準にしたものです。`SIN(0 2 1k)` なら、大きさは 2、位相は −π/2 です。0 Hz の線は平均です。`print`、`let`、`wrdata`、`write` で、
   AC の結果と同じように `mag(b)`、`db(b)`、`ph(b)`、`vdb(b)`、`frequency` を使えます。スペクトルにあるのは、`fft` に書いた信号だけです。
+- **`psd`** は、`fft` の線を 2 乗したものです。値の和に線の間隔を掛けると、窓を掛けた波形の 2 乗平均になります。窓が `none` なら、振幅 2 V の正弦波の
+  `psd 1` の合計は 2 V² です。ngspice-47 は、線の間隔を N 分の 1 ほど広く取るので、値が違います（100 点で 1〜3 %。平均を取ると、最初の数本ではもっと違います）。また、値を複素数で書きます。
+- **`spec`** の周波数の間隔は、過渡解析の長さの逆数以上なら自由です。その長さにわたって台形則で積分します。`fft` の線の間の周波数や、少数の周波数を調べるときに
+  使います。書いた周波数から始まり、位相は `fft` と同じです。ngspice-47 は、間隔の整数倍の周波数から始め、位相の符号が逆です。振幅は同じです。
+- **測定：** `meas sp fmax max_at vm(b)` のように、`sp` の結果と同じに測れます。
 - **周期のちょうど整数倍**にすると、高調波が 1 本の線に乗ります。例の 0〜9.995 ms の点は、1 kHz のちょうど 10 周期分です。10 ms まで
   にすると 1 点多くなり、高調波の一部が隣の線に漏れます。窓を使うと、この漏れが小さくなります。
-- **時刻が等間隔でなければ、スペクトルは計算しません。** `linearize` を使うように警告します。固定刻みの過渡解析でも、電源の波形の
+- **時刻が等間隔でなければ、スペクトルは計算しません。** `psd` と `spec` も同じです。`linearize` を使うように警告します。固定刻みの過渡解析でも、電源の波形の
   縁に計算点が加わるので、等間隔とは限りません。ngspice-47 は、メッセージを出さずに、どんな時刻も等間隔とみなします。
 - **`linearize` の時刻**は、その前の `let lin-tstart=1m`、`let lin-tstop=5m`、`let lin-tstep=2u` で、`tran` の値から変えられます。
   TSTOP を超える点はありません。ngspice-47 は刻みの数を四捨五入するので、超えることがあります。
 - このようなプロットについて表示するのは、コマンドで求めた表と測定だけです。`-o`、`--raw-out`、`--wav-out` のファイルに入るのは、元の
   過渡解析だけです。プロットは `write` で書けます。
-- **使えないもの：** スペクトルの `meas`、`psd`、`spec`、`fourier` の変数 `polydegree`。
+- **使えないもの：** `fourier` の変数 `polydegree`。
 
 | 窓（`specwindow`） | 使いどころ |
 | --- | --- |
@@ -2305,7 +2315,64 @@ fourier 1k v(out)
 | `flattop` | 2 本の線の間の周波数にある成分の振幅 |
 | `gaussian` | 次数は `set specwindoworder=3` のように 2 以上で決める。書かなければ 2。振幅は、次数 2 では 0.7 % 小さく、3 以上では最大 4 % 大きくなる |
 
-窓は、線の振幅を保ち、隣の線に広げます。値、窓、プロットの名前は ngspice-47 と同じです（2026-12-27 に実行）。
+窓は、線の振幅を保ち、隣の線に広げます。上に違いを書いていないところは、値も、窓も、プロットの名前も ngspice-47 と同じです（2026-12-27 に実行）。
+
+### `.control` ブロックで雑音や S パラメータの結果を使う
+
+`noise`、`tf`、`pz`、`sens`、`sp`、`disto` の結果には、それぞれの名前があります。`print`、`let`、`if`、`echo $&x`、`display`、`wrdata`、`write` で
+読めます。
+
+```spice
+増幅回路の雑音と利得
+V1 in 0 DC 0.65 AC 1
+VCC vcc 0 5
+R1 in b 1k
+RC vcc out 1k
+Q1 out b 0 npn
+.model npn NPN(IS=1e-15 BF=100 CJC=2p CJE=5p TF=0.3n)
+.control
+tf v(out) V1
+print transfer_function
+noise v(out) V1 dec 10 10 100k 1
+let share = (onoise_total_r1/onoise_total)^2
+echo input noise $&inoise_total V, and R1 makes $&share of its power
+pz in 0 out 0 vol pol
+let corner = -real(pole(1))/(2*pi)
+echo first pole at $&corner Hz
+.endc
+.end
+```
+
+利得は −2.984、入力換算の雑音は 1.468 µV で、その電力の 0.769 を R1 が出しています。最初の極は 230 MHz にあります。
+
+| コマンド | プロット | 結果 |
+| --- | --- | --- |
+| `noise v(out) V1 dec 10 10 100k` | `noise1` | `frequency` ごとの密度 `onoise_spectrum` と `inoise_spectrum` |
+| | `noise2` | 合計 `onoise_total` と `inoise_total`。今のプロットはこちらになるが、密度の名前も読める |
+| `tf v(out) V1` | `tf1` | `transfer_function`、`output_impedance_at_v(out)`、`v1#input_impedance` |
+| `pz in 0 out 0 vol pz` | `pz1` | `pole(1)`、`pole(2)`、…、`zero(1)`、…。複素数で、単位は s⁻¹ |
+| `sens v(out)` | `sens1`（出力ごとに 1 つ） | 素子の値とパラメーターについての微分。`r1`、`v1`、`q1:bf`、`m1_w` |
+| `sens v(out) ac dec 10 1 1k` | `sens1` | 同じものの `frequency` ごとの値（複素数）と、電源の `v1_acmag`、`v1_acphase` |
+| `sp dec 10 1Meg 1G` | `sp1` | ポートの組ごとの `S_2_1`、`Y_2_1`、`Z_2_1`。`frequency` ごとの複素数 |
+| `disto dec 10 1k 1Meg` | `disto1`、`disto2` | 2 次と 3 次の高調波の `v(out)`、`i(V1)` など。`f2overf1` を書くと、f1+f2、f1−f2、2f1−f2 の 3 つのプロット |
+
+- **雑音のうち 1 つの素子の分**は、密度では `onoise_r1` と `inoise_r1`、合計では `onoise_total_r1` です。トランジスタの中の分は
+  `onoise_total_q1_ic`、`_ib`、`_1overf` です。それぞれの 2 乗を足すと、全体の 2 乗になります。名前を書けばいつでも読めます。`display` と `all` の一覧に入るのは、
+  `noise v(out) V1 dec 10 10 100k 1` のように、最後に数を書いたときです。
+- **S パラメータ**は、AC の結果と同じように `db(S_2_1)`、`vdb(S_2_1)`、`ph(S_1_1)`、`group_delay(S_2_1)` と書けます。`meas sp` は、AC と同じ規則で測ります。
+
+  ```text
+  sp dec 50 10Meg 1G
+  let loss = db(S_2_1)
+  meas sp fc when loss=-3
+  ```
+- **名前は、そのプロットのものです。** ほかの解析の後では `tf1.transfer_function` と書くか、`setplot tf1` で戻ります。
+- **`sp` のコマンドは、書いた数だけ実行します。** Touchstone のファイルに入るのは最後の結果です。`wrs2p` なら、[それぞれを書けます](#touchstonesp)。
+- **ngspice-47 との違い：** 雑音の合計は、`.NOISE` の行と同じく、点の間の電力を正確に積分した値です。ngspice-47 の値とは違い、
+  利得が周波数で変わる[ある例](../KNOWN_ISSUES.ja.md#解析)では、`inoise_total` が 26 % 違います。
+  `sens` にあるのは、ここの表のパラメーターだけです。`sp` には、雑音のパラメーター（`NF`）と電圧はありません。
+
+ほかは、名前も値も ngspice-47 と同じです（2026-12-27 に実行）。
 
 ### `.control` ブロックで波形の一部を使う
 
@@ -2558,6 +2625,8 @@ print line t50 > t50.txt
 | `print unknown1.all`、`print tran1.all` | そのプロットの全部の変数、その解析の全部の信号 |
 | `set curplottitle = "R1 = 1k"`、`set curplotname = Corners` | プロットの題名と種類を決める。[`write`](#control-ブロックの-raw-ファイルwrite) のファイルにも入る |
 | `display` | プロットの信号と変数を、長さと一緒に並べる |
+| `setscale p` | プロットの時刻、周波数、掃引する値の代わりに、`p` を目盛りにする。`setscale time` で元に戻る。`setscale` だけなら、今の目盛りの名前を表示する |
+| `settype power p` | `display` と `write` での `p` の量の種類。`voltage`、`current`、`power`、`decibel`、`impedance`、`time` など。知らない種類を書くと、警告に一覧が出る |
 | `print line v(out) t50` | 1 つを 1 行に書く。例 `t50 = ( 6.9e-07 7.2e-07 )` |
 | `print col v(out) i(V1)` | 1 つを 1 列にした表 |
 | `echo text > notes.txt`、`print v(out) >> notes.txt` | ファイルに書く、ファイルに加える。`display` でも使える |
@@ -2566,6 +2635,10 @@ print line t50 > t50.txt
 
 - **変数のプロットの波形は、それぞれ自分の時刻を持ちます。** 繰り返しの中の `let {$p}.r{$k} = v(out)` で、長さの違う結果を集められます。
   `write` は、時刻の組ごとに、raw ファイルの中のプロットを分けます。このようなプロットから `wrdata` と `write` を使うには、その前に解析が要ります。
+- **`setscale v(in)` の後**は、`print` と `wrdata` の最初の列と、`write` の最初の変数が `v(in)` になります。`meas ... when v(out)=1` は、そのときの `v(in)` の値を返します。
+  `deriv(v(out))` は `v(in)` に対する傾きで、`integ()` と範囲 `v(out)[[0.5,1]]` も `v(in)` を使います。`fft`、`psd`、`spec`、`fourier`、`linearize` は、時刻のままです。
+  目盛りは実数で、点の数がプロットと同じでなければなりません。`meas` では、増え続けるか、減り続けるかのどちらかでなければなりません。
+  ngspice-47 では、`meas` の `from=` と `to=` だけは元の目盛りの値です。
 - **`destroy` と `unlet` は、出力を取り消しません。** その解析の表とファイルは、そのまま書きます。`unlet` が忘れるのは変数だけです。
   ngspice-47 では、解析の信号も消えます。
 - **`>` のファイルの規則は、[`wrdata`](#表のファイルwrdata) と同じです。** 書けるのは、プログラムを起動したフォルダーとその下だけです。`.TEMP` と
@@ -2760,7 +2833,7 @@ wrdata gain.txt vdb(out) v(out)/v(in)
 - **書けるのは、プログラムを起動したフォルダーと、その下だけです。** 絶対パス、`..`、隠しファイルの名前（`.x`）、外へ出るシンボリック
   リンク、ネットリスト自身は、警告して断り、解析は続けます。このファイルの名前を決めるのはネットリストで、それは人からもらったものかも
   しれないからです。ngspice-47 はどこにでも書きます。フォルダーは、先に作っておきます。同じ名前のファイルは上書きします。
-- `wrdata` は、`op`、`dc`、`tran`、`ac`、`noise`、`run` の後に書きます。`run` の後では、ngspice の順番（AC、DC、動作点、過渡解析、
+- `wrdata` は、どの解析の後にも、`run` の後にも書けます。`run` の後では、ngspice の順番（AC、DC、動作点、過渡解析、
   ノイズ）で最後の解析を使います。ほかの解析なら、前に `setplot ac1` のように書きます。
 - `noise` の後の信号は `onoise_spectrum` と `inoise_spectrum` です。`onoise_total` と `inoise_total` は別のファイルに書きます。
   ngspice では、初めの 2 つに `setplot noise1` が要ります。
@@ -2773,7 +2846,7 @@ wrdata gain.txt vdb(out) v(out)/v(in)
 ### control ブロックの raw ファイル（`write`）
 
 `.control` ブロックのコマンド `write <ファイル> <信号> ...` は、直前の解析の信号を SPICE3 raw ファイルに書きます。波形ビューアー、
-ngspice の `load` コマンド、スクリプトで読むためのものです。
+ここと ngspice の [`load`](#raw-ファイルを基準にして比べるload) コマンド、スクリプトで読むためのものです。
 
 ```spice
 .control
@@ -2792,8 +2865,9 @@ write both.raw v(out) tran1.v(out)
 - **プロットと、信号の名前と量の種類は、ngspice-47 と同じです**（2026-12-27 に実行）。そのため、`--raw-out` のファイルとは違います。
   `Title` はネットリストのタイトルです。DC スイープの最初の変数は、`v(v-sweep)`、`i(i-sweep)`、`res-sweep`、`temp-sweep`、または
   パラメーターの名前です。AC の値は複素数です。プロットの名前は、`Operating Point`、`DC transfer characteristic`、
-  `Transient Analysis`、`AC Analysis`、`Noise Spectral Density Curves`、`Integrated Noise` で、`linearize` と `fft` の後では
-  `Transient Analysis (linearized)` と `Spectrum` です。このファイルは
+  `Transient Analysis`、`AC Analysis`、`Noise Spectral Density Curves`、`Integrated Noise`、`Transfer Function`、`Pole-Zero Analysis`、
+  `Sensitivity Analysis`、`SP Analysis`、`DISTORTION - 2nd harmonic` などで、`linearize`、`fft`、`psd` の後では
+  `Transient Analysis (linearized)`、`Spectrum`、`PSD` です。このファイルは
   ngspice-47 で読み込めます。
 - **式と `let` の変数の量の種類は `notype` です。** 変数は、付けた名前のまま書きます。ngspice-47 は、どちらも中身から決めます。
   `let g = db(v(out))` は `decibel`、`v(in)*i(V1)` は `power` で、`let u = v(in)` は `v(u)`、量は `voltage` になります。
@@ -2806,6 +2880,30 @@ write both.raw v(out) tran1.v(out)
 - 書ける場所、`write` を書ける解析、解析にない信号、`.TEMP` と `.STEP` で付く終わりは、[`wrdata`](#表のファイルwrdata) と同じです。
   `--raw-out` と `--raw-binary-out` のファイルも断ります。最初の解析より前では何も書きません。ngspice-47 は、そこで定数を書きます。
 
+### raw ファイルを基準にして比べる（`load`）
+
+`.control` ブロックのコマンド `load <ファイル> ...` は、raw ファイルを読みます。`write`、`--raw-out`、`--raw-binary-out`、ngspice のどのファイルでもかまいません。
+前の回路の結果や測定値と比べるときに使います。
+
+```spice
+.control
+load ref.raw
+tran 10n 1m
+let d = v(out) - tran1.v(out)
+let worst = vecmax(abs(d))
+echo the largest difference is $&worst V
+.endc
+```
+
+- **ファイルの中のプロットは、1 つずつここのプロットになります。** 名前の付け方は ngspice-47 と同じで、`Transient Analysis` なら `tran1`、`AC Analysis` なら `ac2` のようになります。
+  出力に `load ref.raw: tran1 is Transient Analysis, 1001 points` と表示します。最後のものが、今のプロットになります。
+- **信号の名前は、ファイルの中の名前です。** 回路に同じ名前がなくてもかまいません。`v(out)`、`out`、`vdb(out)`、`v(out,in)`、`time` と、その式を、解析の結果と同じように
+  使えます。`display`、`meas`、`setscale`、`wrdata`、`write`、`fft`、`psd`、`spec`、`fourier` も使えます。`linearize` だけは、ネットリストの過渡解析にしか使えません。
+- **`v(out) - tran1.v(out)` には、同じ数の点が要ります。** 基準のファイルは、同じ刻みで書くか、`linearize` の後に書いてください。
+- **同じ実行で書くファイルは読めません。** ファイルを書くのは、すべてのコマンドの後だからです。同じ信号のあるプロットを、警告で示します。ngspice-47 は、その場で書きます。
+- raw ファイルでないものと、途中で切れたものは、警告して読みません。続きのコマンドは実行します。LTspice のファイルは形式が違うので、読みません。
+- `load` があって、解析が 1 つもなければ、解析は実行しません。ファイルを読んで表示するだけのネットリストも書けます。
+
 ### Touchstone（`.SP`）
 
 N ポートの回路のファイル `<base>.s<N>p` です（`circuit.s2p` など）。`<base>` は AC の CSV と同じで、`.TEMP` と
@@ -2814,6 +2912,9 @@ N ポートの回路のファイル `<base>.s<N>p` です（`circuit.s2p` など
 行ごとに書きます。すべてのポートの Z0 が同じなら、バージョン 1 の形式です。Z0 の異なるポートが
 あるときは、ポートごとの抵抗を `[Reference]` の行に書くバージョン 2.0 の形式になります。こちらは読めない
 ツールもありえます。
+
+`.control` ブロックのコマンド `wrs2p <ファイル>` は、直前の `sp` の結果（2 ポート）を、このファイルに書きます。名前がなければ `s_param.s2p` です。書ける場所は
+[`wrdata`](#表のファイルwrdata) と同じです。基準の抵抗は、ポートのものです。ngspice-47 では、変数 `Rbase` の値です。
 
 ### モンテカルロの CSV（`.MC`）
 

@@ -313,12 +313,11 @@ document also lists differences not decided there.
   (run on 2026-11-29).
 - **A `.control` block runs `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`,
   `noise`, `disto`, `sp` and `run` in its order,** each with the device settings at that
-  command. `let` and the expressions of the other commands cannot read the results of `noise`, `sp`, `tf`, `pz`, `sens` and
-  `disto`; `wrdata` and `write` take those of `noise`. `plot` is logged and not used, commands that the program does not know, such as `psd`, `spec`, `load` and
-  `setscale`, are named in a warning, and `quit` and `exit` end the block. `shell` is left out on purpose, as it runs programs.
+  command. `plot` is logged and not used, commands that the program does not know, such as `show`, `listing` and
+  `rusage`, are named in one warning each, and `quit` and `exit` end the block. `shell` is left out on purpose, as it runs programs.
   [Other differences](docs/REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block) from ngspice-47 are in the manual. ngspice-47 runs the analysis lines of the netlist after the
   block in every case; here they are not run after a `run`, nor those of an
-  analysis that the block has as a command. Of several `sp` only the last is run.
+  analysis that the block has as a command.
 
 ## Analyses
 
@@ -405,7 +404,7 @@ says otherwise.
   for an RC low-pass of 1 kOhm and 1 uF from 10 Hz to 100 kHz (5 points per
   decade) the spectrum is sqrt(4kTR) at every point in both, and this
   program gives 1.28742e-6 V, the analytic value, where ngspice-45.2
-  prints 1.619906e-6 V (run 2026-11-28). `onoise_total` and the spectra
+  prints 1.619906e-6 V (run 2026-11-28), and so does ngspice-47 (run 2026-12-27). `onoise_total` and the spectra
   agree.
 - **`.WCASE` looks at the limits of the parameters and at their nominal values
   only.** An output that peaks between them goes further than the printed worst
@@ -695,6 +694,6 @@ Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
 - **Large files.** Four source files have more than 2000 lines (counted on
-  2026-12-27 at `947d53b`): `tests/unit/test_parser.cpp` (4552),
-  `src/parser/control_commands.cpp` (3347), `src/circuit/circuit_graph.cpp` (2554)
-  and `src/parser/directives.cpp` (2068).
+  2026-12-27 at `a60c7c2`): `tests/unit/test_parser.cpp` (4552),
+  `src/parser/control_commands.cpp` (3876), `src/circuit/circuit_graph.cpp` (2554)
+  and `src/parser/directives.cpp` (2075).

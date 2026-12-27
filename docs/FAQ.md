@@ -198,6 +198,8 @@ The first line of the file holds the names, and the others the time and the two 
 | --- | --- |
 | the harmonics of one frequency, and the THD | `.FOUR 1k v(out)`, or `fourier 1k v(out)` in a `.control` block |
 | every frequency | `linearize` and then `fft v(out)` in a `.control` block, after `tran` |
+| a few frequencies, or some between those of `fft` | `linearize` and then `spec 0 5k 50 v(out)` |
+| the power density in V²/Hz | `linearize` and then `psd 1 v(out)` |
 
 This one takes the spectra of a square wave of 1 kHz and of the output of a
 filter with its corner at 1 kHz:

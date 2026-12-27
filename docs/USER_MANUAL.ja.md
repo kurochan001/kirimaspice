@@ -213,7 +213,7 @@ C1 out 0 1u
 | 波形にどんな高調波があるか | `.FOUR` | [方形波の高調波](../examples/README.ja.md#方形波の高調波) |
 | 波形にどんな周波数が含まれるか | `.control` と `linearize`、`fft` | [方形波のスペクトル](FAQ.ja.md#波形のスペクトルはどうすれば求められますか) |
 | トランジスタの `gm` や `vth` の値、必要な幅 | `.OP`、`@m1[gm]` | [gm/ID から幅を決める](../examples/README.ja.md#gmid-からトランジスタの幅を決める) |
-| 雑音の大きさ | `.NOISE` | [フィルタの熱雑音](../examples/README.ja.md#フィルタの熱雑音) |
+| 雑音の大きさと、それを出す素子 | `.NOISE`、`.control` の `noise` | [フィルタの熱雑音](../examples/README.ja.md#フィルタの熱雑音)、[素子ごとの分](REFERENCE_MANUAL.ja.md#control-ブロックで雑音や-s-パラメータの結果を使う) |
 | 増幅器のひずみの大きさ | `.DISTO` | [増幅器のひずみ](../examples/README.ja.md#増幅器のひずみ) |
 | 回路は振動するか、その速さ | `.PZ` | [RLC のステップ応答](../examples/README.ja.md#rlc-のステップ応答) |
 | 電力、平均、最大値、それが部品でどう変わるか | `.control` と `let` | [結果を使って計算する](#結果を使って計算する) |
@@ -312,7 +312,11 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 | 自分の関数を作る | `define last(x) x[length(x)-1]` |
 | 部品の値を乱数で決める | `alter R1 = 1k*(1+0.05*sgauss(0))` |
 | AC で利得を dB で求める | `print db(v(out)/v(in))` |
-| 過渡解析の高調波やスペクトルを求める | `fourier 1k v(out)`。または `linearize`、`fft v(out)`、`print db(v(out))` |
+| 過渡解析の高調波やスペクトルを求める | `fourier 1k v(out)`。または `linearize`、`fft v(out)`、`print db(v(out))`。電力密度は `psd 1 v(out)` |
+| 雑音、利得、極、S パラメータを数として使う | `noise`、`tf`、`pz`、`sp` の後に、`inoise_total`、`transfer_function`、`pole(1)`、`db(S_2_1)` |
+| 2 ポートの帯域を求める | `let g = db(S_2_1)`、`meas sp fc when g=-3` |
+| 前の結果や測定値と比べる | `load ref.raw`、解析の後に `v(out) - tran1.v(out)` |
+| ある信号を、別の信号に対して並べる | `setscale v(in)`、`print v(out)` |
 | 条件で分け、繰り返す | `if x > 1`、`while`、`repeat 5`、`foreach r 1k 2k` |
 | 素子、モデルのカード、ネットリストのパラメーターを変える | `alter R1 = 2k`、`altermod nm vto=0.6`。パラメーターは `alterparam rv=2k` の後に `reset` |
 | 温度など、オプションを変える | `option temp=125 reltol=1e-4` |
@@ -327,7 +331,8 @@ RL = 2k: 0.00555555 W and 1 V after 2.37866e-05 s
 [パラメーターの変更](REFERENCE_MANUAL.ja.md#control-ブロックでパラメーターを変える)、
 [オプションの変更](REFERENCE_MANUAL.ja.md#control-ブロックでオプションを変える)、
 [変数と関数](REFERENCE_MANUAL.ja.md#control-ブロックで変数と関数を使う)、[プロットとファイル](REFERENCE_MANUAL.ja.md#control-ブロックでプロットとファイルを扱う)、
-[表のファイル](REFERENCE_MANUAL.ja.md#表のファイルwrdata)、[raw ファイル](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)。
+[表のファイル](REFERENCE_MANUAL.ja.md#表のファイルwrdata)、[raw ファイル](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)、[`load`](REFERENCE_MANUAL.ja.md#raw-ファイルを基準にして比べるload)、
+[雑音、利得、S パラメータ](REFERENCE_MANUAL.ja.md#control-ブロックで雑音や-s-パラメータの結果を使う)。
 
 ### すべての解析を繰り返す
 

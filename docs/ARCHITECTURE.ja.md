@@ -85,7 +85,9 @@ flowchart LR
 | `solvers/output_signal` | `v(a,b)`、`i(V1)`、`@M1[gm]` のような出力を読み、解の中からその値を取り出す |
 | `solvers/operating_point_table` | トランジスタとダイオードの動作点の値 |
 | `solvers/fourier_analyzer` | 信号の高調波とその表。`.FOUR` とコマンド `fourier` に使う |
-| `solvers/spectrum` | 等間隔の時刻への変換（`EvenTimes`）、窓、スペクトル（`Spectrum`）。コマンド `linearize` と `fft` に使う |
+| `solvers/spectrum` | 等間隔の時刻への変換（`EvenTimes`）、窓、スペクトル（`Spectrum`）。コマンド `linearize`、`fft`、`psd`、`spec` に使う |
+| `solvers/named_results` | 雑音、`.TF`、`.PZ`、`.SENS`、`.SP`、`.DISTO` の結果とファイルの中の結果を、名前の付いた信号として、コマンドに渡す（`NamedResults`） |
+| `output/raw_plot_reader` | raw ファイルの中のプロット。コマンド `load` に使う（`read_raw_plots`） |
 | `measure/analysis_measures` | 解析の測定。出力にも、`.control` ブロックのコマンドにも使う |
 
 ## プログラムの 1 回の実行
@@ -188,7 +190,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
    読み直した回路を使います）。結果は `AnalysisRequest::result` に残り、プログラムは後で、計算し直さずにそこから出力を書きます。
    `wrdata` と `write` も同じで、解析に `DataFileRequest` を残し、プログラムがほかの出力と一緒に、表（`output::write_data_table`）か
    プロット（`output::write_raw_plot`）を書きます。
-   `linearize` と `fft` は、このような結果から別の結果を計算し（`solvers::EvenTimes`、`solvers::Spectrum`）、独立した要求として
+   `linearize`、`fft`、`psd`、`spec` は、このような結果から別の結果を計算し（`solvers::EvenTimes`、`solvers::Spectrum`）、独立した要求として
    残します（`AnalysisRequest::derived`）。プログラムは、これについては解析を実行しません。
 
 ```mermaid
