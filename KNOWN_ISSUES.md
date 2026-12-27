@@ -416,13 +416,11 @@ says otherwise.
   only if the output has a single one within the bounds; start from other values
   to look for others. `BOBYQA` and `NELDERMEAD` take no `CONSTRAINT`.
   The optimum is printed and does not change the results of the other analyses.
-- **The operating point of some differential pairs of JFETs is not found,** and the program ends with
-  `DC analysis failed to converge`. Of 1200 pairs on a JFET as the current source, with random cards and supplies of
-  ±15 V, this happened with 20 for cards of level 2 and with 121 for the same cards read as level 1 (run 2026-12-27 with `RELTOL=1e-9`).
-  ngspice-47 finds the operating point of the 20, and of the 40 that were run there of the 121. In the
-  case examined, Newton's iteration goes round through the same three states, one of them with both transistors cut
-  off. A `.NODESET` for the node of the two sources helped in 19 of the 20. Level 2 limits the steps of the gate voltages as SPICE does
-  for a FET, without which 101 fail; level 1 limits only its gate junctions.
+- **The operating point of some amplifiers with positive feedback is not found,** and the program ends with
+  `DC analysis failed to converge`. Of 3600 direct-coupled amplifiers of two to eight bipolar transistors with random values,
+  14 fail (run 2026-12-27). All have an even number of stages and a resistor from the output to the input. Gmin stepping comes to a conductance
+  that it does not pass even in steps of 0.1 %; that the solution it follows ends there is likely, but not confirmed. ngspice-47 solves all 14.
+  A `.NODESET` for one node, such as the output, near its voltage helps in each of them.
 
 ## Device models
 

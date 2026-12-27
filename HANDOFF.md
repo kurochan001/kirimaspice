@@ -4,7 +4,7 @@
 
 ## 検証
 
-- `python3 tools/local_ci.py` は `b38fbd0` で 2,453 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-27）。
+- `python3 tools/local_ci.py` は `4661d8b` で 2,457 件すべて成功。既知の失敗・スキップ・無効は各 0 件（macOS、ngspice 47、2026-12-27）。
 - v0.0.3 の [GitHub CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) は、GCC と Clang の両方で成功。ngspice がないため 1 件をスキップする。ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は 2,424 件すべて成功。
 
 ## 12月20日版の残件の結果
@@ -44,13 +44,14 @@
 | スペクトル：`linearize`、`fft`、`fourier`、窓 | `1c6325c` |
 | `save` | `5f79260` |
 | JFET の `LEVEL=2`（Parker と Skellern のモデル）と、対応していないレベルのエラー | `1554815`、`b38fbd0` |
+| JFET の差動対の動作点：ゲート電圧の制限と、Gmin ステッピングの段の分割 | `e811bf7`、`4661d8b` |
 
 ## 次の候補
 
 | 項目 | 状態 |
 | --- | --- |
 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
-| JFET の差動対の動作点 | レベル 1 の JFET にもゲート電圧の制限を入れ、それでも残る失敗の原因を調べる（[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析)） |
+| 正帰還のある増幅器の動作点 | Gmin ステッピングが途中で進めなくなる回路。ngspice-47 では求まる（[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析)） |
 | SCR と TRIAC の、保持電流より下での式 | 保留。モデル式を決めてから着手する |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。

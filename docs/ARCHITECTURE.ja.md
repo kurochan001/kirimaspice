@@ -381,6 +381,7 @@ flowchart TD
 `PSEUDO_TRANSIENT=1` のときは、それが失敗すると疑似過渡法に切り替えます（既定では切り替えません）。
 これらが失敗すると、`OP_FALLBACK=0` でなければ、`solve_with_fallback` が gmin ステッピング、次に電源ステッピングを試します。
 それでも反復が落ち着かないときは、10 mS から 1 桁ずつ下げる gmin ステッピングを試します。
+失敗した段は、最後に収束した段から半分だけ進めてやり直します。
 gmin ステッピングと動的 gmin は、グラウンドへのシャントを除いた回路の求解で終わるので、グラウンドへの
 経路のない回路は、これらがあってもなくても失敗します。
 
@@ -408,11 +409,12 @@ gmin ステッピングと動的 gmin は、グラウンドへのシャントを
   反復がもう 1 回要るときはそれが次の系になります。残差の和と手元の LU 因子から、次の反復で動く量を求め、
   それで合否を決めます（[規則](SOLVER_ALGORITHMS.ja.md#収束を判定する)）。
 - **制限。** Newton 法の一歩全体は制限しません。SPICE と同じく、デバイスが自分の電圧を制限します。
-  ダイオード、バイポーラトランジスタ（NPN と PNP）、JFET のゲート接合、レベル 1 と 3 の MOS のバルク接合は、反復の間に接合電圧が動く幅を
+  ダイオード、バイポーラトランジスタ（NPN と PNP）、レベル 1 と 3 の MOS のバルク接合は、反復の間に接合電圧が動く幅を
   制限し（`core::limit_junction_step`。SPICE と同じです）、IGBT は V<sub>CE</sub> を SPICE3 の FET の
   V<sub>DS</sub> の規則で制限します（`core::limit_fet_drain_step`）。レベル 1 と 3 の MOSFET、BSIM4、MESFET は、V<sub>GS</sub> を
   SPICE3 の FET のゲートの規則で（`core::limit_fet_gate_step`）、V<sub>DS</sub> をドレインの
-  規則で制限します。レベル 2 の JFET は、V<sub>GS</sub> と V<sub>GD</sub> をゲートの規則で制限します。3 つの MOSFET は `core::limit_fet_steps` を共有し、逆モードでは V<sub>GS</sub> の代わりに
+  規則で制限します。どちらのレベルの JFET も、V<sub>GS</sub> と V<sub>GD</sub> を、
+  接合の規則、その逆バイアス側の規則、ゲートの規則で制限します（`core::limit_jfet_gate_step`）。3 つの MOSFET は `core::limit_fet_steps` を共有し、逆モードでは V<sub>GS</sub> の代わりに
   V<sub>GD</sub> を制限します。レベル 3 のチャネルは、接合で制限した V<sub>BS</sub> を使います。また、V<sub>DSAT</sub> の上から下への変化は、
   中点がまだ上にあれば中点で評価します。`KAPPA` があると、電流がそこで平方根で増えるためです
   （`limit_saturation_step`）。BSIM4 が制限するのは

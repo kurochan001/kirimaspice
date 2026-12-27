@@ -2491,7 +2491,7 @@ tran 10n 1m
 | `LTE_ABSTOL`、`LTE_RELTOL` | 1e-6、1e-3 | ノード電圧の局所打ち切り誤差の許容。`LTE_RELTOL` は電荷と磁束にも使う（`ADAPTIVE_STEP=1` のときだけ） |
 | `ERROR_EST`、`ERRMETHOD` | `pc` | ノード電圧の誤差の見積もり方。`predictor_corrector`/`pc`/`dvdt` は使っている公式の誤差、`physical`/`charge`/`embedded` は次数の低い公式でもう 1 回解いた解との差（点が増え、1 歩の計算量は 2 倍）、`combined`/`both` は大きい方（[比較](SOLVER_ALGORITHMS.ja.md#誤差を予測して刻みを決める)、`ADAPTIVE_STEP=1` のときだけ） |
 | `GMIN_STEPPING` | 0 | 1 で gmin ステッピングを有効にする。そのコンダクタンスなしの求解で終える |
-| `GMIN_STEPS`、`GMIN_START`、`GMIN_END` | 5、1e-6、1e-12 | その段数と範囲 |
+| `GMIN_STEPS`、`GMIN_START`、`GMIN_END` | 5、1e-6、1e-12 | その段数と範囲。失敗した段の前には、もっと小さい段を入れる |
 | `SOURCE_STEPPING` | 0 | 1 でソースステッピングを有効にする |
 | `SOURCE_STEPS`、`SOURCE_START` | 10、0.01 | その段数と最初の割合 |
 | `DYN_GMIN` | 0 | 1 で動的 gmin を有効にする。収束したらそのコンダクタンスを除き、もう一度解く |

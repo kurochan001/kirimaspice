@@ -276,8 +276,11 @@ proposal of 2 V is evaluated at 0.753 V. From 0 V, a proposal of 1 V is evaluate
 near the knee of the exponential, and the iteration climbs from there. The limit depends on the
 previous iterate, so at a converged solution, where the proposal equals the previous voltage, it
 changes nothing. An iteration in which a device limited a voltage is not accepted as converged.
-This rule limits the diode and bipolar transistor junctions, the JFET gate junctions and the MOS bulk junctions of levels 1 and 3. The
-MOSFETs of levels 1 and 3, BSIM4 and the MESFET limit their gate and drain voltages by rules of their own, the JFET of level 2 its gate voltages, and the IGBT its
+This rule limits the diode and bipolar transistor junctions, the JFET gate junctions and the MOS bulk junctions of levels 1 and 3.
+The gate of a JFET also turns its channel off, so two more of SPICE's rules limit it (`core::limit_jfet_gate_step`): a step into reverse bias
+ends at `2 v_old − 1 V`, or at `−v_old − 1 V` from a forward voltage, and a step across `VTO` ends near it, as for any FET. Without them the
+two transistors of a differential pair can turn off together, and the iteration goes round without end. The
+MOSFETs of levels 1 and 3, BSIM4 and the MESFET limit their gate and drain voltages by rules of their own, and the IGBT its
 collector-emitter voltage by the drain rule; the other MOSFET models limit nothing
 ([Architecture](ARCHITECTURE.md#dc-analysis)). `.OPTIONS VOLTAGE_LIMITING=0` turns the limits
 off in every device. [Limiting rules](../include/kirimaspice/core/device_utils.hpp)
@@ -1066,7 +1069,8 @@ circuit needs one solve and one more pass to confirm it. With the diode, the jun
 holds the first iterations near the knee of the exponential, and the solution is the value that
 the transient run above reaches at 2 ms. When Newton's method alone does not converge, Gmin
 stepping and then source stepping are tried, and last Gmin stepping by decades from 10 mS
-(`.OPTIONS OP_FALLBACK=0` turns that off); the other convergence aids run only when
+(`.OPTIONS OP_FALLBACK=0` turns that off). Where a step of Gmin stepping fails, it goes on from the last one that converged by half
+of the way, on the logarithmic scale. The other convergence aids run only when
 `.OPTIONS` asks for them.
 
 A device with [`THERMAL`](REFERENCE_MANUAL.md#self-heating-of-power-devices) heats itself: its heat

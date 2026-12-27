@@ -288,9 +288,8 @@ commit.
   digits (run on 2026-12-18) ([device models](KNOWN_ISSUES.md#device-models)).
 - [x] **The JFET of `LEVEL=2`** (M), the model of Parker and Skellern
   (`devices::JfetLevel2`). A level that is not implemented is an error.
-- [ ] **Limit the gate voltages of the level 1 JFET** (S) as level 2 does
-  (`core::limit_fet_gate_step`), and find why the operating point of some
-  differential pairs is still not found ([analyses](KNOWN_ISSUES.md#analyses)).
+- [x] **The operating point of differential pairs of JFETs** (S): both levels limit the
+  steps of the gate voltages as SPICE does (`core::limit_jfet_gate_step`), and Gmin stepping halves a step that fails.
 - [x] **BSIM4's gm, gds and gmb from analytic derivatives** (M): one
   evaluation of the drain current with `core::Dual` gives the current and
   its derivatives, where central differences took seven. The equations are

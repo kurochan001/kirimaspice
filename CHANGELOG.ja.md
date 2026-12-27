@@ -12,6 +12,9 @@
 - **`LEVEL=2` の JFET のカードを、** ngspice と同じ Parker と Skellern のモデルで計算します。すべての解析で使えます。
   `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`、V(gs) = −1 V、V(ds) = 5 V でのドレイン電流は、ngspice-47 と同じ 2.227 mA です。
   これまでは、警告を出して 2.000 mA としていました。[レベル 2 の JFET のカード](docs/REFERENCE_MANUAL.ja.md#レベル-2-の-jfet-のカード)
+- **動作点の求まる回路が増えました。** JFET の差動対とバイポーラトランジスタの増幅器には、`DC analysis failed to converge` で終わるものが
+  ありました。JFET のゲート電圧が反復の間に動く幅を SPICE と同じく制限し、Gmin ステッピングは、失敗したところから小さい段で続けます。
+  解が複数ある回路では、別の解になることがあります。
 - **`.control` ブロックでスペクトルを求められます。** `linearize` は過渡解析を等間隔の時刻の値にし、`fft v(b)` はスペクトルを
   計算します（窓は `set specwindow=` で 8 種類）。`fourier 1k v(b)` は、`.FOUR` と同じ高調波の表を表示します。値は ngspice-47 と同じです。
   これまでは、警告で名指しするだけでした。

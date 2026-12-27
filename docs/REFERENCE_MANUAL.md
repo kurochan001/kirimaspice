@@ -2884,7 +2884,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `LTE_ABSTOL`, `LTE_RELTOL` | 1e-6, 1e-3 | local truncation error tolerances of the node voltages; `LTE_RELTOL` is that of the charges and fluxes too (only with `ADAPTIVE_STEP=1`) |
 | `ERROR_EST`, `ERRMETHOD` | `pc` | how the error of the node voltages is estimated: `predictor_corrector`/`pc`/`dvdt` as the error of the formula in use, `physical`/`charge`/`embedded` as the difference from a second solution of lower order (more points and twice the work per step), `combined`/`both` as the larger ([comparison](SOLVER_ALGORITHMS.md#estimate-the-error-and-decide-on-a-step), only with `ADAPTIVE_STEP=1`) |
 | `GMIN_STEPPING` | 0 | 1 turns gmin stepping on; it ends with a solve without its conductance |
-| `GMIN_STEPS`, `GMIN_START`, `GMIN_END` | 5, 1e-6, 1e-12 | its steps and range |
+| `GMIN_STEPS`, `GMIN_START`, `GMIN_END` | 5, 1e-6, 1e-12 | its steps and range. Where a step fails, smaller ones are put in |
 | `SOURCE_STEPPING` | 0 | 1 turns source stepping on |
 | `SOURCE_STEPS`, `SOURCE_START` | 10, 0.01 | its steps and starting fraction |
 | `DYN_GMIN` | 0 | 1 turns dynamic gmin on; once converged, it removes its conductance and solves again |

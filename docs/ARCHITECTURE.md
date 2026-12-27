@@ -477,7 +477,8 @@ asks for it, and otherwise `solve_standard`, the Newton loop; with
 off by default). When these fail, `solve_with_fallback` tries gmin
 stepping and then source stepping, unless `OP_FALLBACK=0`. Where the
 iteration still does not settle, it tries gmin stepping by decades from
-10 mS. Gmin stepping and dynamic gmin end with a solve of the
+10 mS. A step that fails is halved, from the last one that converged.
+Gmin stepping and dynamic gmin end with a solve of the
 circuit without their shunt to ground, so a circuit with no path to
 ground fails with them as without them.
 
@@ -517,13 +518,14 @@ ground fails with them as without them.
   ([the rule](SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)).
 - **Limiting.** The Newton step as a whole is not limited; as in SPICE,
   the devices limit their own voltages. The diode, the bipolar
-  transistor (NPN and PNP), the JFET gate junctions and the MOS bulk junctions of levels 1 and 3 limit
+  transistor (NPN and PNP) and the MOS bulk junctions of levels 1 and 3 limit
   how far a junction voltage moves from one iteration to the next
   (`core::limit_junction_step`, as SPICE does), the IGBT limits its V<sub>CE</sub>
   by SPICE3's rule for a FET's V<sub>DS</sub> (`core::limit_fet_drain_step`),
   and the MOSFETs of levels 1 and 3, BSIM4 and the MESFET limit V<sub>GS</sub> by SPICE3's
   rule for a FET's gate (`core::limit_fet_gate_step`) and V<sub>DS</sub> by the
-  drain rule. The JFET of level 2 limits V<sub>GS</sub> and V<sub>GD</sub> by the gate rule. The three MOSFETs share `core::limit_fet_steps`, which limits
+  drain rule. The JFETs of both levels limit V<sub>GS</sub> and V<sub>GD</sub> by the junction rule, its counterpart
+  for reverse bias and the gate rule (`core::limit_jfet_gate_step`). The three MOSFETs share `core::limit_fet_steps`, which limits
   V<sub>GD</sub> in place of V<sub>GS</sub> in reverse mode. Level 3 takes
   V<sub>BS</sub> of its channel from the junction as limited, and evaluates a
   step from above V<sub>DSAT</sub> to below it at its middle, where that is

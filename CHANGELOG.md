@@ -13,6 +13,9 @@ computed as level 1 and is another model now; one with `LEVEL=3` or another leve
 - **JFET cards with `LEVEL=2`** have the model of Parker and Skellern, as in ngspice, in every analysis. With
   `NJF(LEVEL=2 VTO=-3 BETA=0.5m Q=1.8 LFGAM=0.05)`, V(gs) = −1 V and V(ds) = 5 V the drain current is 2.227 mA, that of ngspice-47;
   it was 2.000 mA, with a warning. [JFET cards of level 2](docs/REFERENCE_MANUAL.md#jfet-cards-of-level-2)
+- **More operating points are found.** Some differential pairs of JFETs and some amplifiers of bipolar transistors ended with
+  `DC analysis failed to converge`. The gate voltages of a JFET are now limited between iterations as in SPICE, and Gmin
+  stepping goes on with smaller steps where one fails. A circuit with several solutions can come to another one of them.
 - **Spectra in a `.control` block:** `linearize` gives a transient even times, `fft v(b)` computes its spectrum, with eight windows of
   `set specwindow=`, and `fourier 1k v(b)` prints the harmonics as `.FOUR` does. The values are those of ngspice-47. The commands were named in a
   warning before. [Spectra in a control block](docs/REFERENCE_MANUAL.md#spectra-in-a-control-block)
