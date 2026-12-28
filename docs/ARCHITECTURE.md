@@ -173,7 +173,9 @@ With `--control=stdio`, `analysis::RunControl` speaks [the protocol](RUN_CONTROL
 `solvers::TransientMonitor` of the transients: `TransientSolver` hands it each accepted point once it is ready for the next
 step, and waits until the call returns. So a pause is a call that takes longer, all on one thread, and the end of a run
 is an exception out of it (`solvers::RunStopped`). `RunControl` writes the points into the plot of the binary raw file
-(`output::GrowingRawPlot`) as they come. `std::cout` goes through it too, so results are printed with `std::cout` and never with `stdout`.
+(`output::GrowingRawPlot`) as they come. Within the call, `TransientSolver::change` takes new settings and element values: it checks all of them, applies them,
+and the loop of the steps plans the rest of the run anew. The names of the settings are those of `.OPTIONS`, from the tables in
+`parser/transient_options`, which `.OPTIONS` itself reads. `std::cout` goes through it too, so results are printed with `std::cout` and never with `stdout`.
 
 ## Parser
 
@@ -182,6 +184,7 @@ is an exception out of it (`solvers::RunStopped`). `RunControl` writes the point
 | `netlist_parser.cpp` | the steps below, the lines of subcircuit bodies, a netlist read again for a temperature, `ExpressionEvaluator` |
 | `netlist_text.cpp` | comments, continuation lines, `.INCLUDE`, `.LIB`, `.IF` |
 | `directives.cpp` | the lines that begin with a dot |
+| `transient_options.cpp` | the options of `.OPTIONS` for a transient, as tables, also for changes during a run |
 | `definitions.cpp` | `.MODEL`, `.SUBCKT` |
 | `elements.cpp` | the element lines, with `B` and the source waveforms |
 | `element_words.cpp` | which words of an element line are its nodes, the elements that it names and its model, for the lines of subcircuit bodies and for `inspect` |

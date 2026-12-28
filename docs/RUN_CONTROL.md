@@ -7,7 +7,7 @@ kirimaspice --control=stdio --raw-binary-out=out.raw deck.cir
 ```
 
 With `--control=stdio`, another program sees how far a transient is, reads its
-waveforms while they grow, holds it up and lets it go on, and ends it without losing
+waveforms while they grow, holds it up and lets it go on, changes its settings on the way, and ends it without losing
 the points computed so far. It sends requests to standard input and reads events from
 standard output. This page describes the protocol `kirimaspice.control/1`, which
 is new after 0.0.4. For a circuit that takes part in the simulation of another program, there is the
@@ -35,7 +35,7 @@ The lines in both directions: `>` is what the other program sends, `<` what kiri
 ```text
 < {"event":"started","analysis":"tran","plot":0,"start":0.0,"stop":1.9999999999999998e-05}
 > {"id":1,"method":"hello"}
-< {"id":1,"result":{"schema":"kirimaspice.control/1","tool":{"name":"kirimaspice","version":"0.0.4"},"methods":["hello","status","run","step","pause","pace","finish"]}}
+< {"id":1,"result":{"schema":"kirimaspice.control/1","tool":{"name":"kirimaspice","version":"0.0.4"},"methods":["hello","status","run","step","pause","pace","get","set","finish"],"settings":{…}}}
 < {"event":"paused","reason":"start","time":0.0,"points":1}
 > {"id":2,"method":"run","params":{"until":3e-6}}
 < {"id":2,"result":{"state":"running"}}
@@ -51,7 +51,7 @@ The lines in both directions: `>` is what the other program sends, `<` what kiri
 < {"event":"finished","reason":"end","exit":0}
 ```
 
-At each `paused`, `out.raw` is a complete raw file with that number of points.
+The `settings` of `hello` are [below](#settings-during-a-run). At each `paused`, `out.raw` is a complete raw file with that number of points.
 
 ## States
 
@@ -86,12 +86,14 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
 
 | Method | `params` | Effect |
 | --- | --- | --- |
-| `hello` | | gives `schema`, the `tool` with its version, and the `methods` that this version knows |
+| `hello` | | gives `schema`, the `tool` with its version, and the `methods` and [`settings`](#settings-during-a-run) that this version knows |
 | `status` | | gives the `analysis` in progress and its `plot`, the `time` and `points` of a transient, and the `pace`. The raw file then has these points |
 | `run` | `until`: a time in seconds | goes on, up to the first point at or after `until`. Without it, to the end |
 | `step` | `count`: 1 without it | goes on for this number of steps |
 | `pause` | | pauses at the next point |
 | `pace` | `rate`: simulated seconds in one second, or `null` | computes no faster than this, so that one can watch. `null`, as at the start: as fast as it can |
+| `get` | `elements`: a list of names | gives the present `settings` of the transient, and the present values of these `elements` |
+| `set` | `settings`: an object of names and values, `elements`: the same | changes the rest of the transient ([settings](#settings-during-a-run)) |
 | `finish` | | ends the run here ([the end](#the-end)) |
 
 - The result of all but `hello` and `finish` has the `state` after the request: `running`, `pausing` or `paused`.
@@ -101,6 +103,43 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
   where little happens. With `.tran 10n 20u 7u`, those before 7 µs count too.
 - `until` stops at a point that the solver has computed. It adds none, as this would change the result.
 - A `pace` that the solver cannot keep is not made up for later.
+
+### Settings during a run
+
+`set` changes a transient at the point where it is, paused or between two steps. What was computed before stays as it is.
+
+```text
+> {"id":5,"method":"set","params":{"settings":{"METHOD":"gear2","RELTOL":1e-4},"elements":{"R1":2000}}}
+< {"id":5,"result":{"changes":[{"setting":"METHOD","old":"auto","new":"gear2"},{"setting":"RELTOL","old":0.001,"new":0.0001},{"element":"R1","old":1000.0,"new":2000.0}],"restart":true,"time":3.0199999999999812e-06,"points":304,"state":"paused"}}
+```
+
+| Setting | Value | From then on |
+| --- | --- | --- |
+| `METHOD` | a word | the [integration method](TRANSIENT_ANALYSIS.md) |
+| `TSTEP`, `TMAX` | seconds, above 0 | the length of the steps, as on the [`.TRAN`](TRANSIENT_ANALYSIS.md) line. A `TSTEP` above the present `TMAX` raises it, unless `TMAX` is set too. The answer has the `TMAX` in use, which a device may keep shorter |
+| `TSTOP` | seconds, after the present time and the start of the results | the end of the transient, earlier or later |
+| `ADAPTIVE_STEP` | `true` or `false` | adaptive or fixed steps |
+| `MAXORD` | 1 to 6 | the highest order of adaptive steps |
+| `ERROR_EST` | a word | the estimate of the error of adaptive steps |
+| `TRTOL`, `CHGTOL`, `LTE_RELTOL`, `LTE_ABSTOL` | above 0 | the error that adaptive steps allow |
+| `RELTOL`, `ABSTOL`, `VNTOL` | above 0, `RELTOL` below 1 | when a solution counts as converged |
+| `ITL4` | 1 or more | the most iterations of a step |
+| `ITL5` | 0, or more than the steps so far | the most steps; 0: no limit. `get` gives `null` when the netlist has none |
+
+- These are the names and meanings of [`.OPTIONS`](REFERENCE_MANUAL.md#options), in capitals. The `settings` of `hello` give the `type` of each:
+  `number`, `integer`, `boolean`, or `word` with its `values`.
+- `elements` takes the names of voltage sources, current sources and resistors, and their new values in volts, amperes and ohms.
+  An element in a subcircuit is named `X1.R1`. A resistance must be above 0; it is the value on the element's line, and the temperature
+  coefficients and `M` still count. A source with a waveform cannot change.
+- **A request applies completely or not at all.** When one value is refused, none has changed.
+- `changes` lists what has a new value. A value equal to the present one changes nothing.
+- `restart` says whether the integration starts again at this point, as after a corner of a source: it does for a new method,
+  other steps or an element. Voltages of capacitors and currents of inductors go on without a jump.
+  After an element has changed, the next point follows at once, so that the waveforms show the jump there.
+- A run with the settings from its first point on, at time 0, gives the values that the netlist with these options gives.
+  Only the initial point is already there, and `PULSE` and the other waveforms keep the defaults that they took from the `TSTEP` and `TSTOP` of the netlist.
+- With `TRNOISE` or `TRRANDOM`, `TSTOP` cannot move beyond that of the netlist, where the random numbers end.
+- **The settings end with their transient.** The next analysis has the options and values of the netlist again. The netlist itself never changes.
 
 ### Events
 
@@ -132,6 +171,7 @@ A request that is refused changes nothing, and the run stays as it is.
 | `INVALID_REQUEST` | not a JSON object on one line, no `id` or `method`, an unknown field, or a line longer than 1 MiB. `id` is `null` when it cannot be read |
 | `UNKNOWN_METHOD` | there is no such method |
 | `INVALID_PARAMS` | an unknown parameter, or a value that the method cannot take |
+| `NO_TRANSIENT` | `get` or `set` while no transient runs or is paused |
 
 ## The waveforms while they grow
 
@@ -168,5 +208,6 @@ Requests that come too late have no answer. `finished` is always the last line.
   `tran`, runs while the netlist is read, before the first event. It cannot be paused. Its `started`
   and `completed` come when its results are written. The same transient on a `.tran` line, or without such a command, can be followed.
 - The runs of `.MC`, `.WCASE` and `.OPTIMIZE` have no events besides `output`, and requests have no answer meanwhile.
-- Values of elements cannot be changed during a run.
+- Only the settings [above](#settings-during-a-run) and the values of sources and resistors can change during a run. Other values, such as a capacitance
+  or a parameter, need a new run.
 - Linux and macOS only. On another system, `--control` is an error.

@@ -5,6 +5,8 @@
 #include "kirimaspice/analysis/run_control.hpp"
 
 #include "kirimaspice/output/output_error.hpp"
+#include "kirimaspice/parser/transient_options.hpp"
+#include "kirimaspice/util/string_utils.hpp"
 
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
@@ -15,7 +17,9 @@
 #include <initializer_list>
 #include <limits>
 #include <stdexcept>
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 #ifndef _WIN32
 #include <poll.h>
@@ -201,7 +205,13 @@ void RunControl::begin_transient(const SimulationConfig::Transient& asked, std::
     serve(Clock::now());
 }
 
-void RunControl::accepted(const solvers::TimePoint& point, bool kept) {
+void RunControl::accepted(const solvers::TimePoint& point, bool kept, solvers::TransientSolver& solver) {
+    // Also when the run ends here
+    const struct Within {
+        solvers::TransientSolver*& present;
+        ~Within() { present = nullptr; }
+    } within{solver_};
+    solver_ = &solver;
     const bool stepped = now_.time.has_value();  // Else it is the initial point
     step_ = stepped ? point.time - *now_.time : 0.0;
     now_.time = point.time;
@@ -359,6 +369,161 @@ static Real positive(const Json& value, const std::string& name) {
     return value.get<Real>();
 }
 
+// The settings of a transient that can change while it runs, by their names on
+// the lines .TRAN and .OPTIONS
+
+using Settings = SimulationConfig::Transient;
+
+/// The times of the line .TRAN among them
+struct Time {
+    const char* name;
+    Real Settings::*field;
+};
+static constexpr Time kTimes[] = {{"TSTEP", &Settings::initial_step}, {"TMAX", &Settings::max_step}, {"TSTOP", &Settings::end_time}};
+
+/// Calls `use` with the name of each and a time, a parser::TransientNumber or a parser::TransientWord
+template <class Use>
+static void for_each_setting(Use use) {
+    for (const auto& word : parser::kTransientWords) use(util::to_upper_copy(word.name), word);
+    for (const auto& time : kTimes) use(std::string(time.name), time);
+    for (const auto& number : parser::kTransientNumbers) use(util::to_upper_copy(number.name), number);
+}
+
+static Json value_of(const Settings& settings, const parser::TransientWord& word) { return word.get(settings); }
+static Json value_of(const Settings& settings, const Time& time) { return settings.*time.field; }
+static Json value_of(const Settings& settings, const parser::TransientNumber& number) {
+    return std::visit([&](auto field) -> Json {
+        if constexpr (std::is_same_v<decltype(field), std::optional<std::uint32_t> Settings::*>) {
+            return settings.*field ? Json(*(settings.*field)) : Json(nullptr);
+        } else {
+            return settings.*field;
+        }
+    }, number.field);
+}
+
+static Json values_of(const Settings& settings) {
+    Json values = Json::object();
+    for_each_setting([&](const std::string& name, const auto& setting) { values[name] = value_of(settings, setting); });
+    return values;
+}
+
+static Json type_of(const parser::TransientWord& word) { return {{"type", "word"}, {"values", word.words()}}; }
+static Json type_of(const Time&) { return {{"type", "number"}, {"unit", "s"}}; }
+static Json type_of(const parser::TransientNumber& number) {
+    return std::visit([](auto field) -> Json {
+        using Field = decltype(field);
+        return {{"type", std::is_same_v<Field, Real Settings::*> ? "number" : std::is_same_v<Field, bool Settings::*> ? "boolean" : "integer"}};
+    }, number.field);
+}
+
+static Json types_of_settings() {
+    Json types = Json::object();
+    for_each_setting([&](const std::string& name, const auto& setting) { types[name] = type_of(setting); });
+    return types;
+}
+
+static Real number_in(const Json& value, const std::string& name) {
+    if (!value.is_number()) throw Refusal{"INVALID_PARAMS", name + " must be a number"};
+    return value.get<Real>();
+}
+
+static void put(Settings& settings, const std::string& name, const parser::TransientWord& word, const Json& value) {
+    if (value.is_string() && word.set(settings, util::to_lower_copy(value.get<std::string>()))) return;
+    std::string words;
+    for (const auto& known : word.words()) words += (words.empty() ? "" : ", ") + known;
+    throw Refusal{"INVALID_PARAMS", name + " must be one of " + words};
+}
+static void put(Settings& settings, const std::string& name, const Time& time, const Json& value) {
+    settings.*time.field = number_in(value, name);
+}
+static void put(Settings& settings, const std::string& name, const parser::TransientNumber& number, const Json& value) {
+    std::visit([&](auto field) {
+        using Field = decltype(field);
+        if constexpr (std::is_same_v<Field, Real Settings::*>) {
+            settings.*field = number_in(value, name);
+        } else if constexpr (std::is_same_v<Field, bool Settings::*>) {
+            if (!value.is_boolean()) throw Refusal{"INVALID_PARAMS", name + " must be true or false"};
+            settings.*field = value.get<bool>();
+        } else {
+            if (!value.is_number_unsigned() || value.get<std::uint64_t>() > std::numeric_limits<std::uint32_t>::max()) {
+                throw Refusal{"INVALID_PARAMS", name + " must be an integer that is not negative"};
+            }
+            settings.*field = value.get<std::uint32_t>();
+        }
+    }, number.field);
+}
+
+/// An object of the params, or an empty one
+static Json object_in(const Json& params, const char* name) {
+    const Json object = params.value(name, Json::object());
+    if (!object.is_object()) throw Refusal{"INVALID_PARAMS", std::string(name) + " must be an object"};
+    return object;
+}
+
+/// The settings, and the values of the elements that the params of `get` name
+static Json present(const solvers::TransientSolver& solver, const Json& params) {
+    Json result = {{"settings", values_of(solver.settings())}};
+    const auto names = params.find("elements");
+    if (names == params.end()) return result;
+    if (!names->is_array()) throw Refusal{"INVALID_PARAMS", "elements must be a list of names"};
+    auto& elements = result["elements"] = Json::object();
+    for (const auto& name : *names) {
+        if (!name.is_string()) throw Refusal{"INVALID_PARAMS", "elements must be a list of names"};
+        try {
+            elements[name.get<std::string>()] = solver.element(name.get<std::string>());
+        } catch (const std::invalid_argument& e) {
+            throw Refusal{"INVALID_PARAMS", e.what()};
+        }
+    }
+    return result;
+}
+
+/// Changes the settings and elements that the params of `set` give, and returns what has changed
+static Json change(solvers::TransientSolver& solver, const Json& params) {
+    const Json wanted = object_in(params, "settings"), elements = object_in(params, "elements");
+    const Settings before = solver.settings();
+    solvers::TransientChange asked{before};
+    std::size_t known = 0;
+    for_each_setting([&](const std::string& name, const auto& setting) {
+        const auto value = wanted.find(name);
+        if (value == wanted.end()) return;
+        put(asked.settings, name, setting, *value);
+        ++known;
+    });
+    if (known != wanted.size()) {
+        const Json values = values_of(before);
+        for (const auto& [name, value] : wanted.items()) {
+            if (!values.contains(name)) throw Refusal{"INVALID_PARAMS", name + " is no setting that can change during a run"};
+        }
+    }
+    // As on the line .TRAN, where TMAX is TSTEP unless it is given
+    if (wanted.contains("TSTEP") && !wanted.contains("TMAX")) asked.settings.max_step = std::max(before.max_step, asked.settings.initial_step);
+
+    Json changes = Json::array();
+    try {
+        std::vector<Json> changed;
+        for (const auto& [name, value] : elements.items()) {
+            const Real present = solver.element(name), next = number_in(value, name);
+            asked.elements.emplace_back(name, next);
+            if (next != present) changed.push_back({{"element", name}, {"old", present}, {"new", next}});
+        }
+        const bool restart = solver.change(asked);
+        const Json old = values_of(before), now = values_of(solver.settings());
+        for (const auto& [name, value] : now.items()) {
+            if (old[name] != value) changes.push_back({{"setting", name}, {"old", old[name]}, {"new", value}});
+        }
+        for (auto& entry : changed) changes.push_back(std::move(entry));
+        return {{"changes", changes}, {"restart", restart}};
+    } catch (const std::invalid_argument& e) {
+        throw Refusal{"INVALID_PARAMS", e.what()};
+    }
+}
+
+solvers::TransientSolver& RunControl::transient() const {
+    if (!solver_) throw Refusal{"NO_TRANSIENT", "there are settings only while a transient runs or is paused"};
+    return *solver_;
+}
+
 void RunControl::answer(const std::string& line) {
     if (line.find_first_not_of(" \t\r") == std::string::npos) return;
     Json id = nullptr;
@@ -389,7 +554,8 @@ void RunControl::answer(const std::string& line) {
             only({});
             result["schema"] = "kirimaspice.control/1";
             result["tool"] = {{"name", "kirimaspice"}, {"version", KIRIMASPICE_VERSION}};
-            result["methods"] = {"hello", "status", "run", "step", "pause", "pace", "finish"};
+            result["methods"] = {"hello", "status", "run", "step", "pause", "pace", "get", "set", "finish"};
+            result["settings"] = types_of_settings();
         } else if (method == "status") {
             only({});
             if (growing_) growing_->flush();
@@ -427,6 +593,15 @@ void RunControl::answer(const std::string& line) {
             pace_from_ = Clock::now();
             pace_time_ = now_.time.value_or(0.0);
             new_pace_ = true;
+        } else if (method == "get") {
+            only({"elements"});
+            result = present(transient(), params);
+        } else if (method == "set") {
+            only({"settings", "elements"});
+            result = change(transient(), params);
+            if (growing_) growing_->flush();
+            result["time"] = *now_.time;
+            result["points"] = now_.points;
         } else if (method == "finish") {
             only({});
             stop_ = true;

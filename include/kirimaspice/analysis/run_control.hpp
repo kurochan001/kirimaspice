@@ -24,7 +24,8 @@ namespace kirimaspice::analysis {
 /// writes their results and events in the same form.
 ///
 /// A transient pauses only between two of its steps, where the solver waits in
-/// accepted(). So a pause changes no result. Everything happens on the calling
+/// accepted(). So a pause changes no result. New settings apply there too
+/// (TransientSolver::change). Everything happens on the calling
 /// thread: requests are looked for between the steps and between the analyses.
 class RunControl final : public solvers::TransientMonitor {
 public:
@@ -43,7 +44,7 @@ public:
     /// there step by step.
     void begin_transient(const SimulationConfig::Transient& asked, std::optional<std::size_t> plot,
                          std::optional<output::RawBinaryWriter> file, output::SavedSignals saved);
-    void accepted(const solvers::TimePoint& point, bool kept) override;
+    void accepted(const solvers::TimePoint& point, bool kept, solvers::TransientSolver& solver) override;
     /// After the analysis. @param points Of its plot, when it has one
     void complete(std::optional<std::size_t> points = std::nullopt);
 
@@ -70,12 +71,15 @@ private:
     /// Handles the requests that are there, and waits for more up to a time
     void serve(std::optional<Clock::time_point> until);
     void answer(const std::string& line);
+    /// The one in progress. Otherwise the request is refused
+    solvers::TransientSolver& transient() const;
     const char* state() const;
 
     std::unique_ptr<Channel> channel_;
     std::unique_ptr<Text> text_;
 
     Progress now_;
+    solvers::TransientSolver* solver_ = nullptr;  ///< Of the transient at whose point the run waits
     Real step_ = 0.0;
     std::optional<output::RawBinaryWriter> file_;
     std::optional<output::SavedSignals> saved_;

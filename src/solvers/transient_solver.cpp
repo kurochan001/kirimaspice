@@ -6,15 +6,18 @@
 #include "kcl_residual.hpp"
 #include "kirimaspice/solvers/factorization_failure.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/solvers/element_value.hpp"
 #include "kirimaspice/solvers/fourier_analyzer.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/util/expression_names.hpp"
+#include "kirimaspice/util/string_utils.hpp"
 
 // Only the device headers used directly here are included; the
 // temperature-dependent device headers are in temperature_utils.cpp
 #include "kirimaspice/devices/device.hpp"                     // Base class
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/random_waveform.hpp"
 #include "kirimaspice/devices/switch.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
 #include "kirimaspice/solvers/parallel_stamper.hpp"
@@ -30,7 +33,9 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <ranges>
 #include <set>
+#include <stdexcept>
 #include <utility>
 
 #ifdef TRAPEZOIDAL
@@ -139,9 +144,12 @@ TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep,
         ~OutsideTransientOnExit() {
             solver.set_device_time(std::nullopt);
             solver.monitor_ = nullptr;
+            for (auto& restore : solver.restore_elements_ | std::views::reverse) restore();
+            solver.restore_elements_.clear();
         }
     } outside_on_exit{*this};
     monitor_ = monitor;
+    config_.transient.end_time = t_stop;
 
     spdlog::info("Starting transient analysis: t=[{}, {}], dt={}", t_start, t_stop, timestep);
     auto result = begin_run(timestep, t_stop);
@@ -150,7 +158,7 @@ TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep,
     }
 
     // Step 2: Run time-stepping loop (adaptive or fixed)
-    bool success = run_timestepping_loop(result, t_start, t_stop, timestep);
+    bool success = run_timestepping_loop(result, t_start);
     if (!success) {
         return result;
     }
@@ -174,12 +182,14 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
     // Waveform defaults use the requested output step, before TMAX or a
     // transmission-line delay limits the numerical integration step.
     const Real source_step = config_.tran_requested ? config_.transient.initial_step : timestep;
+    device_limit_ = std::numeric_limits<Real>::infinity();
     // No step longer than a device's model allows (Device::max_time_step:
     // the delay of a transmission line), as SPICE limits the step to the
     // shortest line delay
     for (const auto& device : circuit_.get_devices()) {
         device->set_transient_times(source_step, stop, config_.seed);
         const Real limit = device->max_time_step();
+        if (limit > 0.0) device_limit_ = std::min(device_limit_, limit);
         if (limit > 0.0 && limit < timestep) {
             spdlog::info("The step is limited to {:g} s by {}", limit, device->name());
             timestep = limit;
@@ -189,11 +199,9 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
         }
     }
 
-    // Without ITL5, ten times the steps that the .TRAN line asks for: corners of
-    // the sources and the error of adaptive steps add some. The bounds leave a
-    // coarse step its corners, and a TSTOP written by mistake a memory of some GB.
-    const Real asked = timestep > 0.0 ? 10.0 * stop / timestep : 0.0;
-    step_limit_ = config_.transient.max_timesteps.value_or(static_cast<std::uint32_t>(std::clamp(asked, 1e5, 1e7)));
+    fixed_step_ = timestep;
+    planned_stop_ = config_.transient.end_time = stop;
+    step_limit_ = most_steps();
 
     // Every device at the circuit temperature, 27 C unless .TEMP or
     // .OPTIONS TEMP gives another (as DCSolver::solve)
@@ -207,6 +215,119 @@ TransientResult TransientSolver::begin_run(Real& timestep, Real stop) {
     // at time 0 whatever t_start is: as in SPICE, the transient is simulated
     // from 0 and only the points from t_start on are kept
     return initialize_simulation(0.0, timestep);
+}
+
+/// That of an independent source, or null
+static const devices::Waveform* source_waveform(const devices::Device& device) {
+    if (const auto* voltage = dynamic_cast<const devices::VoltageSource*>(&device)) return voltage->waveform();
+    if (const auto* current = dynamic_cast<const devices::CurrentSource*>(&device)) return current->waveform();
+    return nullptr;
+}
+
+std::uint32_t TransientSolver::most_steps() const {
+    // Without ITL5, ten times the steps that the .TRAN line asks for: corners of
+    // the sources and the error of adaptive steps add some. The bounds leave a
+    // coarse step its corners, and a TSTOP written by mistake a memory of some GB.
+    const Real asked = fixed_step_ > 0.0 ? 10.0 * config_.transient.end_time / fixed_step_ : 0.0;
+    return config_.transient.max_timesteps.value_or(static_cast<std::uint32_t>(std::clamp(asked, 1e5, 1e7)));
+}
+
+Real TransientSolver::element(const std::string& name) const {
+    const auto value = element_value(circuit_, name);
+    if (value && !value->driven) return value->present;
+    const auto& devices = circuit_.get_devices();
+    if (std::ranges::none_of(devices, [&](const auto& device) { return util::equals_icase(device->name(), name); })) {
+        throw std::invalid_argument(fmt::format("the circuit has no element {}", name));
+    }
+    throw std::invalid_argument(value ? fmt::format("{} has a waveform", name)
+                                      : fmt::format("{} is neither a source nor a resistor", name));
+}
+
+void TransientSolver::check_settings(const SimulationConfig::Transient& wanted) const {
+    const auto refuse = [](const std::string& reason) { throw std::invalid_argument(reason); };
+    const auto positive = [&](Real value, const char* name) {
+        if (!(value > 0.0) || !std::isfinite(value)) refuse(fmt::format("{} must be a positive number", name));
+    };
+    positive(wanted.initial_step, "TSTEP");
+    positive(wanted.max_step, "TMAX");
+    positive(wanted.trtol, "TRTOL");
+    positive(wanted.chgtol, "CHGTOL");
+    positive(wanted.lte_reltol, "LTE_RELTOL");
+    positive(wanted.lte_abstol, "LTE_ABSTOL");
+    positive(wanted.abstol, "ABSTOL");
+    positive(wanted.vntol, "VNTOL");
+    if (!(wanted.reltol > 0.0 && wanted.reltol < 1.0)) refuse("RELTOL must lie between 0 and 1");
+    if (std::min(wanted.initial_step, wanted.max_step) < wanted.min_step) {
+        refuse(fmt::format("the step must not be shorter than {:g} s", wanted.min_step));
+    }
+    if (wanted.max_order < 1 || wanted.max_order > 6) refuse("MAXORD must lie between 1 and 6");
+    if (wanted.max_iterations < 1) refuse("ITL4 must be at least 1");
+    if (const auto most = wanted.max_timesteps.value_or(0); most > 0 && most <= point_steps_) {
+        refuse(fmt::format("ITL5 must be 0 or more than the {} steps so far", point_steps_));
+    }
+    // The present one stays right at its own point, the last
+    const bool same_stop = wanted.end_time == config_.transient.end_time;
+    if (!same_stop && (!std::isfinite(wanted.end_time) || !(wanted.end_time > point_time_) || !(wanted.end_time > kept_from_))) {
+        refuse(fmt::format("TSTOP must be after {:g} s", std::max(point_time_, kept_from_)));
+    }
+    if (wanted.end_time > planned_stop_) {
+        for (const auto& device : circuit_.get_devices()) {
+            if (dynamic_cast<const devices::RandomWaveform*>(source_waveform(*device))) {
+                refuse(fmt::format("TSTOP must not be after {:g} s, where the random numbers of {} end", planned_stop_, device->name()));
+            }
+        }
+    }
+}
+
+bool TransientSolver::change(const TransientChange& asked) {
+    auto& now = config_.transient;
+    auto wanted = asked.settings;
+    check_settings(wanted);
+    // Only what has a new value, and each element once
+    std::vector<std::pair<ElementValue, Real>> elements;
+    std::set<std::string> names;
+    for (const auto& [name, value] : asked.elements) {
+        const Real present = element(name);  // Or there is no such value
+        auto found = *element_value(circuit_, name);
+        if (!std::isfinite(value) || !(value > found.above)) {
+            throw std::invalid_argument(fmt::format("{} must be {}", name, found.above == 0.0 ? "a positive number" : "a finite number"));
+        }
+        if (!names.insert(util::to_lower_copy(name)).second) throw std::invalid_argument(fmt::format("{} is given twice", name));
+        if (value != present) elements.emplace_back(std::move(found), value);
+    }
+
+    // Nothing is refused any more
+    wanted.max_step = std::min(wanted.max_step, device_limit_);
+    const bool lengths = wanted.initial_step != now.initial_step || wanted.max_step != now.max_step;
+    const bool start = wanted.use_adaptive_timestep != now.use_adaptive_timestep || wanted.initial_step != now.initial_step;
+    bool restart = lengths || start || wanted.method != now.method || !elements.empty();
+    // What only adaptive steps use
+    if (wanted.use_adaptive_timestep) {
+        restart = restart || wanted.adaptive_order != now.adaptive_order || wanted.max_order != now.max_order ||
+                  wanted.error_est != now.error_est || wanted.trtol != now.trtol || wanted.chgtol != now.chgtol ||
+                  wanted.lte_reltol != now.lte_reltol || wanted.lte_abstol != now.lte_abstol;
+    }
+    if (lengths) fixed_step_ = std::min(wanted.initial_step, wanted.max_step);
+    if (wanted.reltol != now.reltol) {
+        for (const auto& device : circuit_.get_devices()) device->set_transient_tolerance(wanted.reltol);
+    }
+    now = wanted;
+    step_limit_ = most_steps();
+    pending_.any = true;
+    pending_.start = pending_.start || start;
+    for (const auto& [element, value] : elements) {
+        restore_elements_.push_back(element.restore);
+        element.set(value);
+    }
+    if (!elements.empty()) {
+        // As for a device that jumps (follow_jumps)
+        arrivals_.insert(point_time_ + kPointDistance * longest_step(fixed_step_));
+        pending_.jump = true;
+        linear_stamps_->forget();
+    }
+    // From the initial point it starts anyway, as it would with these options
+    if (restart && point_steps_ > 0) restart_integration();
+    return restart;
 }
 
 static bool run_fourier_analysis(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
@@ -1458,10 +1579,12 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
     return true;
 }
 
-void TransientSolver::tell_monitor(const TransientResult& result) const {
+void TransientSolver::tell_monitor(const TransientResult& result, std::uint32_t steps) {
     if (!monitor_) return;
     const auto& point = result.timepoints.back();
-    monitor_->accepted(point, point.time >= kept_from_);
+    point_time_ = point.time;
+    point_steps_ = steps;
+    monitor_->accepted(point, point.time >= kept_from_, *this);
 }
 
 void TransientSolver::set_device_time(std::optional<Real> time) {
@@ -1480,6 +1603,8 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
     after_event_ = false;
     at_corner_ = true;
     arrivals_.clear();
+    after_jump_.reset();
+    pending_ = {};
     current_order_ = 1;
     history_count_ = 0;
     timestep_history_.clear();
@@ -1513,8 +1638,7 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
 
 void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVector& solution,
                                                 Real& t, Real t_stop, Real& dt, std::uint32_t& step_count) {
-    std::optional<Real> after_jump;  // the step to go on with after a jump
-    while (step_toward(t, t_stop, dt) > 0.0) {
+    while (!pending_.any && step_toward(t, t_stop, dt) > 0.0) {
         // Check ITL5 limit (max timesteps)
         if (step_limit_ > 0 && step_count >= step_limit_) {
             spdlog::error("transient step {} at t={} s: ITL5 limit of {} steps reached", std::uint64_t{step_count} + 1, t,
@@ -1581,14 +1705,14 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
 
                 // Update timestep for next iteration
                 const Real tried_dt = dt;
-                dt = std::max(next_dt, std::exchange(after_jump, std::nullopt).value_or(0.0));
-                if (follow_jumps(t, accepted_dt)) after_jump = std::max(tried_dt, dt);
+                dt = std::max(next_dt, std::exchange(after_jump_, std::nullopt).value_or(0.0));
+                if (follow_jumps(t, accepted_dt)) after_jump_ = std::max(tried_dt, dt);
 
                 if (step_count % 100 == 0) {
                     spdlog::debug("Completed {} timesteps (t={}, rejects={})",
                                  step_count, t, result.stats.timestep_rejects);
                 }
-                tell_monitor(result);
+                tell_monitor(result, step_count);
                 break; // exit attempt loop
             } else {
                 // Rejected based on LTE: continue with updated dt_attempt (=next_dt)
@@ -1605,11 +1729,11 @@ bool TransientSolver::fixed_segment_finished(Real time, Real segment_end, Real d
 
 void TransientSolver::run_fixed_timestepping(TransientResult& result, DenseVector& solution,
                                              Real& t, Real t_stop, Real dt, std::uint32_t& step_count) {
-    while (!fixed_segment_finished(t, t_stop, dt)) {
+    while (!pending_.any && !fixed_segment_finished(t, t_stop, dt)) {
         const Real end = arrival_before(t, t_stop, dt);
         fixed_step(result, solution, t, end, dt, step_count, end);
         if (result.status != ConvergenceStatus::SUCCESS) return;
-        tell_monitor(result);
+        tell_monitor(result, step_count);
     }
 }
 
@@ -1763,15 +1887,7 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
     const std::size_t periods = step_limit_ > 0 ? std::size_t{step_limit_} + 1 : std::numeric_limits<std::size_t>::max();
     std::vector<Real> breakpoints;
     for (const auto& device : circuit_.get_devices()) {
-        const devices::Waveform* waveform = nullptr;
-        if (const auto* v = dynamic_cast<const devices::VoltageSource*>(device.get())) {
-            waveform = v->waveform();
-        } else if (const auto* i = dynamic_cast<const devices::CurrentSource*>(device.get())) {
-            waveform = i->waveform();
-        }
-        if (waveform) {
-            waveform->breakpoints(t_stop, periods, breakpoints);
-        }
+        if (const auto* waveform = source_waveform(*device)) waveform->breakpoints(t_stop, periods, breakpoints);
     }
     std::sort(breakpoints.begin(), breakpoints.end());
 
@@ -1809,8 +1925,7 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
     return segment_ends;
 }
 
-bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_start,
-                                             Real t_stop, Real timestep) {
+bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_start) {
     // Get solution from initial timepoint (time 0)
     DenseVector solution(result.timepoints[0].node_voltages.size() +
                         result.timepoints[0].branch_currents.size());
@@ -1831,30 +1946,49 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
     Real t = 0.0;
     current_time_ = 0.0;
     std::uint32_t step_count = 0;
-    const Real t_first = std::min(std::max(t_start, 0.0), t_stop);
+    const Real t_first = std::min(std::max(t_start, 0.0), config_.transient.end_time);
     kept_from_ = t_first;
-    // Determine timestep strategy
-    bool use_adaptive = config_.transient.use_adaptive_timestep;
-    Real dt = use_adaptive ? std::min(config_.transient.initial_step, config_.transient.max_step)
-                           : timestep;
+    const auto& tran = config_.transient;
+    const auto first_step = [&] {
+        return tran.use_adaptive_timestep ? std::min(tran.initial_step, tran.max_step) : fixed_step_;
+    };
+    Real dt = first_step();
 
     spdlog::info("Time-stepping: {} (dt={})",
-                 use_adaptive ? "adaptive" : "fixed", dt);
+                 tran.use_adaptive_timestep ? "adaptive" : "fixed", dt);
 
-    tell_monitor(result);
+    std::vector<SegmentEnd> ends = segment_ends(t_first, tran.end_time, fixed_step_);
+    // What the monitor has changed at the present point
+    const auto take_up_changes = [&] {
+        if (!pending_.any) return;
+        const Real before = dt;
+        if (pending_.start || !tran.use_adaptive_timestep) dt = first_step();
+        else dt = std::min(dt, tran.max_step);
+        if (pending_.jump && tran.use_adaptive_timestep) after_jump_ = dt;
+        pending_ = {};
+        ends = segment_ends(t_first, tran.end_time, fixed_step_);
+        std::erase_if(ends, [&](const SegmentEnd& end) { return end.time <= t; });
+        spdlog::info("Changed at t={}: {} steps (dt={}, before {})", t, tran.use_adaptive_timestep ? "adaptive" : "fixed", dt, before);
+    };
+    tell_monitor(result, step_count);
+    take_up_changes();
 
-    // Run appropriate timestepping loop
-    for (const SegmentEnd& segment_end : segment_ends(t_first, t_stop, timestep)) {
-        if (use_adaptive) {
-            run_adaptive_timestepping(result, solution, t, segment_end.time, dt, step_count);
+    while (!ends.empty()) {
+        const SegmentEnd end = ends.front();
+        if (tran.use_adaptive_timestep) {
+            run_adaptive_timestepping(result, solution, t, end.time, dt, step_count);
         } else {
-            run_fixed_timestepping(result, solution, t, segment_end.time, dt, step_count);
+            run_fixed_timestepping(result, solution, t, end.time, dt, step_count);
         }
         if (result.status != ConvergenceStatus::SUCCESS) {
             return false;
         }
-        // Neither step ratios nor the extrapolator may span a source corner.
-        if (segment_end.restart) restart_integration();
+        if (step_toward(t, end.time, dt) == 0.0) {
+            // Neither step ratios nor the extrapolator may span a source corner.
+            if (end.restart) restart_integration();
+            ends.erase(ends.begin());
+        }
+        take_up_changes();
     }
 
     if (t_first > 0.0) {

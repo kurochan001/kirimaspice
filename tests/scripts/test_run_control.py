@@ -8,6 +8,7 @@ same netlist writes without it, bit for bit."""
 
 import argparse
 import json
+import math
 import os
 import random
 import re
@@ -60,6 +61,11 @@ def plots(path):
         at = end + 8 * count * points
         found.append((re.search("Plotname: (.*)", head)[1], variables, points, data[end:at]))
     return found
+
+
+def column(plot, name):
+    _, variables, _, data = plot
+    return [struct.unpack_from("=d", data, k)[0] for k in range(8 * [found for found, *_ in variables].index(name), len(data), 8 * len(variables))]
 
 
 def times(plot):
@@ -509,6 +515,211 @@ class RequestsTests(Case):
         run.until("progress")
         self.assertEqual(run.ask("pace", rate=None)["result"], {"state": "running"})
         self.assertEqual(run.rest()[1], 0)
+
+
+STEP = "V1 in 0 1\nR1 in out 1k\nC1 out 0 1n ic=0\n"  # 1 us
+
+
+class SettingsTests(Case):
+    def test_at_the_start_they_act_as_in_the_netlist(self):
+        def check(item):
+            (elements, tran), lines, settings = item
+            with tempfile.TemporaryDirectory() as plain, tempfile.TemporaryDirectory() as followed:
+                batch(plain, netlist(elements, lines))
+                with Session(followed, netlist(elements, tran)) as run:
+                    run.until("paused")
+                    answer = run.ask("set", settings=settings)["result"]
+                    changed = {entry["setting"]: entry["new"] for entry in answer["changes"]}
+                    if changed != settings:
+                        return f"{settings}: {answer}"
+                    run.send("run")
+                    run.rest()
+                    if plots(run.raw) != plots(Path(plain) / "x.raw"):
+                        return f"{settings}: other values than with {lines!r}"
+            return None
+
+        fixed, steps = (RC, ".tran 10n 20u"), (RECTIFIER, ".options adaptive_step=1\n.tran 10u 3m")
+        cases = [(fixed, f".options {line}\n.tran 10n 20u", settings) for line, settings in (
+                     ("method=euler", {"METHOD": "euler"}), ("method=gear2", {"METHOD": "gear2"}), ("method=gear3", {"METHOD": "gear3"}),
+                     ("method=ndf2", {"METHOD": "ndf2"}), ("method=trbdf2", {"METHOD": "tr_bdf2"}), ("adaptive_step=1", {"ADAPTIVE_STEP": True}))]
+        cases += [(fixed, line, settings) for line, settings in (
+                      (".tran 10n 20u 0 4n", {"TMAX": 4e-9}), (".tran 20n 20u", {"TSTEP": 2e-8, "TMAX": 2e-8}), (".tran 10n 32u", {"TSTOP": 3.2e-5}))]
+        cases += [(steps, f".options adaptive_step=1 {line}\n.tran 10u 3m", settings) for line, settings in (
+                      ("trtol=1", {"TRTOL": 1.0}), ("maxord=1", {"MAXORD": 1}), ("reltol=1e-6", {"RELTOL": 1e-6}),
+                      ("lte_reltol=1e-5 lte_abstol=1e-7", {"LTE_RELTOL": 1e-5, "LTE_ABSTOL": 1e-7}), ("vntol=1e-9 abstol=1e-13", {"VNTOL": 1e-9, "ABSTOL": 1e-13}),
+                      ("error_est=physical", {"ERROR_EST": "physical"}))]
+        with ThreadPoolExecutor(5) as pool:
+            self.assertEqual([wrong for wrong in pool.map(check, cases) if wrong], [])
+
+    def test_the_run_goes_on_from_the_point_of_the_change(self):
+        # The exact solution of the RC circuit, with each part's time constant and final value
+        for options in ("", ".options adaptive_step=1\n", ".options method=trbdf2\n"):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as plain, tempfile.TemporaryDirectory() as folder:
+                text = netlist(STEP, options + ".tran 2n 3u uic")
+                batch(plain, text)
+                before, = plots(Path(plain) / "x.raw")
+                with Session(folder, text) as run:
+                    run.until("paused")
+                    run.send("run", until=1e-6)
+                    first = run.until("paused")
+                    answer = run.ask("set", elements={"R1": 500, "v1": 3})["result"]
+                    self.assertEqual(answer, {"state": "paused", "restart": True, "time": first["time"], "points": first["points"], "changes": [
+                        {"element": "R1", "old": 1e3, "new": 500.0}, {"element": "v1", "old": 1.0, "new": 3.0}]})
+                    self.assertEqual(run.ask("status")["result"]["time"], first["time"])
+                    run.send("run", until=2e-6)
+                    second = run.until("paused")
+                    self.assertEqual(run.ask("set", settings={"METHOD": "gear2", "TMAX": 1e-9})["result"]["restart"], True)
+                    run.send("run")
+                    self.assertEqual(run.rest()[1], 0)
+                    found, = plots(run.raw)
+                name, count, width = found[0], first["points"], 8 * len(found[1])
+                self.assertEqual(name, before[0])
+                self.assertEqual(found[3][:count * width], before[3][:count * width], "the points before the change")
+                start = 1 - math.exp(-first["time"] / 1e-6)
+                current = [-value for value in column(found, "i(v1)")]
+                for k, (at, volts) in enumerate(zip(times(found), column(found, "v(out)"))):
+                    late = at > first["time"]
+                    exact = 3 - (3 - start) * math.exp(-(at - first["time"]) / 0.5e-6) if late else 1 - math.exp(-at / 1e-6)
+                    self.assertAlmostEqual(volts, exact, delta=2e-5)
+                    if k:
+                        self.assertAlmostEqual(current[k], (3 - volts) / 500 if late else (1 - volts) / 1e3, delta=1e-9)
+                # The next point follows at once, so that the jump of the current is one
+                self.assertLess(times(found)[count] - first["time"], 1e-12)
+                lengths = [b - a for a, b in zip(times(found), times(found)[1:])]
+                self.assertLessEqual(max(lengths[second["points"]:]), 1.0001e-9)
+
+    def test_the_end_of_the_run_moves(self):
+        batch(self.other, netlist(RC, ".tran 10n 40u"))
+        longer, = plots(self.other / "x.raw")
+        batch(self.other, netlist(RC, ".tran 10n 20u"))
+        plain, = plots(self.other / "x.raw")
+        run = self.session(netlist(RC, ".tran 10n 20u"))
+        run.until("paused")
+        run.send("run", until=7e-6)
+        run.until("paused")
+        self.assertEqual(run.ask("set", settings={"TSTOP": times(longer)[-1]})["result"]["restart"], False)
+        run.send("run")
+        self.assertEqual(run.rest()[1], 0)
+        self.assertEqual(plots(run.raw), [longer])
+        # Also at the last point, and back to an earlier time
+        run = self.session(netlist(RC, ".tran 10n 20u"))
+        run.until("paused")
+        run.send("run", until=times(plain)[-1])
+        end = run.until("paused")
+        self.assertEqual(end["points"], plain[2])
+        self.assertIn("result", run.ask("set", settings={"TSTOP": 4e-5}))
+        run.send("run", until=2.5e-5)
+        run.until("paused")
+        self.assertIn("result", run.ask("set", settings={"TSTOP": 3e-5}))
+        run.send("run")
+        self.assertEqual(run.rest()[1], 0)
+        found, = plots(run.raw)
+        self.assertEqual(found[3][:len(plain[3])], plain[3])
+        self.assertAlmostEqual(times(found)[-1], 3e-5, delta=1e-17)
+
+    def test_a_later_end_leaves_the_waveforms_of_the_sources(self):
+        # Without PW and PER, both are the TSTOP of the netlist, and TR and TF its TSTEP
+        elements = "V1 in 0 PULSE(0 1 1u{})\nR1 in out 1k\nC1 out 0 1n\n"
+        batch(self.other, netlist(elements.format(" 10n 10n 20u 20u"), ".tran 10n 50u"))
+        expected, = plots(self.other / "x.raw")
+        run = self.session(netlist(elements.format(""), ".tran 10n 20u"))
+        run.until("paused")
+        run.send("run", until=1.5e-5)
+        run.until("paused")
+        self.assertIn("result", run.ask("set", settings={"TSTOP": times(expected)[-1]}))
+        run.send("run")
+        self.assertEqual(run.rest()[1], 0)
+        self.assertEqual(plots(run.raw), [expected])
+
+    def test_a_group_with_an_error_changes_nothing(self):
+        text = netlist(RC + "I1 0 out 0\nI2 0 out TRNOISE(1n 100n)\n", ".options itl5=5000\n.tran 10n 20u 1u")
+        batch(self.other, text)
+        run = self.session(text)
+        run.until("paused")
+        run.send("step", count=50)
+        run.until("paused")
+        run.ask("get", elements=[])
+        state = run.ask("get", elements=["I1", "R1"])["result"]
+        self.assertEqual(state["elements"], {"I1": 0.0, "R1": 1000.0})
+        settings = [
+            {"METHOD": "heun"}, {"METHOD": 2}, {"ERROR_EST": ""}, {"ADAPTIVE_STEP": 1}, {"GMIN": 1e-9}, {"reltol": 1e-4}, {"MAXORD": 0}, {"MAXORD": 7},
+            {"MAXORD": 2.5}, {"ITL4": 0}, {"ITL4": -1}, {"ITL4": 2**32}, {"ITL5": 50}, {"RELTOL": 0}, {"RELTOL": 1}, {"RELTOL": "1m"}, {"RELTOL": None},
+            {"TSTOP": 5e-7}, {"TSTOP": 1e-6}, {"TSTOP": 2.1e-5}, *({name: value} for name in (
+                "TSTEP", "TMAX", "TRTOL", "CHGTOL", "LTE_RELTOL", "LTE_ABSTOL", "ABSTOL", "VNTOL") for value in (0, -1e-9))]
+        elements = [{"C1": 2e-9}, {"R9": 1}, {"R1": 0}, {"R1": -1e3}, {"R1": "2k"}, {"V1": 2}, {"I2": 1}, {"out": 1}, {"I1": 1, "i1": 1}, {"I1": None}]
+        for params in ([{"settings": wrong} for wrong in settings] + [{"settings": {"METHOD": "gear2", **wrong}} for wrong in settings if "METHOD" not in wrong]
+                       + [{"elements": wrong} for wrong in elements] + [{"settings": {"RELTOL": 1e-4}, "elements": {"I1": 1e-3, **wrong}} for wrong in elements]
+                       + [{"settings": [], "elements": {"I1": 1}}, {"elements": 3}, {"setting": {"RELTOL": 1e-4}}]):
+            with self.subTest(params=params):
+                error = run.ask("set", **params)["error"]
+                self.assertEqual(error["code"], "INVALID_PARAMS")
+                self.assertTrue(error["message"])
+                self.assertEqual(run.ask("get", elements=["I1", "R1"])["result"], state)
+        for names in ("R1", {"R1": 1}, [1], ["C1"], ["V1"], ["R9"]):
+            self.assertEqual(run.ask("get", elements=names)["error"]["code"], "INVALID_PARAMS")
+        run.send("run")
+        self.assertEqual(run.rest()[1], 0)
+        self.assertEqual(plots(run.raw), plots(self.other / "x.raw"))
+
+    def test_the_present_values_change_nothing(self):
+        text = netlist(RECTIFIER, ".options adaptive_step=1\n.tran 10u 3m")
+        batch(self.other, text)
+        run = self.session(text)
+        run.until("paused")
+        run.send("run", until=1e-3)
+        run.until("paused")
+        names = run.ask("hello")["result"]["settings"]
+        answer = run.ask("get", elements=["r1", "R1"])["result"]
+        self.assertEqual(answer["elements"], {"r1": 1000.0, "R1": 1000.0})
+        present = answer["settings"]
+        self.assertEqual(list(names), list(present))
+        self.assertIn(present["METHOD"], names["METHOD"]["values"])
+        self.assertIsNone(present.pop("ITL5"))  # The netlist gives none
+        for params in ({}, {"settings": present, "elements": {"R1": 1000}}):
+            answer = run.ask("set", **params)["result"]
+            self.assertEqual((answer["changes"], answer["restart"]), ([], False))
+        run.send("run")
+        run.rest()
+        self.assertEqual(plots(run.raw), plots(self.other / "x.raw"))
+
+    def test_they_end_with_their_transient(self):
+        text = netlist("V1 in 0 DC 1 AC 1\nR1 in out 1k\nC1 out 0 1n ic=0\n", ".tran 10n 2u uic\n.tran 10n 2u uic\n.op\n.ac dec 5 10k 1meg")
+        printed = batch(self.other, text)
+        run = self.session(text)
+        run.until("paused")
+        self.assertIn("result", run.ask("set", settings={"METHOD": "euler", "TSTOP": 1e-6}, elements={"R1": 5e3, "V1": 7}))
+        run.send("run", until=0.5e-6)
+        run.until("paused")
+        self.assertIn("result", run.ask("set", elements={"R1": 50}))
+        run.send("run")
+        self.assertEqual(run.rest()[1], 0)
+        # The operating point is written first
+        point, first, second = plots(run.raw)
+        self.assertAlmostEqual(times(first)[-1], 1e-6, delta=1e-17)
+        self.assertEqual([point, second], plots(self.other / "x.raw")[::2])
+        self.assertEqual(run.text().split("AC Analysis")[1:], printed.split("AC Analysis")[1:])
+
+    def test_while_it_computes_and_outside_a_transient(self):
+        run = self.session(netlist(RC, ".op\n.tran 10n 20u"), start=[("set", {"settings": {"RELTOL": 1e-4}}), ("pace", {"rate": 4e-5}), ("run", {})])
+        while (message := run.read()).get("id") != 1:
+            pass
+        self.assertEqual(message["error"]["code"], "NO_TRANSIENT")
+        run.until("progress")
+        answer = run.ask("set", settings={"RELTOL": 1e-4})["result"]
+        self.assertEqual((answer["state"], answer["changes"]), ("running", [{"setting": "RELTOL", "old": 1e-3, "new": 1e-4}]))
+        run.ask("pace", rate=None)
+        self.assertEqual(run.rest()[1], 0)
+
+    def test_the_most_steps(self):
+        text = netlist(RC, ".options itl5=100\n.tran 10n 20u")
+        batch(self.other, text, code=1)
+        run = self.session(text)
+        run.until("paused")
+        run.send("step", count=60)
+        run.until("paused")
+        self.assertEqual(run.ask("set", settings={"ITL5": 0})["result"]["changes"], [{"setting": "ITL5", "old": 100, "new": 0}])
+        run.send("run")
+        self.assertEqual(run.rest()[0]["reason"], "end")
 
 
 class CommandLineTests(Case):

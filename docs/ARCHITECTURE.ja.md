@@ -149,7 +149,9 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 これは過渡解析の `solvers::TransientMonitor` です。`TransientSolver` は、受け入れた点を、次のステップの準備ができてから渡し、
 呼び出しが戻るまで待ちます。ですから一時停止は、長くかかる呼び出しにすぎず、すべてが 1 つのスレッドで動きます。実行を途中で
 終えるときは、そこから例外 `solvers::RunStopped` を投げます。点は、来るたびに `RunControl` がバイナリの raw ファイルのプロット
-（`output::GrowingRawPlot`）に書きます。`std::cout` もここを通るので、結果の表示には `stdout` ではなく、必ず `std::cout` を使います。
+（`output::GrowingRawPlot`）に書きます。この呼び出しの中では、`TransientSolver::change` で設定と素子の値を変えられます。
+`change` は、まず全部を調べてから適用し、ステップのループが残りの計画を立て直します。設定の名前は `.OPTIONS` と同じで、
+`parser/transient_options` の表から取ります。`.OPTIONS` の行も同じ表で読みます。`std::cout` もここを通るので、結果の表示には `stdout` ではなく、必ず `std::cout` を使います。
 
 ## パーサー
 
@@ -158,6 +160,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 | `netlist_parser.cpp` | 下の段階、サブサーキットの中の行、温度ごとの読み直し、`ExpressionEvaluator` |
 | `netlist_text.cpp` | コメント、継続行、`.INCLUDE`、`.LIB`、`.IF` |
 | `directives.cpp` | ドットで始まる行 |
+| `transient_options.cpp` | `.OPTIONS` のうち過渡解析のもの。表にしてあり、実行中の変更でも使う |
 | `definitions.cpp` | `.MODEL`、`.SUBCKT` |
 | `elements.cpp` | 素子の行。`B` と電源の波形を含む |
 | `element_words.cpp` | 素子の行のどの語がノードか、素子の名前か、モデルか。サブサーキットの中の行と `inspect` で使う |

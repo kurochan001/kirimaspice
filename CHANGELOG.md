@@ -6,7 +6,8 @@
 
 - **`--control=stdio` lets another program follow and control a run:** pause a transient, go on for some steps or up to a time,
   slow it down to watch it, and end it without losing its points. The binary raw file grows with
-  the transient, so its waveforms can be drawn while it runs. A pause changes no value ([protocol](docs/RUN_CONTROL.md)).
+  the transient, so its waveforms can be drawn while it runs. A pause changes no value. During a run, the other program can change
+  the integration method, the steps, the end time, the tolerances, and the values of sources and resistors ([protocol](docs/RUN_CONTROL.md)).
 - **`kirimaspice inspect --stdin deck.cir`** reads the text of the netlist from standard input, for an editor that has not
   saved it. The document also lists the models of each circuit, and says where each element, `.SUBCKT` and model card
   ends ([format](docs/INSPECT.md)).

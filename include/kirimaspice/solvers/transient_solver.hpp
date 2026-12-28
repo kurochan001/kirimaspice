@@ -10,10 +10,13 @@
 #include "kirimaspice/solvers/isparse_solver.hpp"
 #include "kirimaspice/solvers/solver_factory.hpp"
 #include "kirimaspice/solvers/thread_local_mna.hpp"
+#include <functional>
 #include <memory>
+#include <optional>
 #include <set>
-#include <vector>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace kirimaspice::solvers {
 
@@ -21,6 +24,7 @@ namespace kirimaspice::solvers {
 class DCSolver;
 class KclResidual;
 class LinearStamps;
+class TransientSolver;
 
 /// Time point result
 struct TimePoint {
@@ -39,8 +43,20 @@ public:
 
     /// The initial point, and then the point of each accepted step.
     /// @param kept Whether the results have the point: not before TSTART
+    /// @param solver Takes new settings for the rest of the run (TransientSolver::change)
     /// @throws RunStopped to end the run here
-    virtual void accepted(const TimePoint& point, bool kept) = 0;
+    virtual void accepted(const TimePoint& point, bool kept, TransientSolver& solver) = 0;
+};
+
+/// New settings for the rest of a transient (TransientSolver::change)
+struct TransientChange {
+    /// All of them, as TransientSolver::settings gives them but for the new ones.
+    /// Those that can change: the method and the orders, TSTEP, TMAX, TSTOP and
+    /// ADAPTIVE_STEP, the estimate of the error and its tolerances, RELTOL,
+    /// ABSTOL, VNTOL, ITL4 and ITL5
+    SimulationConfig::Transient settings;
+    /// Elements and their new values (ElementValue)
+    std::vector<std::pair<std::string, Real>> elements{};
 };
 
 /// Thrown by a TransientMonitor. No std::exception: nothing has failed, and no
@@ -113,6 +129,25 @@ public:
     ConvergenceStatus solve_temp_sweep(Real t_start, Real t_stop, Real timestep,
                                        TransientTemperatureSweepResult& result);
 
+    /// The settings of the run in progress. TMAX is no longer than the devices
+    /// allow, and TSTOP is that of the run
+    const SimulationConfig::Transient& settings() const { return config_.transient; }
+
+    /// The present value of an element that change() can set
+    /// @throws std::invalid_argument when there is none of this name, or it is no
+    /// such element: a source without a waveform or a resistor (ElementValue)
+    Real element(const std::string& name) const;
+
+    /// Changes settings of the run in progress at the point just accepted; only
+    /// from TransientMonitor::accepted. All of it applies, or none. The run
+    /// goes on from the solution there, and ends with the values that the
+    /// elements had before it.
+    /// @return whether the integration starts again there, as after a corner of a
+    /// source: it does when the change concerns the formula or the steps in use, or
+    /// an element. A value equal to the present one changes nothing.
+    /// @throws std::invalid_argument with the reason, and nothing has changed
+    bool change(const TransientChange& asked);
+
     /// Get current MNA system
     const MNASystem& get_mna_system() const { return mna_; }
 
@@ -181,7 +216,26 @@ private:
     TransientMonitor* monitor_ = nullptr;  ///< Of the run in progress
     Real kept_from_ = 0.0;                 ///< Its results hold the points from here on
     /// Hand the point just accepted to the monitor, once the solver is ready for the next step
-    void tell_monitor(const TransientResult& result) const;
+    void tell_monitor(const TransientResult& result, std::uint32_t steps);
+
+    // Changes of the run in progress (change)
+    struct Pending {
+        bool any = false;    ///< the loop of the run has to take up new settings
+        bool start = false;  ///< with the step that a run starts with
+        bool jump = false;   ///< an element has a new value: the next point follows at once
+    } pending_;
+    Real point_time_ = 0.0;                ///< Of the point that the monitor has
+    std::uint32_t point_steps_ = 0;        ///< The steps up to it that ITL5 counts
+    Real fixed_step_ = 0.0;                ///< Of fixed steps, no longer than the devices allow
+    Real device_limit_ = 0.0;              ///< The longest step that they allow
+    Real planned_stop_ = 0.0;              ///< The TSTOP that the sources know
+    std::optional<Real> after_jump_;       ///< The adaptive step to go on with after a jump
+    std::vector<std::function<void()>> restore_elements_;  ///< Put back what change() has set
+    /// The most steps of a run (ITL5)
+    std::uint32_t most_steps() const;
+    /// Why these settings cannot be those of the rest of the run
+    /// @throws std::invalid_argument
+    void check_settings(const SimulationConfig::Transient& wanted) const;
 
     // Current simulation time (for time-varying sources)
     Real current_time_ = 0.0;  ///< Current simulation time in transient analysis
@@ -441,13 +495,11 @@ private:
                                  Real& t, Real t_stop, Real dt, std::uint32_t& step_count);
 
     /// Run time-stepping loop (adaptive or fixed)
+    /// up to TSTOP, which the monitor may move (change)
     /// @param result Result structure to populate
     /// @param t_start Starting time
-    /// @param t_stop Stop time
-    /// @param timestep Initial/fixed timestep
     /// @return true if time-stepping succeeded
-    bool run_timestepping_loop(TransientResult& result, Real t_start,
-                                Real t_stop, Real timestep);
+    bool run_timestepping_loop(TransientResult& result, Real t_start);
 };
 
 } // namespace kirimaspice::solvers
