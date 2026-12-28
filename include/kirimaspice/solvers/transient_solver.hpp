@@ -46,6 +46,11 @@ public:
     /// @param solver Takes new settings for the rest of the run (TransientSolver::change)
     /// @throws RunStopped to end the run here
     virtual void accepted(const TimePoint& point, bool kept, TransientSolver& solver) = 0;
+
+    /// A failed Newton trial after rollback and automatic retries. Only
+    /// Newton limits and tolerances may change here. Return true to repeat
+    /// the very same trial, false to report the original failure.
+    virtual bool retry(Real, const std::vector<std::string>&, TransientSolver&) { return false; }
 };
 
 /// New settings for the rest of a transient (TransientSolver::change)
@@ -298,7 +303,9 @@ private:
     /// - next_dt: recommended timestep for next iteration
     std::tuple<ConvergenceStatus, Real, Real, bool>
     solve_timestep_adaptive(DenseVector& solution, Real current_dt,
-                           std::uint32_t& iterations, std::uint32_t& rejects);
+                           std::uint32_t& iterations, std::uint32_t& rejects, bool last_attempt);
+
+    bool retry_failed_trial(Real dt);
 
     /// The switch that changed its state in the last iteration, or which
     /// nodes kept the last solve from converging, for its error message, and which of them no capacitance holds at the accepted

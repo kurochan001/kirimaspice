@@ -1499,7 +1499,10 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
         // Parse netlist (returns circuit + simulation config)
         parser::NetlistParser parser;
         parser.set_given_values(given);
-        if (asked.result) parser.on_file_read([&](const std::string& path, const std::string& sha256) { asked.result->read(path, sha256); });
+        if (asked.result || control) parser.on_file_read([&](const std::string& path, const std::string& sha256) {
+            if (asked.result) asked.result->read(path, sha256);
+            if (control) control->read(path, sha256);
+        });
         auto parse_result = parser.parse_file(netlist_file);
 
         // .STEP param <name> ...: every analysis runs once for each value of
@@ -1653,9 +1656,11 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                         spdlog::info("Running the analyses at {} °C", celsius);
                         std::cout << "\n=== Temperature " << celsius << " °C ===\n";
                     }
-                    if (asked.result) {
-                        asked.result->at(step_value ? std::optional(std::pair(step_name, *step_value)) : std::nullopt,
-                                         several_temperatures ? std::optional(std::stod(sweep_label(*temperature, 273.15))) : std::nullopt);
+                    if (asked.result || control) {
+                        const auto step = step_value ? std::optional(std::pair(step_name, *step_value)) : std::nullopt;
+                        const auto temp = several_temperatures ? std::optional(std::stod(sweep_label(*temperature, 273.15))) : std::nullopt;
+                        if (asked.result) asked.result->at(step, temp);
+                        if (control) control->at(step, temp);
                     }
                     // The AC CSV is <base>_ac.csv, <base> being the -o path or the
                     // netlist path without the extension of its last component

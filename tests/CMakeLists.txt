@@ -116,6 +116,12 @@ add_test(NAME cli_run_result
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_retry_step
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_retry_step.py
+        $<TARGET_FILE:kirimaspice>
+)
+set_tests_properties(cli_retry_step PROPERTIES TIMEOUT 60)
+
 add_test(NAME cli_nonconvergence
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_nonconvergence.py
         $<TARGET_FILE:kirimaspice>

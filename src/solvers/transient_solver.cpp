@@ -503,11 +503,24 @@ IntegrationMethod TransientSolver::startup_method(IntegrationMethod requested) c
     return requested;
 }
 
+bool TransientSolver::retry_failed_trial(Real dt) {
+    if (!monitor_) return false;
+    // A retry changes only the Newton criteria. Keep this segment, the
+    // trial width, the prediction and the integration history intact.
+    if (!monitor_->retry(dt, circuit_.netlist_nodes(unsettled_nodes_, 3), *this)) return false;
+    pending_.any = false;
+    return true;
+}
+
 std::tuple<ConvergenceStatus, Real, Real, bool>
 TransientSolver::solve_timestep_adaptive(DenseVector& solution,
                                         Real current_dt,
                                         std::uint32_t& iterations,
-                                        std::uint32_t& rejects) {
+                                        std::uint32_t& rejects, bool last_attempt) {
+    const auto retry = [&](ConvergenceStatus status) {
+        return status == ConvergenceStatus::MAX_ITERATIONS &&
+               (last_attempt || current_dt <= config_.transient.min_step) && retry_failed_trial(current_dt);
+    };
     std::uint32_t reject_count = 0;
 
     // Retry from the exact accepted time, even at a source breakpoint.
@@ -569,6 +582,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
                 status = solve_trial(reference, current_dt, lower);
             }
             restore_device_states();
+            if (retry(status)) continue;  // Also when a disposable half-step failed
             if (status != ConvergenceStatus::SUCCESS)
                 return {status, current_dt, current_dt, false};
         }
@@ -579,6 +593,7 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
         const auto status = solve_trial(solution_high, current_dt, method);
         if (status != ConvergenceStatus::SUCCESS) {
             restore_device_states();
+            if (retry(status)) continue;
             return {status, current_dt, current_dt, false};
         }
 
@@ -1640,16 +1655,17 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
 
             // Adaptive timestep control with LTE estimation
             std::uint32_t iter_count = 0;
+            const bool last_attempt = attempt >= 10;
             auto [status, accepted_dt, next_dt, accepted] =
                 solve_timestep_adaptive(solution, dt_attempt, iter_count,
-                                       result.stats.timestep_rejects);
+                                        result.stats.timestep_rejects, last_attempt);
 
             result.stats.total_iterations += iter_count;
 
             if (status != ConvergenceStatus::SUCCESS) {
                 // NR failed: try a smaller timestep before bailing out
                 if (status == ConvergenceStatus::TIMESTEP_TOO_SMALL ||
-                    accepted_dt <= config_.transient.min_step || attempt >= 10) {
+                    accepted_dt <= config_.transient.min_step || last_attempt) {
                     spdlog::error("Timestep {} failed (t={}, dt={:.3e}) after {} attempts: status={}{}",
                                  step_count + 1, t, dt_attempt, attempt + 1, static_cast<int>(status),
                                  describe_unsettled_nodes(solution, accepted_dt));
@@ -1815,15 +1831,16 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
 
         // Retry with fallback or smaller timestep if allowed
         restore_device_states();
-        from_last_point = true;
 
         // First, try a lower-order BACKWARD_EULER solve at the same dt before shrinking
         if (!tried_backwards && method != IntegrationMethod::BACKWARD_EULER) {
             tried_backwards = true;
+            from_last_point = true;
             continue;
         }
 
         if (dt_attempt <= config_.transient.min_step || attempt >= 15) {
+            if (status == ConvergenceStatus::MAX_ITERATIONS && retry_failed_trial(dt_attempt)) continue;
             std::string cause;
             if (status == ConvergenceStatus::SINGULAR_MATRIX) {
                 cause = "matrix factorization failed: " + factorization_failure(circuit_, *lin_solver_);
@@ -1840,6 +1857,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
             return;
         }
 
+        from_last_point = true;
         dt_attempt = std::max(config_.transient.min_step, dt_attempt * 0.5);
         attempt++;
         threshold = {};

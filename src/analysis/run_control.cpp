@@ -34,6 +34,8 @@ using namespace std::chrono_literals;
 
 /// Between two progress events of a transient
 static constexpr auto kReport = 50ms;
+/// These change only the acceptance criteria of Newton iterations.
+static constexpr std::initializer_list<const char*> kNewtonSettings{"ITL4", "RELTOL", "ABSTOL", "VNTOL"};
 /// Between two looks for requests while it computes
 static constexpr auto kLook = 1ms;
 /// So far behind the pace, it starts again from the present time
@@ -154,8 +156,55 @@ private:
     std::string text_;
 };
 
+// The host explicitly opts in before the first run or step. The identifier
+// belongs to one failure only, even across .STEP and successive transients.
+struct RunControl::Retry {
+    bool enabled = false, started = false;
+    std::uint64_t serial = 0;
+    std::string waiting, retry_of;
+    Json diagnostic, step, temperature;
+    Json files = Json::array();
+    bool complete = true;
+    std::size_t bytes = 2;
+    SimulationConfig::Transient before{};
+
+    bool changed(const SimulationConfig::Transient& now) const {
+        return now.max_iterations != before.max_iterations || now.reltol != before.reltol ||
+               now.abstol != before.abstol || now.vntol != before.vntol;
+    }
+
+    void describe(Json& message, const solvers::TransientSolver& solver) const {
+        message["reason"] = "nonconvergence";
+        message["analysis"] = "tran";
+        message["failureId"] = waiting;
+        message["canRetry"] = changed(solver.settings());
+        message["nonconvergence"] = diagnostic;
+        if (complete && !files.empty()) message["files"] = files;
+    }
+};
+
+void RunControl::read(const std::string& path, const std::string& sha256) {
+    auto& r = *retry_;
+    if (!r.complete) return;
+    for (const auto& file : r.files) {
+        if (file["path"] != path) continue;
+        if (file["sha256"] != sha256) r.complete = false;
+        return;
+    }
+    Json entry{{"path", path}, {"sha256", sha256}};
+    r.bytes += entry.dump(-1, ' ', false, Json::error_handler_t::replace).size() + !r.files.empty();
+    if (r.files.size() >= 1000 || r.bytes > 512 * 1024) r.complete = false;
+    else r.files.push_back(std::move(entry));
+}
+
+void RunControl::at(std::optional<std::pair<std::string, Real>> step, std::optional<Real> celsius) {
+    retry_->step = step ? Json{{"name", step->first}, {"value", step->second}} : Json();
+    retry_->temperature = celsius ? Json(*celsius) : Json();
+}
+
 RunControl::RunControl(int requests, int events)
-    : channel_(std::make_unique<Channel>(requests, events)), text_(std::make_unique<Text>(*channel_)) {}
+    : channel_(std::make_unique<Channel>(requests, events)), text_(std::make_unique<Text>(*channel_)),
+      retry_(std::make_unique<Retry>()) {}
 
 RunControl::~RunControl() = default;
 
@@ -240,6 +289,29 @@ void RunControl::accepted(const solvers::TimePoint& point, bool kept, solvers::T
     keep_pace(point.time);
 }
 
+bool RunControl::retry(Real dt, const std::vector<std::string>& nodes, solvers::TransientSolver& solver) {
+    auto& r = *retry_;
+    if (!r.enabled || !now_.time) return false;
+    r.before = solver.settings();
+    r.waiting = "f" + std::to_string(++r.serial);
+    Json names = Json::array();
+    for (const auto& node : nodes) {
+        if (node.size() <= 1024) names.push_back(node);
+    }
+    r.diagnostic = {{"analysis", "tran"}, {"phase", "step"}, {"time", *now_.time}, {"dt", dt}, {"nodes", names}};
+    if (!r.step.is_null()) r.diagnostic["step"] = r.step;
+    if (!r.temperature.is_null()) r.diagnostic["temperature"] = r.temperature;
+    // Do not call accepted(): no point, count or solution has advanced.
+    const struct Within {
+        solvers::TransientSolver*& present;
+        ~Within() { present = nullptr; }
+    } within{solver_};
+    solver_ = &solver;
+    pause_for_ = "nonconvergence";
+    pause();  // Only retry can resume here. A stop throws RunStopped.
+    return true;
+}
+
 void RunControl::pause() {
     const char* reason = std::exchange(pause_for_, nullptr);
     until_.reset();
@@ -277,6 +349,11 @@ void RunControl::report(const char* event, const char* reason) {
     message["time"] = *now_.time;
     message["points"] = now_.points;
     if (!reason) message["step"] = step_;
+    if (reason && !retry_->retry_of.empty()) message["retryOf"] = retry_->retry_of;
+    if (!retry_->waiting.empty()) {
+        if (now_.plot) message["plot"] = *now_.plot;
+        retry_->describe(message, transient());
+    }
     text_->pubsync();
     channel_->write(message);
     now_.reported = now_.points;
@@ -534,7 +611,21 @@ void RunControl::answer(const std::string& line) {
         const Json params = request.value("params", Json::object());
         if (!params.is_object()) throw Refusal{"INVALID_REQUEST", "params must be an object"};
         const auto only = [&](std::initializer_list<const char*> names) { check_names(params, names, "INVALID_PARAMS", method); };
+        auto& retry = *retry_;
+        const auto check_failure = [&] {
+            const auto id = params.find("failureId");
+            if (id == params.end() || !id->is_string()) throw Refusal{"INVALID_PARAMS", "failureId is required"};
+            const auto& token = id->get_ref<const std::string&>();
+            if (token.empty() || token.size() > 64 ||
+                token.find_first_not_of("0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ") != std::string::npos) {
+                throw Refusal{"INVALID_PARAMS", "invalid failureId"};
+            }
+            if (token != retry.waiting) throw Refusal{"STALE_FAILURE", "this failure is no longer waiting"};
+        };
         const auto go_on = [&] {
+            if (!retry.waiting.empty()) throw Refusal{"INVALID_STATE", "change Newton settings and retry or finish"};
+            retry.started = true;
+            retry.retry_of.clear();
             paused_ = false;
             pause_for_ = nullptr;
             until_.reset();
@@ -543,10 +634,19 @@ void RunControl::answer(const std::string& line) {
 
         Json result = Json::object();
         if (method == "hello") {
-            only({});
+            only({"enable"});
+            if (params.contains("enable")) {
+                if (params["enable"] != Json::array({"retryStep/1"})) throw Refusal{"INVALID_PARAMS", "unknown extension"};
+                if (!retry.enabled && retry.started) throw Refusal{"INVALID_STATE", "enable before run or step"};
+                retry.enabled = true;
+            }
             result["schema"] = "kirimaspice.control/1";
             result["tool"] = {{"name", "kirimaspice"}, {"version", KIRIMASPICE_VERSION}};
-            result["methods"] = {"hello", "status", "run", "step", "pause", "pace", "get", "set", "finish"};
+            result["methods"] = {"hello", "status", "run", "step", "pause", "pace", "get", "set"};
+            if (retry.enabled) result["methods"].push_back("retry");
+            result["methods"].push_back("finish");
+            result["extensions"]["retryStep/1"] = {
+                {"enabled", retry.enabled}, {"settings", Json(kNewtonSettings)}};
             result["settings"] = types_of_settings();
         } else if (method == "status") {
             only({});
@@ -558,6 +658,11 @@ void RunControl::answer(const std::string& line) {
                 result["points"] = now_.points;
             }
             result["pace"] = pace_ ? Json(*pace_) : Json(nullptr);
+            if (!retry.retry_of.empty()) {
+                result["retryOf"] = retry.retry_of;
+                if (paused_) result["reason"] = "step";
+            }
+            if (!retry.waiting.empty()) retry.describe(result, transient());
         } else if (method == "run") {
             only({"until"});
             std::optional<Real> until;
@@ -588,9 +693,30 @@ void RunControl::answer(const std::string& line) {
         } else if (method == "get") {
             only({"elements"});
             result = present(transient(), params);
+        } else if (method == "retry" && retry.enabled) {
+            only({"failureId"});
+            check_failure();
+            if (!retry.changed(transient().settings())) throw Refusal{"NO_CHANGE", "change a Newton setting before retry"};
+            auto consumed = std::exchange(retry.waiting, {});
+            go_on();
+            steps_left_ = 1;
+            retry.retry_of = std::move(consumed);
+            result["retryOf"] = retry.retry_of;
         } else if (method == "set") {
-            only({"settings", "elements"});
+            if (retry.enabled && (!retry.waiting.empty() || params.contains("failureId"))) {
+                check_failure();
+                only({"failureId", "settings"});
+                const auto settings = object_in(params, "settings");
+                if (settings.empty()) throw Refusal{"INVALID_PARAMS", "settings are required"};
+                check_names(settings, kNewtonSettings, "INVALID_PARAMS", "retry settings");
+            } else {
+                only({"settings", "elements"});
+            }
             result = change(transient(), params);
+            if (!retry.waiting.empty()) {
+                result["failureId"] = retry.waiting;
+                result["canRetry"] = retry.changed(transient().settings());
+            }
             if (growing_) growing_->flush();
             result["time"] = *now_.time;
             result["points"] = now_.points;

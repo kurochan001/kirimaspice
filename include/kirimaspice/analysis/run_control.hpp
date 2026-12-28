@@ -23,8 +23,8 @@ namespace kirimaspice::analysis {
 /// (docs/RUN_CONTROL.md). It takes requests, one JSON object on each line, and
 /// writes their results and events in the same form.
 ///
-/// A transient pauses only between two of its steps, where the solver waits in
-/// accepted(). So a pause changes no result. New settings apply there too
+/// The solver waits at accepted points or, on request, after rolling back
+/// a failed trial. So a pause changes no result. New settings apply there too
 /// (TransientSolver::change). Everything happens on the calling
 /// thread: requests are looked for between the steps and between the analyses.
 class RunControl final : public solvers::TransientMonitor {
@@ -45,6 +45,9 @@ public:
     void begin_transient(const SimulationConfig::Transient& asked, std::optional<std::size_t> plot,
                          std::optional<output::RawBinaryWriter> file, output::SavedSignals saved);
     void accepted(const solvers::TimePoint& point, bool kept, solvers::TransientSolver& solver) override;
+    bool retry(Real dt, const std::vector<std::string>& nodes, solvers::TransientSolver& solver) override;
+    void read(const std::string& path, const std::string& sha256);
+    void at(std::optional<std::pair<std::string, Real>> step, std::optional<Real> celsius);
     /// After the analysis. @param points Of its plot, when it has one
     void complete(std::optional<std::size_t> points = std::nullopt);
 
@@ -78,6 +81,8 @@ private:
     std::unique_ptr<Channel> channel_;
     std::unique_ptr<Text> text_;
 
+    struct Retry;
+    std::unique_ptr<Retry> retry_;
     Progress now_;
     solvers::TransientSolver* solver_ = nullptr;  ///< Of the transient at whose point the run waits
     Real step_ = 0.0;
