@@ -2329,6 +2329,27 @@ class CliAnalyses(unittest.TestCase):
                     f".optimize {algorithm} OBJECTIVE=err MIN PARAM=w:4.5:0.2:10 TOL=1e-6\n.end\n", "Optimization")
                 self.assertAlmostEqual(table["w"][0], target / (1 - target), delta=5e-3)
 
+    def test_wcase_takes_the_measure_of_its_analysis(self):
+        # v(b) = V1 / 2 has the maximum 1 in the sweep up to 2 V, and 0.5 in the
+        # transient with 1 V, whichever .MEASURE line comes first
+        measures = [".meas dc top max v(b)\n", ".meas tran top max v(b)\n"]
+        deck = "t\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\n.dc V1 0 2 1\n.tran 1u 2u\n"
+        for lines in (measures, measures[::-1]):
+            for analysis, nominal in (("DC", 1), ("TRAN", 0.5)):
+                with self.subTest(lines=lines, analysis=analysis):
+                    _, table = self.results_table(f"{deck}{''.join(lines)}.wcase {analysis} TOP MAX VAR=R1.resistance:10%\n.end\n",
+                                                  "Worst-Case Analysis")
+                    self.assertAlmostEqual(table["Nominal"][0], nominal, delta=1e-5)
+                    self.assertAlmostEqual(table["Worst"][0], nominal * 2 / 1.9, delta=1e-5)
+        # Nothing to choose by: another analysis, or two of the same
+        for lines, analysis, message in (
+                (measures, "AC", "2 .MEASURE lines have the name top, and none of them is of AC"),
+                (measures + [".meas dc top min v(b)\n"], "DC", "3 .MEASURE lines have the name top, and 2 of them are of DC")):
+            with self.subTest(lines=lines, analysis=analysis):
+                result, _ = self.run_deck(f"{deck}{''.join(lines)}.ac lin 1 1 1\n.wcase {analysis} top MAX VAR=R1.resistance:10%\n.end\n")
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(message, result.stderr)
+
     def test_wcase_of_a_measure_of_two_analyses(self):
         # The rise time ln(9) tau times the corner 1 / (2 pi tau) is the same
         # for every R and C

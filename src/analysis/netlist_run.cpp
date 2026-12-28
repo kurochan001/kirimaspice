@@ -258,14 +258,35 @@ void add_operating_point(NetlistRunResult& run, const circuit::CircuitGraph& cir
     add('i', saved.branch_names(), saved.branches(DenseVector(split, solution.end()), circuit.device_values(solution)));
 }
 
+const char* name_of(SimMode analysis) {
+    return analysis == SimMode::TRANSIENT ? "TRAN" : analysis == SimMode::AC ? "AC" : "DC";
+}
+
+/// The .MEASURE line that an output names. Of several with the name it is the one of
+/// the analysis asked for; nothing when no line has the name.
+/// @throws std::invalid_argument when that does not tell them apart
+const MeasureConfig* measure_named(const std::string& output, const std::vector<MeasureConfig>& measures, SimMode analysis) {
+    std::vector<const MeasureConfig*> all, own;
+    for (const auto& m : measures) {
+        if (!util::equals_icase(m.name, output)) continue;
+        all.push_back(&m);
+        if (!m.combined && m.analysis_type == analysis) own.push_back(&m);
+    }
+    if (all.empty()) return nullptr;
+    if (all.size() == 1) return all.front();
+    if (own.size() == 1) return own.front();
+    throw std::invalid_argument(fmt::format("{} .MEASURE lines have the name {}, and {} of them {} of {}: give them different names",
+                                            all.size(), output, own.empty() ? "none" : std::to_string(own.size()),
+                                            own.size() > 1 ? "are" : "is", name_of(analysis)));
+}
+
 std::vector<Real> outputs_of(circuit::CircuitGraph& circuit, const SimulationConfig& config, SimMode signals,
                              const std::vector<std::string>& outputs) {
     Analyses analyses(circuit, config);
     std::vector<Real> values;
     for (const auto& output : outputs) {
-        const auto line = std::find_if(config.measures.begin(), config.measures.end(),
-                                       [&](const auto& m) { return util::equals_icase(m.name, output); });
-        if (line == config.measures.end()) {
+        const auto* line = measure_named(output, config.measures, signals);
+        if (!line) {
             if (output.find('(') == std::string::npos && !output.starts_with('@')) {
                 throw std::invalid_argument(fmt::format("{} is neither a .MEASURE nor v(<node>) or i(<source>)", output));
             }

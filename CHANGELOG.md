@@ -38,6 +38,8 @@
 - **`meas dc` after another analysis takes the variable that it names.** With `let p=...`, `let q=...`, `print p` and a `tran` before it,
   `meas dc m max q` gave the maximum of `p`.
 - **`destroy` forgets the numbers of `let` too.** After `let a=7`, `destroy op1` and another `op`, `a` stayed 7 for a circuit with a node `a`.
+- **`.WCASE TRAN top ...` takes the measure `top` of the transient** when a `.MEASURE DC` has that name too. It took the first line of the name.
+  Where the analysis does not tell them apart, that is an error.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the
