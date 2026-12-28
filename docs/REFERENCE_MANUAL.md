@@ -3200,10 +3200,7 @@ noise that the element does not have here. `.SAVE` leaves them whole; ngspice-47
 
 The same header and names, then `Binary:` and the values as 8-byte IEEE doubles in the byte order of
 the machine (little-endian on x86-64 and arm64), point after point. For a
-DC sweep the binary file's title is `kirimaspice DC Sweep Analysis`. For a
-two-source DC sweep it also differs in its plot name, `DC Sweep`, and in
-having one sweep variable, named `<src>-<src2>`, holding the value of
-`<src>`.
+DC sweep the binary file's title is `kirimaspice DC Sweep Analysis`.
 
 With [`--control`](RUN_CONTROL.md#the-waveforms-while-they-grow), the plot of a transient grows in the file while it runs.
 

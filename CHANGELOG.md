@@ -17,6 +17,8 @@
   and a parameter or an `{expression}` of a `.SUBCKT` body that cannot be computed.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
+- **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the
+  value of `V1`; now there are `V1` and `V2`, and the plot is named `DC Sweep (2D)`.
 
 ## v0.0.4 — 2026-12-28
 

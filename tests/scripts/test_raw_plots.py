@@ -2,8 +2,9 @@
 # Copyright (c) 2026 The kirimaspice Authors
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-"""The plots of --raw-out and --raw-binary-out hold the same: the two
-plots of a noise analysis, with the names of ngspice-47 (run 2026-12-28)."""
+"""The plots of --raw-out and --raw-binary-out hold the same: both swept values
+of a nested DC sweep, and the two plots of a noise analysis, with the names of
+ngspice-47 (run 2026-12-28)."""
 import argparse
 import math
 from pathlib import Path
@@ -47,6 +48,17 @@ class RawPlots(unittest.TestCase):
                                     cwd=directory, capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             return plots(directory / "a.raw"), plots(directory / "b.raw")
+
+    def test_a_nested_sweep_has_both_swept_values(self):
+        deck = "t\nV1 a 0 1\nV2 b 0 1\nR1 a c 1k\nR2 b c 1k\nR3 c 0 1k\n.dc V1 0 2 1 V2 0 1 0.5\n.end\n"
+        for found in self.both(deck):
+            [(name, signals)] = found
+            self.assertEqual(name, "DC Sweep (2D)")
+            self.assertEqual(list(signals), ["V1", "V2", "v(a)", "v(b)", "v(c)", "i(v1)", "i(v2)"])
+            self.assertEqual(signals["V1"], ("sweep", [0, 1, 2] * 3))
+            self.assertEqual(signals["V2"], ("sweep", [0, 0, 0, 0.5, 0.5, 0.5, 1, 1, 1]))
+            for first, second, middle in zip(signals["V1"][1], signals["V2"][1], signals["v(c)"][1]):
+                self.assertAlmostEqual(middle, (first + second) / 3, delta=1e-9)
 
     # Two noisy resistors into 1 nF: 4kT(R1 || R2)/(1 + (2 pi f (R1 || R2) C)^2) V^2/Hz
     NOISE = "t\nV1 in 0 DC 0 AC 1\nR1 in b 1k\nR2 b 0 2k\nC1 b 0 1n\n.save v(b)\n.options temp=27\n"

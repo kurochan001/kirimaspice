@@ -56,16 +56,18 @@ std::vector<std::string> RawBinaryWriter::align_node_names(
     return aligned;
 }
 
-/// The points of a sweep or a transient, each with its value of the scale first
-template <class Points, class Scale>
-static void write_points(std::ofstream& out, const Points& points, Scale scale, std::size_t nodes,
+/// The points of a sweep or a transient, each with the values of its scales first
+/// @param add_scales calls its second argument with each of them
+template <class Points, class AddScales>
+static void write_points(std::ofstream& out, const Points& points, AddScales add_scales, std::size_t nodes,
                          std::size_t branches) {
     static_assert(sizeof(Real) == 8, "the format has 8-byte floating-point numbers");
     CollectedOutput<std::vector<Real>> collected(out);
     auto& values = collected.buffer();
+    const auto add = [&](Real value) { values.push_back(value); };
     for (const auto& point : points) {
-        values.push_back(point.*scale);
-        for_each_value(point, nodes, branches, [&](Real value) { values.push_back(value); });
+        add_scales(point, add);
+        for_each_value(point, nodes, branches, add);
         collected.end_point();
     }
     collected.write();
@@ -189,14 +191,10 @@ void RawBinaryWriter::write_dc_sweep(const std::string& sweep_name,
         branch_names, first_point.branch_currents.size());
 
     std::vector<std::pair<std::string, std::string>> vars;
-    vars.reserve(1 + aligned_nodes.size() + aligned_branches.size());
+    vars.reserve(2 + aligned_nodes.size() + aligned_branches.size());
 
-    // First variable: sweep parameter
-    std::string sweep_var_name = sweep_name;
-    if (nested_name) {
-        sweep_var_name += "-" + *nested_name;
-    }
-    vars.emplace_back(sweep_var_name, "sweep");
+    vars.emplace_back(sweep_name, "sweep");
+    if (nested_name) vars.emplace_back(*nested_name, "sweep");
 
     for (const auto& node : aligned_nodes) {
         vars.emplace_back(voltage_signal(node), "voltage");
@@ -207,11 +205,16 @@ void RawBinaryWriter::write_dc_sweep(const std::string& sweep_name,
         vars.emplace_back(signal.name, signal.quantity);
     }
 
-    write_header(out, "DC Sweep", "real", vars.size(), std::to_string(num_points), "DC Sweep Analysis");
+    write_header(out, nested_name ? "DC Sweep (2D)" : "DC Sweep", "real", vars.size(), std::to_string(num_points),
+                 "DC Sweep Analysis");
     write_variables(out, vars);
     write_binary_marker(out);
 
-    write_points(out, result.points, &DCSweepPoint::sweep_value, aligned_nodes.size(), aligned_branches.size());
+    const auto add_swept = [&](const DCSweepPoint& point, const auto& add) {
+        add(point.sweep_value);
+        if (nested_name) add(point.nested_sweep_value.value_or(0.0));
+    };
+    write_points(out, result.points, add_swept, aligned_nodes.size(), aligned_branches.size());
     close_output(out, filepath_);
 
     spdlog::info("Wrote DC sweep to RAW Binary file: {} ({} points, {} variables)",
@@ -249,7 +252,8 @@ void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names
     write_binary_marker(out);
 
     const auto& first = result.timepoints.front();
-    write_points(out, result.timepoints, &solvers::TimePoint::time, first.node_voltages.size(), first.branch_currents.size());
+    const auto add_time = [](const solvers::TimePoint& point, const auto& add) { add(point.time); };
+    write_points(out, result.timepoints, add_time, first.node_voltages.size(), first.branch_currents.size());
     close_output(out, filepath_);
 
     spdlog::info("Wrote transient analysis to RAW Binary file: {} ({} points, {} variables)",
