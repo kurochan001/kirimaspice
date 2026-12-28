@@ -196,8 +196,8 @@ An instance comes before those inside it.
 ### Supplies
 
 `net`, the `source` that holds it, and its `volts`. It serves for the symbols of supplies. A
-source with a waveform or an AC value is none, and neither is one that a `.DC` or
-`.STEP` line or a `dc` command sweeps. A source inside a subcircuit counts, with the names
+source with a waveform or an AC value is none, and neither is one that a `.DC` line or a
+`dc` command sweeps, nor the output of an `A` bridge. A source inside a subcircuit counts, with the names
 of its instance: `x1.vb` and `X1.Vb`.
 
 ### Analyses

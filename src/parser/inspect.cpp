@@ -15,6 +15,7 @@
 #include "kirimaspice/circuit/behavioral_lines.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
+#include "kirimaspice/devices/bridge.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/util/sha256.hpp"
@@ -88,7 +89,8 @@ private:
 };
 
 /// A line of the netlist with its continuation lines, read word by word. The
-/// parentheses, brackets and commas around the nodes belong to no word.
+/// parentheses and commas around the nodes belong to no word, and neither do
+/// the brackets around those of an A element. Elsewhere a[0] is a name.
 class Statement {
 public:
     Statement(const FileLines& files, std::size_t number) : files_(files) {
@@ -104,18 +106,19 @@ public:
             parts_.push_back({n, text, begin});
         }
         offset_ = parts_.front().begin;
+        const std::string_view first = parts_.front().text;
+        if (offset_ < first.size() && std::toupper(static_cast<unsigned char>(first[offset_])) == 'A') between_ = " \t\r(),[]";
     }
 
     /// The place of the next word that is `wanted`, behind which the reading
     /// goes on; null if none is
     Json find(std::string_view wanted) {
-        static constexpr std::string_view kBetween = " \t\r(),[]";
         std::size_t offset = offset_;
         for (std::size_t p = part_; p < parts_.size(); ++p) {
             if (p > part_) offset = parts_[p].begin;
             const std::string_view text = parts_[p].text;
-            while ((offset = text.find_first_not_of(kBetween, offset)) != std::string_view::npos) {
-                const std::size_t end = std::min(text.find_first_of(kBetween, offset), text.size());
+            while ((offset = text.find_first_not_of(between_, offset)) != std::string_view::npos) {
+                const std::size_t end = std::min(text.find_first_of(between_, offset), text.size());
                 const std::string_view word = text.substr(offset, end - offset);
                 // The reader changes nothing but a micro sign, as in a node 1µ
                 if (word == wanted || with_letter_for_micro(word) == wanted) {
@@ -161,6 +164,7 @@ private:
     };
     const FileLines& files_;
     std::vector<Part> parts_;
+    std::string_view between_ = " \t\r(),";
     std::size_t part_ = 0, offset_ = 0;
 };
 
@@ -290,7 +294,7 @@ public:
         : files_(source), netlist_(netlist), registry_(netlist.circuit->subcircuits()), lines_(lines) {
         choose_circuits();
         for (const auto& line : lines.directives) {
-            if (util::starts_with_icase(line.text, ".model")) cards_[line.subcircuit].push_back(&line);
+            if (is_card(line.text)) cards_[line.subcircuit].push_back(&line);
         }
     }
 
@@ -314,6 +318,11 @@ public:
     }
 
 private:
+    /// A .MODEL line, and not one of a longer word that no directive has
+    static bool is_card(const std::string& line) {
+        return util::starts_with_icase(line, ".model") && util::split_netlist_line(line)[0].size() == std::string_view(".model").size();
+    }
+
     static bool is_element(const std::string& body_line) {
         return !body_line.empty() && body_line[0] != '.' && body_line[0] != '*';
     }
@@ -353,7 +362,7 @@ private:
         const auto& lines = definition.internal_netlist_lines;
         SimulationConfig own;
         const bool has_cards = netlist_.config.subcircuit_models.contains(definition.name) ||
-            std::ranges::any_of(lines, [](const auto& line) { return util::starts_with_icase(line, ".model"); });
+            std::ranges::any_of(lines, is_card);
         if (has_cards) {
             own = netlist_.config;
             use_subcircuit_models(own, definition.name);
@@ -457,24 +466,26 @@ private:
     }
 
     /// The nets that a voltage source holds against ground at a voltage that
-    /// neither a waveform, a sweep nor an AC analysis changes
+    /// neither a waveform, a sweep, an AC analysis nor a digital input changes
     Json supplies() const {
         std::set<std::string> swept;
-        const auto sweep = [&](const std::string& line) {
-            for (const auto& word : util::split_netlist_line(line)) swept.insert(util::to_upper_copy(word));
+        const auto sweep = [&](const std::string& line, std::string_view directive) {
+            const auto words = util::split_netlist_line(line);
+            if (words.empty() || !util::equals_icase(words[0], directive)) return;
+            for (std::size_t k = 1; k < words.size(); ++k) {
+                // A parameter may have the name of a source
+                if (!util::equals_icase(words[k - 1], "PARAM")) swept.insert(util::to_upper_copy(words[k]));
+            }
         };
-        for (const auto& line : lines_.directives) {
-            if (util::starts_with_icase(line.text, ".dc") || util::starts_with_icase(line.text, ".step")) sweep(line.text);
-        }
-        for_each_command([&](const ControlCommand& command) {
-            if (util::starts_with_icase(command.raw_command, "dc ")) sweep(command.raw_command);
-        });
+        for (const auto& line : lines_.directives) sweep(line.text, ".dc");
+        for_each_command([&](const ControlCommand& command) { sweep(command.raw_command, "dc"); });
 
         Json out = Json::array();
         const auto names = netlist_.circuit->get_node_names();
         for (const auto& device : netlist_.circuit->get_devices()) {
             const auto* source = dynamic_cast<const devices::VoltageSource*>(device.get());
-            if (!source || source->waveform() || netlist_.circuit->is_probe(source->name())) continue;
+            if (!source || dynamic_cast<const devices::DacBridge*>(source)) continue;
+            if (source->waveform() || netlist_.circuit->is_probe(source->name())) continue;
             if (source->get_parameter("ac").value_or(0.0) != 0.0 || swept.contains(util::to_upper_copy(source->name()))) continue;
             const auto& nodes = source->nodes();
             if (nodes.size() < 2 || (nodes[0] == NODE_GND) == (nodes[1] == NODE_GND)) continue;
@@ -535,6 +546,7 @@ Inspection inspect_netlist(const std::string& path, std::istream* text) {
     const auto source = std::make_shared<SourceLines>();
     Inspection result;
     const auto add_files = [&] {
+        out["files"] = Json::array();
         for (const auto& file : source->files) {
             out["files"].push_back({{"path", file.path.string()}, {"sha256", util::sha256(file.bytes)}});
         }

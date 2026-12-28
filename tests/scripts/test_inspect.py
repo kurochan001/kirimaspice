@@ -56,7 +56,9 @@ def wrong_places(document, folder=Path(".")):
                     continue
                 line, start = texts[place["file"]][place["line"] - 1], place["column"] - 1
                 end = start
-                while end < len(line) and line[end:end + 1] not in [bytes([b]) for b in BETWEEN + b";"]:
+                # Brackets stand around the nodes of an A element, and are part of other names
+                between = BETWEEN + b";" if element["name"][0] in "aA" else (BETWEEN + b";").translate(None, b"[]")
+                while end < len(line) and line[end] not in between:
                     end += 1
                 word = line[start:end].decode("utf-8", "replace")
                 same = word == name or word.lower() == name or (name == "0" and word.lower() in ("gnd", "gnd!"))
@@ -396,6 +398,45 @@ Rt t2 0 1
         self.assertEqual([(a["kind"], a["text"], a["location"]["line"]) for a in document["analyses"]],
                          [("dc", ".dc V1 0 1 0.5", 16), ("op", ".op", 18), ("dc", "dc V4 0 3 1", 20), ("tran", "tran 1u 1m", 22)])
         self.assertFalse((self.folder / "never.raw").exists())
+
+    def test_a_parameter_is_no_source(self):
+        # A sweep of the parameter V1 leaves the source V1 as it is, and any blank separates words
+        def supplies(lines):
+            return [(s["source"], s["volts"]) for s in self.inspect("supplies\nV1 a 0 5\nV2 b 0 2\nR1 a b {V1}\n.param V1=1k\n" + lines)["supplies"]]
+        both = [("V1", 5.0), ("V2", 2.0)]
+        for lines, expected in ((".op\n.step param V1 list 1k 2k\n", both), (".dc param V1 1k 2k 1k\n", both), (".dc V2 0 2 1 param V1 1k 2k 1k\n", both[:1]),
+                                (".DC\tV1 0 2 1\n", both[1:]), (".control\ndc\tV1 0 2 1\n.endc\n", both[1:]), (".control\ndc param V1 1k 2k 1k\n.endc\n", both)):
+            with self.subTest(lines):
+                self.assertEqual(supplies(lines), expected)
+
+    def test_the_output_of_a_bridge_is_no_supply(self):
+        document = self.inspect("bridge\nA1 [d] [a] dac\nV1 b 0 1\nR1 a b 1k\n.model dac dac_bridge(out_low=0 out_high=1)\n.op\n")
+        self.assertEqual([s["source"] for s in document["supplies"]], ["V1"])
+
+    def test_brackets_in_names(self):
+        document = self.inspect("names\nR1 src OUT[7] 1k\nD1 OUT[7] 0 dm[0] 2\nR2 OUT[7] OUT 1k\nE1 e[0] 0 OUT[7] OUT 2\nX1 OUT[7] bus[1] cell[2] r=2k\nA1 [d0 d1] [q a1] dac\n"
+                                ".subckt cell[2] a[1] b r=1k\nRa a[1] b {r}\n.ends\n.model dm[0] d(is=1e-14)\n.model dac dac_bridge(out_low=0 out_high=1)\nV1 src 0 5\nR3 bus[1] 0 1k\n"
+                                "R4 e[0] 0 1k\nR5 q a1 1k\n.op\n")
+        found = self.elements(document)
+
+        def columns(name):
+            element = found[name]
+            return ([(t["net"], t["location"]["column"]) for t in element["terminals"]], element.get("model", {}).get("location", {}).get("column"),
+                    (element["value"]["text"], element["value"]["location"]["column"]) if "value" in element else None)
+        self.assertEqual(columns("R1"), ([("src", 4), ("out[7]", 8)], None, ("1k", 15)))
+        self.assertEqual(columns("D1"), ([("out[7]", 4), ("0", 11)], 13, ("2", 19)))
+        self.assertEqual(columns("R2"), ([("out[7]", 4), ("out", 11)], None, ("1k", 15)))
+        self.assertEqual(columns("E1"), ([("e[0]", 4), ("0", 9), ("out[7]", 11), ("out", 18)], None, ("2", 22)))
+        self.assertEqual(columns("X1"), ([("out[7]", 4), ("bus[1]", 11)], 18, ("r=2k", 26)))
+        self.assertEqual(columns("A1"), ([("d0", 5), ("d1", 8), ("q", 13), ("a1", 15)], 19, None))
+        cell = document["circuits"][1]
+        self.assertEqual((cell["elements"][0]["terminals"][0]["location"]["column"], cell["elements"][0]["value"]["text"]), (4, "{r}"))
+        self.assertEqual([(m["name"], m["location"]["column"]) for m in document["circuits"][0]["models"]], [("dm[0]", 8), ("dac", 8)])
+
+    def test_a_directive_that_none_is(self):
+        document = self.inspect("typing\nV1 a 0 1\nR1 a 0 1k\n.models\n.op\n")
+        self.assertIn(".models", self.messages)
+        self.assertEqual((len(document["files"]), document["circuits"][0]["models"], "error" in document), (1, [], False))
 
     def test_the_commands_do_not_run(self):
         document = self.inspect("rc\nV1 a 0 pulse(0 1)\nR1 a 0 1k\n.control\nalter R1 = 5k\necho text > made.txt\nquit 3\n.endc\n")
