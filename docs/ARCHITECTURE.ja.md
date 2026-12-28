@@ -90,6 +90,7 @@ flowchart LR
 | `output/raw_plot_reader` | raw ファイルの中のプロット。コマンド `load` に使う（`read_raw_plots`） |
 | `measure/analysis_measures` | 解析の測定。出力にも、`.control` ブロックのコマンドにも使う |
 | `analysis/run_control` | 実行を追い、制御するほかのプログラムとのやり取り（[プロトコル](RUN_CONTROL.ja.md)） |
+| `output/run_result` | `--result` のファイル（[形式](RUN_RESULT.ja.md)） |
 
 ## プログラムの 1 回の実行
 
@@ -97,7 +98,7 @@ flowchart LR
 
 1. メッセージを、標準出力を書き出した後に `kirimaspice: <レベル>: <本文>` の形で標準エラーに書く
    ロガー（`StderrAfterStdout`）を設定し、オプション（`-o`、`--raw-out`、`--raw-binary-out`、
-   `--wav-*`、`--log-level`、`--control`、`--set`、`--probe`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
+   `--wav-*`、`--log-level`、`--control`、`--set`、`--probe`、`--result`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
    2 つ目のネットリストは、終了コード 2 のエラーです。終了コードは kirimasim と同じで、0 は終了、1 は解析の
    失敗、2 はコマンドラインか入力の誤り（書けない出力ファイル、`output::OutputFileError` を含む）、3 は
    内部の誤りです。最初の語が `inspect` なら、残りは `parser::inspect_netlist` の仕事です。

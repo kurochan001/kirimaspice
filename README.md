@@ -333,6 +333,7 @@ you want to do.
 - [Mixed-signal simulation](docs/MIXED_SIGNAL.md): connecting SystemVerilog signals in kirimasim to SPICE nodes, with the M1–M5 results
 - [The circuit of a netlist as JSON](docs/INSPECT.md): the output of `kirimaspice inspect`, for a program that draws the circuit
 - [Follow and control a run from another program](docs/RUN_CONTROL.md): `--control=stdio`, for pauses and for waveforms while they grow
+- [The result of a run as JSON](docs/RUN_RESULT.md): `--result`, with the exit code, the files read, the measures and the messages
 - [Moving from ngspice](docs/PORTING.md): what is the same, and a checklist for a netlist
 - [Glossary](docs/GLOSSARY.md): the terms the documents use
 - [FAQ](docs/FAQ.md): common questions, from building and running a netlist to co-simulation and contributing, with a table of short answers

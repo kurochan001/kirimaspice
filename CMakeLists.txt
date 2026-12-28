@@ -428,6 +428,7 @@ add_library(kirimaspice_lib STATIC
     src/output/raw_plot_reader.cpp
     src/output/raw_plot_writer.cpp
     src/output/raw_writer.cpp     # (Nutmeg ASCII)
+    src/output/run_result.cpp
     src/output/raw_binary_writer.cpp  # (Raw Binary)
     src/output/wav_writer.cpp     # (WAV)
     src/output/touchstone_writer.cpp

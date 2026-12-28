@@ -98,6 +98,7 @@ Parts that several places share:
 | `output/raw_plot_reader` | the plots of a raw file, for the command `load` (`read_raw_plots`) |
 | `measure/analysis_measures` | the measures of an analysis, for its output and for the commands of a `.control` block |
 | `analysis/run_control` | another program that follows and controls a run ([protocol](RUN_CONTROL.md)) |
+| `output/run_result` | the file of `--result` ([format](RUN_RESULT.md)) |
 
 ## A run of the program
 
@@ -106,7 +107,7 @@ Parts that several places share:
 1. Installs a logger that writes messages to standard error as
    `kirimaspice: <level>: <text>` after standard output is flushed
    (`StderrAfterStdout`), and reads the options (`-o`, `--raw-out`,
-   `--raw-binary-out`, `--wav-*`, `--log-level`, `--control`, `--set`, `--probe`, `--version`, `--help`).
+   `--raw-binary-out`, `--wav-*`, `--log-level`, `--control`, `--set`, `--probe`, `--result`, `--version`, `--help`).
    An unknown option, a missing value or a second netlist is an error
    with exit code 2. The exit codes are kirimasim's: 0 finished, 1 an
    analysis failed, 2 an error of the command line or the input (an

@@ -28,6 +28,7 @@
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/quiet_log.hpp"
+#include "kirimaspice/util/sha256.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 
@@ -752,6 +753,7 @@ public:
     InspectedLines* inspected = nullptr;
 
     std::shared_ptr<const GivenValues> given_values;
+    std::function<void(const std::string&, const std::string&)> file_read;
 
     /// `netlist`: a text with all its files (whole_netlist), whose lines come from `source`
     NetlistParseResult parse(
@@ -1340,6 +1342,8 @@ NetlistParser::NetlistParser() : pimpl_(std::make_unique<Impl>()) {}
 
 NetlistParser::~NetlistParser() = default;
 
+void NetlistParser::on_file_read(std::function<void(const std::string&, const std::string&)> use) { pimpl_->file_read = std::move(use); }
+
 void NetlistParser::set_given_values(std::shared_ptr<const GivenValues> given) { pimpl_->given_values = std::move(given); }
 
 NetlistParseResult
@@ -1353,8 +1357,21 @@ NetlistParser::parse_file(
         throw std::runtime_error("Cannot open file: " + filepath);
     }
     const auto source = std::make_shared<SourceLines>();
-    const std::string text = whole_netlist(file, filepath, true, *source);
-    for (auto& read : source->files) read.bytes = {};  // only inspect needs them
+    // Only inspect needs the bytes after this
+    const auto report_files = [&] {
+        for (auto& read : source->files) {
+            if (pimpl_->file_read) pimpl_->file_read(read.path.string(), util::sha256(read.bytes));
+            read.bytes = {};
+        }
+    };
+    std::string text;
+    try {
+        text = whole_netlist(file, filepath, true, *source);
+    } catch (...) {
+        report_files();
+        throw;
+    }
+    report_files();
 
     spdlog::info("Parsing netlist: {}", filepath);
     return pimpl_->parse(text, source, initial_params, random);

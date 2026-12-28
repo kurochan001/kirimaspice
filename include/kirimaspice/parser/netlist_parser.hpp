@@ -7,6 +7,7 @@
 #include <string>
 #include "kirimaspice/circuit/circuit_graph.hpp"  // complete type for unique_ptr<CircuitGraph>
 
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <optional>
@@ -66,6 +67,10 @@ public:
     /// Values that every reading of the netlist takes in place of its own, also
     /// those of .STEP, of a temperature and of the commands `reset` and `alterparam`
     void set_given_values(std::shared_ptr<const GivenValues> given);
+
+    /// Calls `use` with the path of each file that parse_file reads, the
+    /// netlist first, and the SHA-256 of its bytes; also for a netlist with an error
+    void on_file_read(std::function<void(const std::string& path, const std::string& sha256)> use);
 
     /// Parse from file (returns circuit and simulation config)
     /// @param filepath Path to netlist file

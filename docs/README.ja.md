@@ -28,6 +28,7 @@
 | 波形の高調波やスペクトルを求めるには？ | [FAQ](FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める) |
 | ほかのプログラムからネットリストの回路を読むには？ | [回路を JSON で出す](INSPECT.ja.md) | |
 | ほかのプログラムから過渡解析を一時停止し、途中の波形を描くには？ | [実行を追い、制御する](RUN_CONTROL.ja.md) | |
+| ほかのプログラムから測定結果や失敗の理由を読むには？ | [実行結果の JSON](RUN_RESULT.ja.md) | |
 | Python から動かすには？ | [ユーザーマニュアル：Python のツール](USER_MANUAL.ja.md#python-のツールを使う) | |
 | コードはどう組み立てられている？ | [設計](ARCHITECTURE.ja.md) | |
 | コードを変え、テストし、push するには？ | [開発](DEVELOPMENT.ja.md) | [CONTRIBUTING](../CONTRIBUTING.ja.md)、[CLAUDE.md](../CLAUDE.ja.md) |
@@ -50,6 +51,7 @@
   SPICE の節点のつなぎ方と、M1〜M5 の結果。
 - [ネットリストの回路を JSON で出す](INSPECT.ja.md)：回路図を描くプログラムのための、`kirimaspice inspect` の出力。
 - [ほかのプログラムから実行を追い、制御する](RUN_CONTROL.ja.md)：一時停止と、伸びていく波形のための `--control=stdio`。
+- [実行結果の JSON](RUN_RESULT.ja.md)：`--result` が書く、終了コード、読んだファイル、測定結果、メッセージ。
 - [ngspice からの移行](PORTING.ja.md)：同じ点、コマンドの対応、ネットリストの確認項目。
 - [FAQ](FAQ.ja.md) と[用語集](GLOSSARY.ja.md)：よくある質問と、文書で使う用語。
 - [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md)：間違っていることや足りないことと、それぞれを測ったコミット。

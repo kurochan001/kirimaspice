@@ -67,6 +67,7 @@ says which.
 | `--control stdio` | another program follows and controls the run through standard input and output: [Follow and control a run from another program](RUN_CONTROL.md). Another value is an error |
 | `--set <name>=<value>` | a value in place of the netlist's, [below](#other-values-than-in-the-netlist). May stand several times |
 | `--probe <signal>` | another signal in the output files, [below](#further-signals-in-the-output-files). May stand several times |
+| `--result <file>` | a summary of the run as JSON for another program: exit code, files read, measures and messages ([format](RUN_RESULT.md)) |
 
 The linear solver is KLU, the only one the program and the library have.
 

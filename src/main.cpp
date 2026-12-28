@@ -28,6 +28,7 @@
 #include "kirimaspice/output/raw_plot_writer.hpp"
 #include "kirimaspice/output/raw_writer.hpp"  // (Nutmeg ASCII)
 #include "kirimaspice/output/raw_binary_writer.hpp"  // (Raw Binary)
+#include "kirimaspice/output/run_result.hpp"
 #include "kirimaspice/output/saved_signals.hpp"
 #include "kirimaspice/output/touchstone_writer.hpp"
 #include "kirimaspice/output/wav_writer.hpp"  // (WAV)
@@ -85,6 +86,7 @@ struct OutputFiles {
     std::uint16_t wav_bits_per_sample = 16;
     // Those of wrdata and write, with the DataFileRequest::file that has begun each
     std::shared_ptr<std::map<std::filesystem::path, std::size_t>> begun = {};
+    std::shared_ptr<output::RunResult> result = {};  // of --result
 };
 
 // The path without the extension of its last component
@@ -244,6 +246,7 @@ static std::optional<std::string> refused_file(const std::string& path, const Ou
     for (const auto& [option, own] : {std::pair{"--raw-out", files.raw}, {"--raw-binary-out", files.raw_binary}}) {
         if (own && place(*own) == place(path)) return fmt::format("it is the file of {}", option);
     }
+    if (files.result && place(files.result->path()) == place(path)) return "it is the file of --result";
     return std::nullopt;
 }
 
@@ -475,6 +478,13 @@ static void print_distortion_tables(const std::vector<std::string>& signals, con
 // form of ngspice-45.2's batch output, the value and then the points it was
 // taken from. A measure that cannot be evaluated is named with its reason
 // and the others are printed; the exit code stays 0, as ngspice-45.2's does.
+// As a .MEASURE line and the command meas name it
+static const char* name_of_analysis(AnalysisRequest::Kind kind) {
+    using Kind = AnalysisRequest::Kind;
+    return kind == Kind::DC ? "dc" : kind == Kind::TRAN ? "tran" : kind == Kind::AC ? "ac" : kind == Kind::NOISE ? "noise"
+         : kind == Kind::SP || kind == Kind::SPECTRUM ? "sp" : kind == Kind::OP ? "op" : "other";
+}
+
 // The measures of a nested DC sweep come in groups, one for each value of
 // the outer source, each under the line "<outer source> = <value>:".
 static void print_measures(const char* title, const std::vector<MeasureResult>& measures,
@@ -601,15 +611,19 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     // What a PARAM measure may name beside the measures of its analysis
     const measure::MeasureNames measure_names{config.global_params, config.global_funcs};
+    using Kind = AnalysisRequest::Kind;
     // The measures of each analysis, for the PARAM measures of several
     std::map<SimMode, std::vector<MeasureResult>> measured;
     auto report_measures = [&](SimMode analysis, const char* title, const std::vector<MeasureResult>& results,
                                const std::string& outer_source = "") {
         print_measures(title, results, outer_source);
+        if (files.result) {
+            const auto kind = analysis == SimMode::TRANSIENT ? Kind::TRAN : analysis == SimMode::AC ? Kind::AC : Kind::DC;
+            files.result->measured(name_of_analysis(kind), results, outer_source);
+        }
         measured[analysis].insert(measured[analysis].end(), results.begin(), results.end());
     };
 
-    using Kind = AnalysisRequest::Kind;
     auto order = control_sweeps.order;
     // A netlist without an analysis line runs the operating point as if it had
     // .OP; .OP with .DC runs both, as ngspice-45.2 does (run 2026-11-28)
@@ -1180,13 +1194,16 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         if (control && own && request.kind != Kind::OP && request.kind != Kind::DC && request.kind != Kind::TRAN) control->complete();
         if (!request.measures.empty()) {
             const auto title = "Measurements for " + solvers::plot_title(request.kind);
-            print_measures(title.c_str(), measure::command_measures(request.measures, measure_names, request.waveforms));
+            const auto results = measure::command_measures(request.measures, measure_names, request.waveforms);
+            print_measures(title.c_str(), results);
+            if (files.result) files.result->measured(name_of_analysis(request.kind), results);
         }
         std::cout << request.text;
     }
 
-    print_measures("Measurements of Several Analyses",
-                   measure::combined_measures(config.measures, measured, measure_names));
+    const auto combined = measure::combined_measures(config.measures, measured, measure_names);
+    print_measures("Measurements of Several Analyses", combined);
+    if (files.result) files.result->measured("param", combined);
     edits.restore_final();
     return 0;
 }
@@ -1333,6 +1350,23 @@ protected:
     void flush_() override { std::cerr.flush(); }
 };
 
+// The warnings and errors of standard error, for --result
+class MessagesOfResult final : public spdlog::sinks::base_sink<std::mutex> {
+public:
+    explicit MessagesOfResult(std::shared_ptr<output::RunResult> result) : result_(std::move(result)) {
+        set_level(spdlog::level::warn);
+    }
+
+protected:
+    void sink_it_(const spdlog::details::log_msg& msg) override {
+        result_->message(msg.level == spdlog::level::warn ? "warning" : "error", {msg.payload.begin(), msg.payload.end()});
+    }
+    void flush_() override {}
+
+private:
+    std::shared_ptr<output::RunResult> result_;
+};
+
 static bool is_help_argument(const std::string& arg) {
     return arg == "-h" || arg == "--help";
 }
@@ -1366,6 +1400,8 @@ static void print_usage(std::ostream& os, const char* program) {
     os << "                              May stand several times\n";
     os << "  --probe SIGNAL              Record another signal, as a .PROBE line does: v(b), i(R1),\n";
     os << "                              @m1[gm]. May stand several times\n";
+    os << "  --result <file>             Write a summary of the run for another program: exit code,\n";
+    os << "                              files read, measures and messages (docs/RUN_RESULT.md)\n";
     os << "  -o <file>                   Write SSF/CSV outputs to <file> base name\n";
     os << "  --raw-out <file>            Write Nutmeg ASCII .raw output (DC/TRAN)\n";
     os << "  --raw-binary-out <file>     Write SPICE3 binary .raw output (DC/TRAN)\n";
@@ -1455,6 +1491,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
         // Parse netlist (returns circuit + simulation config)
         parser::NetlistParser parser;
         parser.set_given_values(given);
+        if (asked.result) parser.on_file_read([&](const std::string& path, const std::string& sha256) { asked.result->read(path, sha256); });
         auto parse_result = parser.parse_file(netlist_file);
 
         // .STEP param <name> ...: every analysis runs once for each value of
@@ -1608,6 +1645,10 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                         spdlog::info("Running the analyses at {} °C", celsius);
                         std::cout << "\n=== Temperature " << celsius << " °C ===\n";
                     }
+                    if (asked.result) {
+                        asked.result->at(step_value ? std::optional(std::pair(step_name, *step_value)) : std::nullopt,
+                                         several_temperatures ? std::optional(std::stod(sweep_label(*temperature, 273.15))) : std::nullopt);
+                    }
                     // The AC CSV is <base>_ac.csv, <base> being the -o path or the
                     // netlist path without the extension of its last component
                     // and the Touchstone file <base>.s2p for two ports;
@@ -1617,7 +1658,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
                     const OutputFiles files{netlist_file, with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, suffix,
                                             raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
-                                            asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files};
+                                            asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files, asked.result};
                     if (reading == 0) write_text_files(first_files, files);
                     // Values that read TEMPER belong to the first temperature
                     NetlistReading again;
@@ -1740,6 +1781,7 @@ int main(int argc, char* argv[]) {
     std::optional<std::string> raw_output_file;
     std::optional<std::string> raw_binary_output_file;
     std::optional<std::string> wav_output_file;
+    std::optional<std::string> result_file;
     std::uint32_t wav_sample_rate = 44100;
     std::uint16_t wav_bits_per_sample = 16;
     const auto given = std::make_shared<parser::GivenValues>();
@@ -1751,7 +1793,7 @@ int main(int argc, char* argv[]) {
     // error, not ignored
     static const std::set<std::string> kValueOptions = {
         "-o", "--raw-out", "--raw-binary-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
-        "--log-level", "--control", "--set", "--probe"};
+        "--log-level", "--control", "--set", "--probe", "--result"};
     try {
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
@@ -1789,6 +1831,8 @@ int main(int argc, char* argv[]) {
                 given->add(*value);
             } else if (name == "--probe") {
                 given->probe(*value);
+            } else if (name == "--result") {
+                result_file = *value;
             } else if (name == "-o") {
                 output_file = *value;
             } else if (name == "--raw-out") {
@@ -1809,6 +1853,10 @@ int main(int argc, char* argv[]) {
         }
         if (netlist_file.empty()) {
             throw std::invalid_argument("no netlist given");
+        }
+        for (const auto& [option, other] : {std::pair{"-o", output_file}, {"--raw-out", raw_output_file},
+                                            {"--raw-binary-out", raw_binary_output_file}, {"--wav-out", wav_output_file}}) {
+            if (result_file && other == result_file) throw std::invalid_argument(fmt::format("--result and {} name the same file", option));
         }
     } catch (const std::exception& e) {
         spdlog::error("Invalid command-line option: {}", e.what());
@@ -1833,7 +1881,26 @@ int main(int argc, char* argv[]) {
                      wav_sample_rate, wav_bits_per_sample);
     }
 
+    std::shared_ptr<output::RunResult> result;
+    const auto write_result = [&](const auto& write) {
+        try {
+            write();
+            return true;
+        } catch (const output::OutputFileError& e) {
+            spdlog::error("Error: {}", e.what());
+            return false;
+        }
+    };
+    if (result_file) {
+        if (!write_result([&] { result = std::make_shared<output::RunResult>(*result_file, std::vector<std::string>(argv + 1, argv + argc)); })) {
+            return kExitInputError;
+        }
+        spdlog::default_logger()->sinks().push_back(std::make_shared<MessagesOfResult>(result));
+    }
+
     const OutputFiles files{.netlist = netlist_file, .ssf = output_file, .raw = raw_output_file, .raw_binary = raw_binary_output_file,
-                            .wav = wav_output_file, .wav_sample_rate = wav_sample_rate, .wav_bits_per_sample = wav_bits_per_sample};
-    return controlled ? run_controlled(files, given) : run_netlist(files, given, nullptr);
+                            .wav = wav_output_file, .wav_sample_rate = wav_sample_rate, .wav_bits_per_sample = wav_bits_per_sample, .result = result};
+    const int code = controlled ? run_controlled(files, given) : run_netlist(files, given, nullptr);
+    if (result && !write_result([&] { result->finish(code); }) && code == 0) return kExitInputError;
+    return code;
 }
