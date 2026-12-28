@@ -74,6 +74,9 @@ static void read_transient_times(const std::vector<std::string>& values, const S
         throw std::runtime_error(fmt::format(
             "TSTART ({}) of a transient analysis must be less than TSTOP ({})", tstart, tstop));
     }
+    if (!(tstop > 0.0)) {
+        throw std::runtime_error(fmt::format("TSTOP ({}) of a transient analysis must be above 0", tstop));
+    }
     transient.initial_step = tstep;
     transient.max_step = given_max > 0.0 ? given_max : tstep;
     transient.end_time = tstop;
@@ -1848,6 +1851,16 @@ static std::vector<std::string> split_at(const std::string& text, char separator
     return parts;
 }
 
+// A parameter that .WCASE varies or .OPTIMIZE searches stands on the line once: of two
+// the last value would hold in every run, whatever limits the other has
+template<class Entry>
+static void require_one_of(const std::string& name, const std::vector<Entry>& before, std::string Entry::*name_of,
+                           const std::string& what, const ParseState& state) {
+    if (std::ranges::any_of(before, [&](const Entry& entry) { return util::equals_icase(entry.*name_of, name); })) {
+        throw ParseError(fmt::format("Invalid {}: {} is given twice", what, name), state.line_number);
+    }
+}
+
 void parse_wcase_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .WCASE directive (Worst-case analysis)
     // Syntax: .WCASE <DC|TRAN|AC> <output> <MAX|MIN> [VAR=<parameter>:<deviation>%[,...]] ...
@@ -1893,6 +1906,8 @@ void parse_wcase_directive(const std::vector<std::string>& tokens, ParseState& s
                 throw ParseError(fmt::format("Invalid .WCASE deviation: {}% (must be 0-100%)",
                                              variation.deviation_percent), state.line_number);
             }
+            require_one_of(variation.parameter_name, wcase.variations, &WorstCaseConfig::ParameterVariation::parameter_name,
+                           ".WCASE VAR", state);
             wcase.variations.push_back(std::move(variation));
         }
     }
@@ -1955,6 +1970,8 @@ void parse_optimize_directive(const std::vector<std::string>& tokens, ParseState
                 throw ParseError(fmt::format("Invalid .OPTIMIZE PARAM bounds: lb={} >= ub={}",
                                              parameter.lower_bound, parameter.upper_bound), state.line_number);
             }
+            require_one_of(parameter.parameter_name, optimizer.parameters, &OptimizerConfig::OptimizationParameter::parameter_name,
+                           ".OPTIMIZE PARAM", state);
             optimizer.parameters.push_back(std::move(parameter));
         } else if (const auto limits = value_after(tokens[i], "CONSTRAINT=")) {
             // "power:0:1"; an empty bound is none, "gain:10:"

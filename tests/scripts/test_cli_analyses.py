@@ -2441,6 +2441,9 @@ class CliAnalyses(unittest.TestCase):
                 (".wcase DC v(out) MAX VAR=r1:10% nix", "Invalid .WCASE word: nix"),
                 (optimize.replace("r1:", "nix:"), ".OPTIMIZE: nix is neither a .PARAM"),
                 (optimize.replace("v(out)", "nix"), ".OPTIMIZE: the initial values give no objective: nix is neither"),
+                (".wcase DC v(out) MAX VAR=r1:50%,R1:1%", "Invalid .WCASE VAR: R1 is given twice"),
+                (".wcase DC v(out) MAX VAR=r1:50% VAR=r1:50%", "Invalid .WCASE VAR: r1 is given twice"),
+                (f"{optimize} PARAM=R1:2k:1.9k:2.1k", "Invalid .OPTIMIZE PARAM: R1 is given twice"),
                 (f"{optimize} nix", "Invalid .OPTIMIZE word: nix"),
                 (f"{optimize} TOL=2", "Invalid .OPTIMIZE TOL: 2"),
                 (f"{optimize} CONSTRAINT=v(out)::", "Invalid .OPTIMIZE CONSTRAINT format")):

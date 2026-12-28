@@ -377,6 +377,7 @@ outputs in the same way:
 | a `.MEASURE` name | an output: the measure, from its own analysis, or a `PARAM` of several. Of two with the name it is that of the analysis on the line |
 | `v(<node>)`, `v(<n1>,<n2>)`, `i(<element>)` | an [output](#output-signals): its value at the operating point. After `.WCASE TRAN` it is the value at the end of the transient, after `.WCASE AC` the magnitude at the last frequency (or the part that `vdb`, `vm`, `vp`, `vr` or `vi` names) |
 
+A parameter that stands on one line twice is an error (exit code 2).
 The [random functions](#random-functions) give their nominal values here.
 
 The worst case is exact if the output rises or falls with each parameter over

@@ -372,10 +372,10 @@ TEST(NetlistLines, DcSweepValueCount) {
 // 2026-11-21) stops on .tran 1n 1u 2u and .tran 1n 1u 1u with "TSTART is
 // invalid, must be less than TSTOP", runs .tran 10n 100n 0 0 with the 63 time
 // points of .tran 10n 100n, and stops the run of .tran 10n 100n 0 -1n with
-// "Timestep too small".
+// "Timestep too small". TSTOP is above 0 here, also behind a lower TSTART.
 TEST(NetlistLines, TransientStartAndMaximumStep) {
     const std::string circuit = "t\nV1 a 0 PULSE(0 1 0 1n 1n 1u 2u)\nR1 a 0 1k\n";
-    for (const std::string tran : {".tran 1n 1u 2u", ".tran 1n 1u 1u", ".tran 10n 100n 0 -1n"}) {
+    for (const std::string tran : {".tran 1n 1u 2u", ".tran 1n 1u 1u", ".tran 10n 100n 0 -1n", ".tran 1n -1n -2n", ".tran 1n 0 -2n"}) {
         parser::NetlistParser parser;
         EXPECT_THROW(parser.parse_string(circuit + tran + "\n.end\n"), parser::ParseError) << tran;
     }
