@@ -26,12 +26,6 @@ namespace kirimaspice::measure {
 
 namespace {
 
-/// The signal of a measure of a transient or a DC sweep
-std::optional<solvers::OutputSignal> measured_signal(const circuit::CircuitGraph& circuit, const std::string& signal) {
-    const auto value = solvers::device_value_signal(circuit, signal);
-    return value ? value : solvers::output_signal(circuit, signal);
-}
-
 /// The values of a waveform that a command has computed at `count` points from
 /// `first` on, or nothing for another signal
 std::optional<std::vector<Real>> computed_samples(const ComputedWaveforms& computed, const std::string& signal,
@@ -288,7 +282,7 @@ std::vector<MeasureResult> transient_measures(const std::vector<MeasureConfig>& 
     }
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
         if (auto values = computed_samples(computed, signal, 0, result.timepoints.size())) return values;
-        const auto output = measured_signal(circuit, signal);
+        const auto output = solvers::waveform_signal(circuit, signal);
         if (!output) {
             return std::nullopt;
         }
@@ -323,7 +317,7 @@ std::vector<MeasureResult> one_sweep_measures(const std::vector<MeasureConfig>& 
     Waveforms& waveforms = axis.waveforms;
     waveforms.y = [&](const std::string& signal) -> std::optional<std::vector<Real>> {
         if (auto values = computed_samples(computed, signal, first, last - first)) return values;
-        const auto output = measured_signal(circuit, signal);
+        const auto output = solvers::waveform_signal(circuit, signal);
         if (!output) {
             return std::nullopt;
         }
@@ -390,7 +384,7 @@ std::vector<MeasureResult> ac_measures(const std::vector<MeasureConfig>& measure
         }
         const auto part = solvers::ac_part_of(signal.substr(0, open));
         const auto output =
-            part ? solvers::output_signal(circuit, signal.substr(0, 1) + signal.substr(open))
+            part ? solvers::waveform_signal(circuit, signal.substr(0, 1) + signal.substr(open))
                  : std::nullopt;
         if (!output) {
             return std::nullopt;

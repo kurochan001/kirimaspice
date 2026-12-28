@@ -605,6 +605,19 @@ TEST(MeasureDC, ExpressionsOfSignals) {
     EXPECT_NEAR(all[1].value, 1.5, 1e-9);
 }
 
+// Ground is 0 V in every analysis, also by the name GND, and not a signal that is missing
+TEST(MeasureDcAc, GroundIsZero) {
+    const std::string circuit = "t\nV1 in 0 DC 1 AC 1\nR1 in out 1k\nC1 out 0 0.1u\n";
+    const auto sweep = dc(circuit + ".dc V1 0 2 0.5\n.meas dc at find v(0) at=0.7\n.meas dc most max v(gnd)\n"
+                                    ".meas dc never when v(0)=1\n.end\n");
+    EXPECT_EQ(value(sweep, "at"), 0.0);
+    EXPECT_EQ(value(sweep, "most"), 0.0);
+    EXPECT_FALSE(sweep.at("never").success);
+    const auto low_pass = ac(circuit + ".ac dec 1 100 10k\n.meas ac at find vm(0) at=1k\n.meas ac real find v(0) at=1k\n.end\n");
+    EXPECT_EQ(value(low_pass, "at"), 0.0);
+    EXPECT_EQ(value(low_pass, "real"), 0.0);
+}
+
 // MAX_AT and MIN_AT give the x of the extreme, with its value beside it, as
 // ngspice-47 prints them (run 2026-12-25: "m = 1e+05 with= -3.59647e+01").
 TEST(MeasureDcAc, WhereTheExtremeLies) {
