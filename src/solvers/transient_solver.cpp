@@ -715,14 +715,8 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
         }
 
         if (iter + 1 == config_.transient.max_iterations) {
-            const auto change = [&](NodeId node) { return std::abs(x_new[node - 1] - x_old[node - 1]); };
-            for (NodeId node = 1; node <= mna_.num_nodes; ++node) {
-                const Real level = std::max(std::abs(x_new[node - 1]), std::abs(x_old[node - 1]));
-                if (change(node) > config_.transient.reltol * level + config_.transient.vntol) {
-                    unsettled_nodes_.push_back(node);
-                }
-            }
-            std::ranges::stable_sort(unsettled_nodes_, std::greater{}, change);
+            unsettled_nodes_ = unsettled_nodes(x_new, x_old, mna_.num_nodes, config_.transient.reltol,
+                                               config_.transient.vntol);
         }
 
         std::swap(x_old, x_new);
@@ -739,7 +733,7 @@ std::string TransientSolver::describe_unsettled_nodes(const DenseVector& solutio
         }
     }
     if (unsettled_nodes_.empty()) return {};
-    const auto name = [&](NodeId node) { return circuit_.unknown_name(node - 1); };
+    const auto name = [&](std::uint32_t row) { return circuit_.unknown_name(row); };
 
     // A capacitance is what makes the row of a node depend on the time step
     const auto rows = [&](Real step) {
@@ -762,8 +756,8 @@ std::string TransientSolver::describe_unsettled_nodes(const DenseVector& solutio
     restore_device_states();
 
     std::vector<std::string> bare;
-    for (const NodeId node : unsettled_nodes_) {
-        if (!held.contains(node - 1) && bare.size() < 3) bare.push_back(name(node));
+    for (const std::uint32_t row : unsettled_nodes_) {
+        if (!held.contains(row) && bare.size() < 3) bare.push_back(name(row));
     }
     std::string text = fmt::format("; {} changed most in the last iteration", name(unsettled_nodes_.front()));
     if (!bare.empty()) {

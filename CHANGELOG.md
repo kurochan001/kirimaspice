@@ -15,6 +15,8 @@
   ([names](docs/REFERENCE_MANUAL.md#other-values-than-in-the-netlist)).
 - **`--probe 'i(R1)'` or `--probe '@m1[gm]'` records another signal** for one run without a change of the netlist
   ([signals](docs/REFERENCE_MANUAL.md#further-signals-in-the-output-files)). A `.PROBE` line takes operating values like `@m1[gm]` too.
+- **When the operating point does not converge, the warning names the nodes** whose voltage still moved most, as it does for a
+  time step: `DC analysis failed to converge after 100 iterations; V(b) changed most in the last iteration`.
 - **`--result=result.json` writes a summary of the run** for another program: the exit code, the files read with their SHA-256,
   the measures, the warnings and the errors ([format](docs/RUN_RESULT.md)).
 - **`kirimaspice inspect --stdin deck.cir`** reads the text of the netlist from standard input, for an editor that has not

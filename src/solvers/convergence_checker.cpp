@@ -19,6 +19,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 
 namespace kirimaspice::solvers {
@@ -311,6 +312,22 @@ bool ConvergenceChecker::check_solution_change_transient(const DenseVector& x_ne
     }
 
     return true;
+}
+
+std::vector<std::uint32_t> unsettled_nodes(const DenseVector& x_new, const DenseVector& x_old,
+                                           std::uint32_t num_nodes, Real reltol, Real vntol) {
+    // A value that is no number has not settled either
+    const auto change = [&](std::uint32_t row) {
+        const Real size = std::abs(x_new[row] - x_old[row]);
+        return std::isnan(size) ? std::numeric_limits<Real>::infinity() : size;
+    };
+    std::vector<std::uint32_t> rows;
+    for (std::uint32_t row = 0; row < num_nodes; ++row) {
+        const Real level = std::max(std::abs(x_new[row]), std::abs(x_old[row]));
+        if (!(change(row) <= reltol * level + vntol)) rows.push_back(row);
+    }
+    std::ranges::stable_sort(rows, std::greater{}, change);
+    return rows;
 }
 
 }  // namespace kirimaspice::solvers

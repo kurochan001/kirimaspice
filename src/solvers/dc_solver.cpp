@@ -19,6 +19,7 @@
 #include "kirimaspice/core/constants.hpp"
 #include <spdlog/spdlog.h>
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 #include <algorithm>
 #include <cmath>
 #include <chrono>
@@ -27,6 +28,7 @@
 #include <cstdlib>
 #include <limits>
 #include <map>
+#include <ranges>
 #include <unordered_map>
 
 // OpenMP for parallel device stamping
@@ -306,6 +308,7 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
     }
     Real dynamic_prev_residual = std::numeric_limits<Real>::infinity();
     std::uint32_t dynamic_stall_counter = 0;
+    std::vector<std::uint32_t> unsettled;  // After the last iteration
 
     // Newton-Raphson iteration
     for (std::uint32_t iter = 0; iter < config_.dc.max_iterations; ++iter) {
@@ -459,6 +462,10 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
             return ConvergenceStatus::SUCCESS;
         }
 
+        if (iter + 1 == config_.dc.max_iterations) {
+            unsettled = unsettled_nodes(x_new, x_old, mna_.num_nodes, config_.dc.reltol, config_.dc.vntol);
+        }
+
         // Update for next iteration
         x_old = x_new;
     }
@@ -468,8 +475,10 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
     std::chrono::duration<Real> elapsed = end_time - start_time;
     stats.total_time_seconds = elapsed.count();
 
-    spdlog::warn("DC analysis failed to converge after {} iterations",
-                config_.dc.max_iterations);
+    std::vector<std::string> names;
+    for (const std::uint32_t row : unsettled | std::views::take(3)) names.push_back(circuit_.unknown_name(row));
+    spdlog::warn("DC analysis failed to converge after {} iterations{}", config_.dc.max_iterations,
+                 names.empty() ? "" : fmt::format("; {} changed most in the last iteration", fmt::join(names, ", ")));
 
     return ConvergenceStatus::MAX_ITERATIONS;
 }

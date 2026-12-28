@@ -15,6 +15,8 @@
   電源と抵抗の値を変えられます（[使える名前](docs/REFERENCE_MANUAL.ja.md#ネットリストと異なる値)）。
 - **`--probe 'i(R1)'` や `--probe '@m1[gm]'` で、ネットリストを変えずに、記録する信号を増やせます**
   （[信号](docs/REFERENCE_MANUAL.ja.md#出力ファイルに加える信号)）。`.PROBE` の行にも、`@m1[gm]` のような動作点の値を書けます。
+- **動作点が収束しないとき、警告にノードの名前が出ます。** 電圧がいちばん大きく動いていたノードで、過渡解析の時間ステップと同じ形です：
+  `DC analysis failed to converge after 100 iterations; V(b) changed most in the last iteration`。
 - **`--result=result.json` で、実行のまとめを書き出せます。** ほかのプログラムのための JSON で、終了コード、読んだファイルとその SHA-256、
   測定結果、警告とエラーが入ります（[形式](docs/RUN_RESULT.ja.md)）。
 - **`kirimaspice inspect --stdin deck.cir`** は、ネットリストの文章を標準入力から読みます。まだ保存していない文章を、エディターから

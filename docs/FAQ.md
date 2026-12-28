@@ -647,7 +647,14 @@ Read the last error line first. It tells the two cases apart:
 | `singular matrix: check I(V2)` | `V2` is in a loop of voltage sources | Put a small resistor in the loop |
 | Only `DC analysis failed to converge` | Newton's method does not settle | The list below |
 
-When it does not settle, in this order:
+When it does not settle, start at the nodes that the first warning names,
+those whose voltage still moved most:
+
+```text
+warning: DC analysis failed to converge after 100 iterations; V(b) changed most in the last iteration
+```
+
+Then, in this order:
 
 1. Check units and polarity. `1M` for a megohm and a `PMOS` drawn upside
    down are common causes.

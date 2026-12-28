@@ -10,10 +10,18 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
+#include <memory>
+#include <sstream>
 #include <string>
+#include <vector>
+
+#include <spdlog/sinks/ostream_sink.h>
+#include <spdlog/spdlog.h>
 
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/convergence_checker.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 
 using namespace kirimaspice;
@@ -161,4 +169,40 @@ TEST(DCOperatingPointFallback, PseudoTransientPassesWhereTheSolutionEnds) {
     EXPECT_NEAR(v("out"), 11.638159, 1e-5);
     EXPECT_NEAR(v("e1"), 1.1495595, 1e-5);
     EXPECT_NEAR(v("e2"), 11.662675, 1e-5);
+}
+
+// v = 1 + v^2 has no real solution, so Newton's iteration at b goes on for
+// ever, while a is settled after the first one. The warning names b, and a
+// circuit that converges has no such warning.
+TEST(DCOperatingPointFallback, WarningNamesTheNodeThatDoesNotSettle) {
+    const auto log_of = [](const std::string& netlist, ConvergenceStatus expected) {
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_string(netlist);
+        std::ostringstream captured;
+        const auto previous = spdlog::default_logger();
+        spdlog::set_default_logger(std::make_shared<spdlog::logger>(
+            "unsettled", std::make_shared<spdlog::sinks::ostream_sink_mt>(captured)));
+        solvers::DCSolver solver(*parsed.circuit, parsed.config);
+        DenseVector solution;
+        SolverStats stats;
+        const auto status = solver.solve(solution, stats);
+        spdlog::set_default_logger(previous);
+        EXPECT_EQ(status, expected);
+        return captured.str();
+    };
+    const std::string linear = "t\nV1 in 0 1\nRa in a 1k\nRg a 0 1k\nRb b 0 1\n";
+    const auto failed = log_of(linear + "B1 0 b I=1+V(b)*V(b)\n.OPTIONS OP_FALLBACK=0\n.end\n",
+                               ConvergenceStatus::MAX_ITERATIONS);
+    EXPECT_NE(failed.find("iterations; V(b) changed most in the last iteration"), std::string::npos) << failed;
+    // v = (1 + v^2) / 4 has the solution 2 - sqrt(3)
+    const auto solved = log_of(linear + "B1 0 b I=(1+V(b)*V(b))/4\n.end\n", ConvergenceStatus::SUCCESS);
+    EXPECT_EQ(solved.find("changed most"), std::string::npos) << solved;
+}
+
+TEST(DCOperatingPointFallback, UnsettledNodesComeInTheOrderOfTheirChange) {
+    const Real nan = std::numeric_limits<Real>::quiet_NaN();
+    const DenseVector before = {1.0, 1.0, 1.0, 0.0, 1.0, 5.0}, after = {1.0005, 1.2, 0.5, 2e-6, nan, 9.0};
+    // Row 0 is within RELTOL, row 3 beyond VNTOL, and row 5 is a branch
+    EXPECT_EQ(solvers::unsettled_nodes(after, before, 5, 1e-3, 1e-6), (std::vector<std::uint32_t>{4, 2, 1, 3}));
+    EXPECT_TRUE(solvers::unsettled_nodes(before, before, 5, 1e-3, 1e-6).empty());
 }

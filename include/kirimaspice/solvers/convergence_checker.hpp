@@ -194,4 +194,11 @@ private:
     std::uint32_t num_nodes_;
 };
 
+/// The rows of the nodes that changed by more than the tolerances between
+/// two iterates, the largest change first: where an iteration that gave up
+/// had not settled. The messages of the operating point and of a time step
+/// name them (CircuitGraph::unknown_name).
+std::vector<std::uint32_t> unsettled_nodes(const DenseVector& x_new, const DenseVector& x_old,
+                                           std::uint32_t num_nodes, Real reltol, Real vntol);
+
 }  // namespace kirimaspice::solvers

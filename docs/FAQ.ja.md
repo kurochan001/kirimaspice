@@ -578,7 +578,13 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 | `singular matrix: check I(V2)` | `V2` が電圧源だけのループに入っている | ループに小さな抵抗を入れる |
 | `DC analysis failed to converge` だけ | ニュートン法が落ち着かない | 次の手順 |
 
-落ち着かないときは、この順に試してください。
+落ち着かないときは、まず、最初の警告に出るノードの周りを調べます。最後の反復で電圧がいちばん大きく動いたノードです。
+
+```text
+warning: DC analysis failed to converge after 100 iterations; V(b) changed most in the last iteration
+```
+
+次に、この順に試してください。
 
 1. 単位と極性を確かめる。メガオームのつもりの `1M` や、上下を逆につないだ `PMOS` がよくある原因です。
 2. `.NODESET V(out)=2.5` で、答えに近い出発点を与える。

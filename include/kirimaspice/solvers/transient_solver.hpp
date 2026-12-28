@@ -255,7 +255,7 @@ private:
     /// The nodes whose voltage still moved by more than the tolerance in the
     /// last iteration of a solve that reached ITL4, the largest change first;
     /// empty after any other solve
-    std::vector<NodeId> unsettled_nodes_;
+    std::vector<std::uint32_t> unsettled_nodes_;
 
     /// Initialize operating point using DC solver
     bool initialize_dc_operating_point(DenseVector& solution);
