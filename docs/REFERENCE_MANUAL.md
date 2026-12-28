@@ -3058,8 +3058,9 @@ print line t50 > t50.txt
   takes variables only; ngspice-47 takes the signals of an analysis too.
 - **Files of `>` follow the rules of [`wrdata`](#table-files-wrdata):** they lie in the folder where the program was started, or below it, and
   runs of `.TEMP` and `.STEP` add their endings.
-- **A `>` in quotes, in brackets or before a number is no file:** `echo "a > b"`, `print (v(b) > y)` and `print v(b)>1` are text and comparisons.
-  ngspice-47 writes a file named `1` for the last one.
+- **A `>` in quotes, in brackets or before a number is no file:** `echo "a > b"`, `print (v(b) > y)`, `print v(b)>1` and
+  `print v(b)>500mV` are text and comparisons. The number may have a scale factor and one of the [units](#numbers).
+  ngspice-47 writes files named `1` and `500mV` for the last two.
 - `display` has the names of kirimaspice, `v(out)` and `i(V1)`, where ngspice-47 has `out` and `v1#branch`.
 
 The other rules are those of ngspice-47 (run 2026-12-27), but the layout of the numbers is that of kirimaspice.

@@ -17,6 +17,20 @@
 
 namespace kirimaspice::util {
 
+inline std::string upper_letters(std::string_view part) {
+    std::string out(part);
+    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    return out;
+}
+
+// The scale factors, and the units that may follow a number and its scale factor
+inline constexpr std::string_view kScaleFactors[] = {"T", "G", "MEG", "K", "MIL", "M", "U", "N", "P", "F", "A"};
+inline bool is_unit(std::string_view text) {
+    static constexpr std::string_view units[] = {"OHM", "OHMS", "F",   "FARAD", "H",    "HENRY", "V", "VOLT", "VOLTS",
+                                                 "A", "AMP", "AMPS", "W",   "WATT",  "S",    "SEC",   "HZ", "M"};
+    return std::find(std::begin(units), std::end(units), upper_letters(text)) != std::end(units);
+}
+
 // A number with a scale factor, or R, in the place of its decimal point, the
 // code for resistances and capacitances, with the decimal point written: 4k7
 // as 4.7k, 4R7 as 4.7R, 1meg5ohm as 1.5megohm. Before the letters stands a
@@ -30,12 +44,6 @@ inline std::optional<std::string> with_decimal_point(std::string_view text) {
     };
     const auto digit = [](unsigned char c) { return std::isdigit(c); };
     const auto letter = [](unsigned char c) { return std::isalpha(c); };
-    const auto upper = [](std::string_view part) {
-        std::string out(part);
-        std::transform(out.begin(), out.end(), out.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-        return out;
-    };
 
     const std::size_t first = !text.empty() && (text[0] == '+' || text[0] == '-') ? 1 : 0;
     const std::size_t point = end_of(first, digit);
@@ -43,12 +51,9 @@ inline std::optional<std::string> with_decimal_point(std::string_view text) {
     const std::size_t unit = end_of(fraction, digit);
     if (point == first || unit == fraction) return std::nullopt;
 
-    static constexpr std::string_view factors[] = {"T", "G", "MEG", "K", "MIL", "M", "U", "N", "P", "F", "A", "R"};
-    static constexpr std::string_view units[] = {"",  "OHM", "OHMS", "F",   "FARAD", "H",    "HENRY", "V", "VOLT", "VOLTS",
-                                                 "A", "AMP", "AMPS", "W",   "WATT",  "S",    "SEC",   "HZ", "M"};
-    const std::string factor = upper(text.substr(point, fraction - point));
-    if (std::find(std::begin(factors), std::end(factors), factor) == std::end(factors) ||
-        std::find(std::begin(units), std::end(units), upper(text.substr(unit))) == std::end(units)) {
+    const std::string factor = upper_letters(text.substr(point, fraction - point));
+    if ((factor != "R" && std::find(std::begin(kScaleFactors), std::end(kScaleFactors), factor) == std::end(kScaleFactors)) ||
+        (unit < text.size() && !is_unit(text.substr(unit)))) {
         return std::nullopt;
     }
 
@@ -58,6 +63,22 @@ inline std::optional<std::string> with_decimal_point(std::string_view text) {
     out += factor;
     out += text.substr(unit);
     return out;
+}
+
+// Whether the whole text is a number as a circuit has it: behind the digits at most a
+// scale factor and one of the units, 500mV, 1e-3, 2megohm and 4k7, but not 2nd or 3x
+inline bool is_number_with_unit(std::string_view text) {
+    if (with_decimal_point(text)) return true;
+    const std::string number(text);
+    if (number.find_first_of("0123456789") == std::string::npos || number.find_first_of("xX") != std::string::npos) return false;
+    char* end = nullptr;
+    std::strtod(number.c_str(), &end);
+    const std::string letters = upper_letters(end);
+    if (end == number.c_str()) return false;
+    if (letters.empty() || is_unit(letters)) return true;
+    return std::any_of(std::begin(kScaleFactors), std::end(kScaleFactors), [&](std::string_view factor) {
+        return letters.starts_with(factor) && (letters.size() == factor.size() || is_unit(std::string_view(letters).substr(factor.size())));
+    });
 }
 
 // Parse a numeric value with an optional scale factor

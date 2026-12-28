@@ -447,6 +447,23 @@ TEST(ControlOutput, PrintOfAComparison) {
     EXPECT_EQ(waveforms[1]->values, (std::vector<kirimaspice::Complex>{0.0, 0.0, 1.0}));
 }
 
+// A number behind > may have a scale factor and a unit, as on the lines of the netlist;
+// ngspice-47 writes files of these names. Other letters behind the digits make a name.
+TEST(ControlOutput, NumberWithUnitIsNoFile) {
+    for (const std::string number : {"500mV", "0.5k", "4k7", "1e-3Volt", "2megohm", "1farad", "1amp", "-1", "+.5u"}) {
+        const Commands commands("dc V1 0 2 1\nprint v(b)>" + number);
+        EXPECT_TRUE(commands.order().back().data_files.empty()) << number;
+        ASSERT_EQ(commands.order().back().waveforms.size(), 1u) << number;
+    }
+    for (const std::string file : {"500mV.txt", "3foo", "1x", "2nd", "0x1", "1_a", "e3"}) {
+        const Commands commands("dc V1 0 2 1\nprint v(b)>" + file);
+        ASSERT_EQ(commands.order().back().data_files.size(), 1u) << file;
+        EXPECT_EQ(commands.order().back().data_files[0].path, file);
+    }
+    const Commands half("dc V1 0 2 1\nprint v(b)>500mV");
+    EXPECT_EQ(half.order().back().waveforms[0]->values, (std::vector<kirimaspice::Complex>{0.0, 0.0, 1.0}));
+}
+
 TEST(ControlOutput, Files) {
     const Commands commands("echo first > a{$curplot}.txt\nop\necho x>b.txt y\necho \"p > q\" [r > s] t >= u\nprint v(b) >> b.txt\nprint 2*3 > \"c d\"\ntf v(b) V1\ndisplay v(b) > e");
     EXPECT_EQ(commands.text, "p > q [r > s] t >= u\n");

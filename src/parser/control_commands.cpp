@@ -115,8 +115,9 @@ static std::vector<std::string> data_file_arguments(const std::string& line) {
 // Takes > <file> or >> <file> out of the line of a print, echo or display, and gives the file
 // and whether it was >>. As in ngspice-47 (run 2026-12-27) the words behind the file
 // belong to the command, quotes keep a >, and >= is a comparison. Here brackets keep it too,
-// print (v(b) > y), and so does a number behind it, print v(b)>1, for which ngspice writes a
-// file named 1, and the end of the line.
+// print (v(b) > y), and so does a number behind it, also one with a scale factor and a unit,
+// print v(b)>1 and print v(b)>500mV, for which ngspice writes files of these names, and the
+// end of the line.
 static std::optional<std::pair<std::string, bool>> take_output_file(std::string& line) {
     char quote = '\0';
     int depth = 0;
@@ -136,8 +137,7 @@ static std::optional<std::pair<std::string, bool>> take_output_file(std::string&
         const auto name = line.find_first_not_of(" \t", k + (append ? 2 : 1));
         if (name == std::string::npos || line[name] == '>') return std::nullopt;
         auto words = data_file_arguments("file " + line.substr(name));
-        static const std::regex kNumber(R"([-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?(t|g|meg|k|m|u|n|p|f)?)", std::regex::icase);
-        if (std::regex_match(words.front(), kNumber)) continue;
+        if (util::is_number_with_unit(words.front())) continue;
         const auto length = words.front().size() + (line[name] == '"' || line[name] == '\'' ? 2 : 0);
         line = line.substr(0, k) + " " + line.substr(std::min(name + length, line.size()));
         return std::pair{words.front(), append};
