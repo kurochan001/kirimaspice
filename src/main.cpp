@@ -1489,11 +1489,10 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                 analysing = false;
                 parse_result = parser.parse_file(netlist_file, {{step_name, *step_value}});
             }
-            // What the commands print and echo write before the first analysis
+            // What the commands print and echo write before the first analysis;
+            // their files are those of each temperature, as behind an analysis
             std::cout << parse_result.config.control_sweeps.first_text;
-            OutputFiles first_files{.netlist = netlist_file, .suffix = step_suffix, .raw = raw_output_file,
-                                    .raw_binary = raw_binary_output_file, .begun = begun_files};
-            write_text_files(parse_result.config.control_sweeps.first_files, first_files);
+            const auto first_files = std::move(parse_result.config.control_sweeps.first_files);
             // Each command `reset` of a .CONTROL block has read the netlist again:
             // the analyses run by reading, without those that nothing asks for one
             auto readings = std::move(parse_result.config.control_sweeps.before_reset);
@@ -1617,6 +1616,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     const OutputFiles files{netlist_file, with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, suffix,
                                             raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
                                             asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files};
+                    if (reading == 0) write_text_files(first_files, files);
                     // Values that read TEMPER belong to the first temperature
                     NetlistReading again;
                     if (temperature && *temperature != config.temperature && config.read_at_temperature) {

@@ -125,6 +125,21 @@ class CliAnalyses(unittest.TestCase):
         for name, value in (("t_27C.txt", 0.5), ("t_127C.txt", 1 / 2.1)):
             self.assertAlmostEqual(self.rows_of_file(name)[0][1], value, delta=1e-8)
 
+    def test_a_header_before_the_analysis_stands_in_the_file_of_each_temperature(self):
+        control = ".control\necho HEADER > data.txt\nop\necho ROW >> data.txt\nreset\nop\necho AGAIN >> data.txt\n.endc\n.end\n"
+        circuit = "t\nV1 a 0 1\nR1 a 0 1k\n"
+        for lines, names in ((".temp 27 127\n", ["data_127C.txt", "data_27C.txt"]), (".temp 27\n", ["data.txt"]),
+                             (".step param x list 1 2\n.param x=1\n.temp 27 127\n",
+                              [f"data_x_{x}_{t}C.txt" for x in (1, 2) for t in (127, 27)])):
+            with self.subTest(lines=lines):
+                for path in self.directory.glob("data*"):
+                    path.unlink()
+                result, _ = self.run_deck(f"{circuit}{lines}{control}")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(sorted(path.name for path in self.directory.glob("data*")), sorted(names))
+                for name in names:
+                    self.assertEqual((self.directory / name).read_text(), "HEADER\nROW\nAGAIN\n")
+
     def test_wrdata_stays_in_the_folder_of_the_run(self):
         # The netlist names the file, so it must not reach what lies elsewhere
         outside = self.directory / "outside"

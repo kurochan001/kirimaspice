@@ -3310,6 +3310,7 @@ wrdata gain.txt vdb(out) v(out)/v(in)
 - [Ranges and rows](#ranges-points-and-rows-in-a-control-block) have their own scale. The columns of a file need the same
   number of points, and with `wr_singlescale` the same scale; else it is not written.
 - `.TEMP` and `.STEP` runs add their endings to the name (`step_27C.txt`).
+  A line that `echo` or `print` writes before the first analysis is in the file of each temperature.
 
 ### Raw files of a control block (`write`)
 

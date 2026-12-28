@@ -44,6 +44,8 @@
   in six digits, and only the last one stayed. They are now `high (DC)`, `high (TRAN)` and `high (V2 = 1.000001)`.
 - **More slips in the input are errors:** a parameter that `.WCASE` or `.OPTIMIZE` has twice, of which the last limits held, and a
   `TSTOP` of `.TRAN` that is not above 0, which gave one point.
+- **A header written before the first analysis stands above the data at each temperature.** With `.TEMP 27 127`, `echo HEADER > data.txt`
+  wrote `data.txt`, and the lines behind `op` went to `data_27C.txt` and `data_127C.txt`.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the
