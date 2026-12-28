@@ -153,10 +153,13 @@ public:
 
 private:
     friend class TransientSession;
-    struct SegmentEnd { Real time; bool restart; };
+    /// The end of a part of the run between two breakpoints, whether the integration
+    /// starts again there, and how long the part is
+    struct SegmentEnd { Real time; bool restart; Real length = 0.0; };
     std::vector<SegmentEnd> segment_ends(Real first, Real stop, Real dt) const;
     TransientResult begin_run(Real& timestep, Real stop);
     static bool fixed_segment_finished(Real time, Real segment_end, Real dt);
+    static bool segment_finished(Real time, const SegmentEnd& segment, Real dt);
     void fixed_step(TransientResult& result, DenseVector& solution, Real& time, Real segment_end,
                     Real dt, std::uint32_t& step_count, Real limit, std::string* failure = nullptr);
     const circuit::CircuitGraph& circuit_;
@@ -191,6 +194,10 @@ private:
     bool at_corner_ = true;    ///< The present point is one where slopes jump
     /// The longest step of a run whose fixed steps are timestep
     Real longest_step(Real timestep) const;
+
+    /// How far apart two times about t may lie that are the same instant: the
+    /// rounding of a sum, or less than the least step
+    Real same_instant(Real t, Real timestep) const;
     /// The end of a step from t towards end: end, or an arrival before it
     Real arrival_before(Real t, Real end, Real dt) const;
     /// After a step of at most dt to t: follow the corners that the lines sent
@@ -478,21 +485,21 @@ private:
     /// @param result Result structure to populate
     /// @param solution Current solution vector
     /// @param t Current time (will be updated)
-    /// @param t_stop Stop time
+    /// @param segment The part of the run, to whose end it steps
     /// @param dt Current timestep (will be updated)
     /// @param step_count Step counter (will be updated)
     void run_adaptive_timestepping(TransientResult& result, DenseVector& solution,
-                                    Real& t, Real t_stop, Real& dt, std::uint32_t& step_count);
+                                    Real& t, const SegmentEnd& segment, Real& dt, std::uint32_t& step_count);
 
     /// Run time-stepping loop with fixed timestep
     /// @param result Result structure to populate
     /// @param solution Current solution vector
     /// @param t Current time (will be updated)
-    /// @param t_stop Stop time
+    /// @param segment The part of the run, to whose end it steps
     /// @param dt Fixed timestep
     /// @param step_count Step counter (will be updated)
     void run_fixed_timestepping(TransientResult& result, DenseVector& solution,
-                                 Real& t, Real t_stop, Real dt, std::uint32_t& step_count);
+                                 Real& t, const SegmentEnd& segment, Real dt, std::uint32_t& step_count);
 
     /// Run time-stepping loop (adaptive or fixed)
     /// up to TSTOP, which the monitor may move (change)

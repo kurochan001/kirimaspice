@@ -16,6 +16,7 @@
 #include <string>
 
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/transient_session.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 
 using namespace kirimaspice;
@@ -136,6 +137,48 @@ TEST(TransientBreakpoints, PulseWithoutDelayOrRiseStartsFromItsFirstLevel) {
         EXPECT_NEAR(tp.node_voltages[out - 1], 1.0 - std::exp(-tp.time / tau), 5e-3)
             << "t=" << tp.time;
     }
+}
+
+// Every corner gets its point, however short the pulse is beside the step: 4 ps with steps
+// of 1 us. Before, the parts between the corners were taken for the rounding of the steps,
+// and the source stayed at 0 V. The area is 3 ps V, which charges 10 pF over 1 kohm to
+// 3 ps/10 ns = 0.3 mV, and a matched line passes on half of the pulse.
+TEST(TransientBreakpoints, PulseFarShorterThanTheStep) {
+    const std::string netlist = "t\nV1 in 0 PULSE(0 1 1.5u 1p 1p 2p 9u)\nR1 in out 1k\nC1 out 0 10p\n"
+                                "R2 in a 50\nT1 a 0 b 0 Z0=50 TD=0.3u\nR3 b 0 50\n.tran 1u 3u\n.end\n";
+    const auto parsed = parser::NetlistParser().parse_string(netlist);
+    const NodeId in = parsed.circuit->get_node_id("in"), out = parsed.circuit->get_node_id("out"), far = parsed.circuit->get_node_id("b");
+    for (const bool adaptive : {false, true}) {
+        SCOPED_TRACE(adaptive);
+        auto config = parsed.config;
+        config.transient.use_adaptive_timestep = adaptive;
+        solvers::TransientSolver solver(*parsed.circuit, config);
+        const auto result = solver.solve(0.0, 3e-6, 1e-6);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        const auto& points = result.timepoints;
+        double area = 0.0, most = 0.0, across = 0.0, charged = 0.0;
+        for (std::size_t k = 1; k < points.size(); ++k) {
+            ASSERT_GT(points[k].time, points[k - 1].time);
+            area += 0.5 * (points[k].time - points[k - 1].time) * (points[k].node_voltages[in - 1] + points[k - 1].node_voltages[in - 1]);
+            most = std::max(most, points[k].node_voltages[in - 1]);
+            across = std::max(across, points[k].node_voltages[far - 1]);
+            charged = std::max(charged, points[k].node_voltages[out - 1]);
+        }
+        EXPECT_DOUBLE_EQ(most, 1.0);
+        EXPECT_NEAR(area, 3e-12, 1e-15);
+        EXPECT_NEAR(charged, 3e-4, 1e-6);  // VNTOL
+        EXPECT_NEAR(across, 0.5, 1e-6);
+        EXPECT_EQ(points.back().time, 3e-6);
+    }
+    // A host that lets the session run has the same points
+    solvers::TransientSession session(parser::NetlistParser().parse_string(netlist), {});
+    double most = 0.0;
+    while (session.point().time < session.stop_time()) {
+        ASSERT_EQ(session.advance(session.stop_time()), ConvergenceStatus::SUCCESS);
+        session.commit();
+        most = std::max(most, session.point().node_voltages[in - 1]);
+    }
+    EXPECT_DOUBLE_EQ(most, 1.0);
 }
 
 namespace {

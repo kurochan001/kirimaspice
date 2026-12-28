@@ -166,11 +166,11 @@ struct TransientSession::Impl {
     }
 
     ConvergenceStatus step(Real limit) {
-        // A natural segment too short to yield a point is also skipped by
+        // What only the rounding of the steps leaves of a segment is skipped, as by
         // the one-shot loop. An explicit limit inside it is still reachable.
         while (ends[current.segment].time <= current.point.time ||
                (ends[current.segment].time < limit &&
-                solver->fixed_segment_finished(current.point.time, ends[current.segment].time, dt))) {
+                solver->segment_finished(current.point.time, ends[current.segment], dt))) {
             if (ends[current.segment].restart) solver->restart_integration();
             ++current.segment;
         }

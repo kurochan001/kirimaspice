@@ -149,7 +149,9 @@ partial results returned after a library failure may still contain them.
 
 Both paths step onto every breakpoint of a source: the four corners of
 each `PULSE` period, the points of `PWL` and the delays of `SIN` and
-`EXP` (`Waveform::breakpoints`). A `PULSE` corner with a `TR` or `TF`
+`EXP` (`Waveform::breakpoints`). Corners get their points however close they are
+beside the step: a pulse of 4 ps shows with steps of 1 µs. Only corners less than 1 fs
+apart, or 10<sup>−9</sup> of the step when that is shorter, are one. A `PULSE` corner with a `TR` or `TF`
 of 0 has the level before it on the corner, and the new level from the
 next point on; ngspice-47 instead ramps a zero `TR` or `TF` over
 `TSTEP` (for `PULSE(0 1 0 0 0 1m 2m)` into 1 kΩ and 1 µF with

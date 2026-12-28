@@ -426,9 +426,13 @@ Real TransientSolver::longest_step(Real timestep) const {
     return config_.transient.use_adaptive_timestep ? std::max(config_.transient.max_step, timestep) : timestep;
 }
 
+Real TransientSolver::same_instant(Real t, Real timestep) const {
+    return std::max(8.0 * std::numeric_limits<Real>::epsilon() * t, std::min(config_.transient.min_step, 1e-9 * timestep));
+}
+
 Real TransientSolver::arrival_before(Real t, Real end, Real dt) const {
     const Real rounding = kStepRounding * dt;
-    const auto next = arrivals_.upper_bound(t + rounding);
+    const auto next = arrivals_.upper_bound(t);
     return next != arrivals_.end() && *next < end - rounding ? *next : end;
 }
 
@@ -453,7 +457,12 @@ bool TransientSolver::follow_corners(Real t, Real dt) {
             }
         }
     }
-    while (!arrivals_.empty() && *arrivals_.begin() <= t + kStepRounding * dt) {
+    // A step that ends on an arrival has no rounding: what comes after it, such as the
+    // other corners of a short pulse, still gets its points
+    const Real same = same_instant(t, dt);
+    const auto here = arrivals_.lower_bound(t - same);
+    const Real passed = t + (here != arrivals_.end() && *here <= t + same ? same : kStepRounding * dt);
+    while (!arrivals_.empty() && *arrivals_.begin() <= passed) {
         arrivals_.erase(arrivals_.begin());
         at_corner_ = true;
     }
@@ -1612,8 +1621,8 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
 // ============================================================================
 
 void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVector& solution,
-                                                Real& t, Real t_stop, Real& dt, std::uint32_t& step_count) {
-    while (!pending_.any && step_toward(t, t_stop, dt) > 0.0) {
+                                                Real& t, const SegmentEnd& segment, Real& dt, std::uint32_t& step_count) {
+    while (!pending_.any && !segment_finished(t, segment, dt)) {
         // Check ITL5 limit (max timesteps)
         if (step_limit_ > 0 && step_count >= step_limit_) {
             spdlog::error("transient step {} at t={} s: ITL5 limit of {} steps reached", std::uint64_t{step_count} + 1, t,
@@ -1622,8 +1631,9 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
             return;
         }
 
-        const Real end = arrival_before(t, t_stop, dt);
+        const Real end = arrival_before(t, segment.time, dt);
         Real dt_attempt = step_toward(t, end, dt);
+        if (dt_attempt == 0.0) dt_attempt = end - t;  // a segment as short as that
         std::uint32_t attempt = 0;
 
         while (true) {
@@ -1702,10 +1712,17 @@ bool TransientSolver::fixed_segment_finished(Real time, Real segment_end, Real d
     return step_toward(time, segment_end, dt) == 0.0;
 }
 
+// Whether only the rounding of the steps is left of a segment. Its steps are no longer
+// than the segment itself, so that one far shorter than dt, between the corners of a
+// short pulse, is not taken for such a rounding, but gets its step.
+bool TransientSolver::segment_finished(Real time, const SegmentEnd& segment, Real dt) {
+    return fixed_segment_finished(time, segment.time, std::min(dt, segment.length));
+}
+
 void TransientSolver::run_fixed_timestepping(TransientResult& result, DenseVector& solution,
-                                             Real& t, Real t_stop, Real dt, std::uint32_t& step_count) {
-    while (!pending_.any && !fixed_segment_finished(t, t_stop, dt)) {
-        const Real end = arrival_before(t, t_stop, dt);
+                                             Real& t, const SegmentEnd& segment, Real dt, std::uint32_t& step_count) {
+    while (!pending_.any && !segment_finished(t, segment, dt)) {
+        const Real end = arrival_before(t, segment.time, dt);
         fixed_step(result, solution, t, end, dt, step_count, end);
         if (result.status != ConvergenceStatus::SUCCESS) return;
         tell_monitor(result, step_count);
@@ -1866,13 +1883,13 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
     }
     std::sort(breakpoints.begin(), breakpoints.end());
 
-    // The ends of the parts: the breakpoints, t_first and t_stop. The loop
-    // takes no step shorter than the rounding of its steps (step_toward), so
-    // an end that close to the one before it is not reached apart from it:
-    // t_stop and t_first take each breakpoint that close to them, so that
-    // the points on t_first and t_stop are kept, and of breakpoints closer
-    // than 1e-9 of a step to each other the first stands for them. An end
-    // is a restart when a breakpoint is among those it stands for.
+    // The ends of the parts: the breakpoints, t_first and t_stop. Each
+    // breakpoint within the rounding of the steps (step_toward) of t_stop or
+    // t_first is taken by them, so that the points on t_first and t_stop are
+    // kept. Breakpoints that only the rounding of their own times, or less
+    // than the least step, tells apart are one, for which the first stands, or
+    // the start of the run; others stay, however short the part between them (segment_finished).
+    // An end is a restart when a breakpoint is among those it stands for.
     const Real unreachable = kStepRounding * longest_step(timestep);
     const bool has_first = t_first > 0.0 && t_first < t_stop;
     bool first_restarts = false;
@@ -1885,10 +1902,12 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
             first_restarts = true;
             continue;
         }
-        if (!segment_ends.empty() && b - segment_ends.back().time <= 1e-9 * timestep) {
-            continue;
+        const Real same = same_instant(b, timestep);
+        if (segment_ends.empty() && b <= same) {
+            segment_ends.push_back({0.0, true});
+        } else if (segment_ends.empty() || b - segment_ends.back().time > same) {
+            segment_ends.push_back({b, true});
         }
-        segment_ends.push_back({b, true});
     }
     if (has_first) {
         segment_ends.push_back({t_first, first_restarts});
@@ -1896,7 +1915,8 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
     segment_ends.push_back({t_stop, false});
     std::stable_sort(segment_ends.begin(), segment_ends.end(),
                      [](const SegmentEnd& a, const SegmentEnd& b) { return a.time < b.time; });
-
+    Real begin = 0.0;
+    for (auto& end : segment_ends) end.length = end.time - std::exchange(begin, end.time);
     return segment_ends;
 }
 
@@ -1951,14 +1971,14 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
     while (!ends.empty()) {
         const SegmentEnd end = ends.front();
         if (tran.use_adaptive_timestep) {
-            run_adaptive_timestepping(result, solution, t, end.time, dt, step_count);
+            run_adaptive_timestepping(result, solution, t, end, dt, step_count);
         } else {
-            run_fixed_timestepping(result, solution, t, end.time, dt, step_count);
+            run_fixed_timestepping(result, solution, t, end, dt, step_count);
         }
         if (result.status != ConvergenceStatus::SUCCESS) {
             return false;
         }
-        if (step_toward(t, end.time, dt) == 0.0) {
+        if (segment_finished(t, end, dt)) {
             // Neither step ratios nor the extrapolator may span a source corner.
             if (end.restart) restart_integration();
             ends.erase(ends.begin());

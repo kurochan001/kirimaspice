@@ -33,6 +33,8 @@
   `VTO` without a warning, so that the transistor ran with 0 V. The unused names of cards with `LEVEL=3`, 10, 11, 12, 20 and 21 are now reported too.
 - **A `.PROBE` no longer changes a circuit with `CSHUNT`.** `.probe i(X1:p)` gave the node of the terminal a second capacitor, which doubled
   its time constant.
+- **Pulses far shorter than the step are no longer missed.** `PULSE(0 1 1.5u 1p 1p 2p 9u)` with `.tran 1u 3u` stayed at 0 V, with fixed and
+  adaptive steps. Every corner gets its point now, also where the pulse arrives over a delay line.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the
