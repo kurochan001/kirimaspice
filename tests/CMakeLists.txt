@@ -611,6 +611,10 @@ target_link_libraries(gen_mutual_wave PRIVATE kirimaspice_lib)
 # (tools/solver_figures.py runs it)
 add_executable(solver_guide_runs ../tools/solver_guide_runs.cpp)
 target_link_libraries(solver_guide_runs PRIVATE kirimaspice_lib)
+add_test(NAME solver_guide_numbers
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_solver_guide.py
+            $<TARGET_FILE:kirimaspice> $<TARGET_FILE:solver_guide_runs>)
+set_tests_properties(solver_guide_numbers PROPERTIES TIMEOUT 120)
 
 add_executable(test_noise_analysis unit/test_noise_analysis.cpp)
 target_link_libraries(test_noise_analysis PRIVATE kirimaspice_lib GTest::gtest_main)

@@ -360,7 +360,7 @@ def junction_limit(out, facts):
     s = Svg(640, 320, "Junction voltage limiting between Newton iterations",
             "Voltage at which the diode is evaluated against the voltage Newton proposes. Without limiting "
             "the two are equal. From a previous voltage of 0.65 V a proposal of 2 V is evaluated at 0.753 V. "
-            "From 0 V a proposal above the critical voltage of 0.614 V is evaluated near 0.1 V.")
+            f"From 0 V a proposal above the critical voltage of {vcrit:.4f} V is evaluated near 0.1 V.")
     p = Plot(s, 70, 44, 536, 210, (0, 2.0), (0, 1.0))
     p.frame([(v / 10, f"{v / 10:.1f}") for v in range(0, 21, 5)],
             [(v / 10, f"{v / 10:.1f}") for v in range(0, 11, 2)],
@@ -379,7 +379,7 @@ def junction_limit(out, facts):
     p.curve([(x, limit(x, 0.0)) for x in span(vcrit + 1e-9, 2.0)], C_TRAP, dash="7 4")
     s.dot(p.X(vcrit), p.Y(vcrit), C_TRAP, hollow=True)
     s.line(p.X(vcrit), p.Y(0), p.X(vcrit), p.Y(vcrit), stroke=RULE, dash="2 3")
-    s.text(p.X(vcrit) + 6, p.Y(0.5), sub("V", "crit") + " = 0.614 V", size=12, fill=MUTED, raw=True)
+    s.text(p.X(vcrit) + 6, p.Y(0.5), sub("V", "crit") + f" = {vcrit:.4f} V", size=12, fill=MUTED, raw=True)
     s.legend(p.x, 26, [("no limiting", C_REF, "2 5"), ("previous voltage 0.65 V", C_BE, None),
                        ("previous voltage 0 V", C_TRAP, "7 4")])
     s.text(p.X(1.42), p.Y(limit(1.42, 0.65)) - 10,

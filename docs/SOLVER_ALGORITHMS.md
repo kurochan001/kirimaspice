@@ -7,7 +7,10 @@ point on a waveform. Adding a diode to the same circuit shows where the Jacobian
 iteration enter the calculation. The netlist examples, their voltages and the step and iteration
 counts were run again with kirimaspice at `60c52d5` on 2026-12-06 (macOS arm64, GCC 16.2.0) and
 gave the values of the earlier run at `3854fbd` (Linux x86-64, GCC 15.2.0).
-On 2026-12-26 v0.0.3 gave them again, and those of the step-halving and two-time-constant examples. The [cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit)
+On 2026-12-26 v0.0.3 gave them again, and those of the step-halving and two-time-constant examples.
+The source current at time zero follows from the circuit equations and the present `UIC` implementation.
+Agreement with earlier versions for this initial current is unconfirmed.
+The [cost comparison](#measure-cost-and-accuracy-on-the-same-rc-circuit)
 uses the library of 2026-12-26 and the measurement tool in this revision of the guide.
 `tools/solver_figures.py` draws all figures except the circuit from formulas or measured data.
 
@@ -31,12 +34,12 @@ uses the library of 2026-12-26 and the measurement tool in this revision of the 
 
 The program reads the netlist, builds a circuit of devices from it, and gives the circuit to
 the solver of each analysis. A transient analysis repeats two loops. The outer loop advances
-time. The inner loop is Newton's method: the devices write a linear system `G x = b` for a
-trial solution, the sparse solver solves it, and the result is checked. A circuit of linear
-devices needs at most two passes of the inner loop, because the first solve already gives the
-solution. A nonlinear device makes the system depend on the trial solution, so the loop repeats
-until the solution stops changing. An operating point is the inner loop alone, and an AC
-analysis solves one linear system per frequency
+time. In the inner loop, Newton's method, the devices write a linear system `G x = b` for a
+trial solution, the sparse solver solves it, and the result is checked. For a linear circuit
+such as this RC example, the first solve usually gives the solution. A nonlinear device makes
+the system depend on the trial solution, so the loop repeats until the convergence tests pass.
+The operating-point solver works without advancing time. AC analysis linearizes the circuit
+at the operating point and solves one linear system per frequency
 ([DC and AC](#solve-the-same-circuit-in-dc-and-ac)).
 
 | Step | What it decides | Section | Code |
@@ -44,12 +47,12 @@ analysis solves one linear system per frequency
 | Formulate | Which unknowns and which equations | [Three equations](#turn-the-circuit-into-three-equations) | [`circuit_graph.cpp`](../src/circuit/circuit_graph.cpp) |
 | Stamp | The coefficients that each device adds | [Device stamps](#add-the-device-stamps) | [`src/devices`](../src/devices) |
 | Solve | The solution of `G x = b` | [Linear solve](#solve-the-linear-system) | [`klu_solver.cpp`](../src/solvers/klu_solver.cpp) |
-| Iterate | The next trial solution, and when to stop | [Newton's method](#add-a-diode-and-solve-with-newtons-method) | [`convergence_checker.cpp`](../src/solvers/convergence_checker.cpp) |
+| Iterate | The next trial solution, and when to stop | [Newton's method](#add-a-diode-and-solve-with-newtons-method) | [Transient](../src/solvers/transient_solver.cpp) · [Operating point](../src/solvers/dc_solver.cpp) · [Shared tests](../src/solvers/convergence_checker.cpp) |
 | Integrate | How a time derivative becomes coefficients | [Integration methods](#change-the-integration-method) | `stamp_transient` of each device |
 | Control the step | How far the next time point is | [Step control](#estimate-the-error-and-decide-on-a-step) | [`transient_solver.cpp`](../src/solvers/transient_solver.cpp) |
 
-[Architecture](ARCHITECTURE.md) describes the same path by class and function. The symbols
-below keep one meaning throughout this document.
+[Architecture](ARCHITECTURE.md) describes the same path by class and function. The table lists
+the main symbols. Individual sections define local meanings where these differ.
 
 | Symbol | Meaning | Unit |
 | --- | --- | --- |
@@ -62,7 +65,7 @@ below keep one meaning throughout this document.
 | `F(x)` | Residual: what the equations leave unbalanced at `x` | A or V per row |
 | `J` | Jacobian matrix, `∂F/∂x` | — |
 | `u` | Trial value of a Newton iteration | V |
-| `λ`, `τ`, `z` | Eigenvalue of a mode, its time constant `τ = −1/λ`, and `z = hλ` | 1/s, s, — |
+| `λ`, `τ`, `z` | Eigenvalue of a mode, its decay time constant `τ = −1/Re(λ)` for `Re(λ) < 0`, and `z = hλ` | 1/s, s, — |
 | `R(z)` | Factor by which one step multiplies a mode | — |
 | `p` | Order of an integration method | — |
 | `E` | Normalized error estimate of a trial step | — |
@@ -109,14 +112,19 @@ V1     v_in = V_s
 The first two rows sum the currents leaving a node, in amperes. The third row is a constraint in
 volts. There are three unknowns, `x = [v_in, v_out, i_V]ᵀ`.
 
+The table covers basic transient stamps. It excludes any internal nodes and auxiliary
+branches a device model adds.
+
 | Element | Unknown that it adds | Row that it adds |
 | --- | --- | --- |
 | `V`, `E`, `H`, and `B` in its voltage form | Its branch current | The voltage that it sets across its terminals |
-| Every other element (`R`, `C`, `L`, `I`, `G`, `F`, `D`, `Q`, `M`, …) | None | None: its currents go into the KCL rows of its nodes |
+| `R`, `C`, `L`, `I`, `G`, `F`, `D`, `Q`, `M`, … | None | None. Its currents go into the KCL rows of its nodes |
 
-A standalone inductor in kirimaspice computes its current from terminal voltage and stored
-current history, so it needs no extra branch unknown. At an operating point it is a conductance
-of 10⁶ S (`Inductor::kDcConductance`), not an ideal short circuit.
+For example, BSIM4 with `RDSMOD=1` adds [internal nodes and the `#rd` and `#rs` branches](../src/circuit/circuit_graph.cpp).
+In a transient, a standalone inductor computes its current from terminal voltage and stored
+current history, so it needs no extra branch unknown. At an operating point a conductance
+of 10⁶ S (`Inductor::kDcConductance`) approximates a short circuit.
+[Pole-zero analysis](#poles-and-zeros) adds the inductor current as an unknown.
 [Source-current convention](spec/NETLIST_CONVENTIONS.md) ·
 [Voltage-source stamp](../src/devices/voltage_source.cpp) ·
 [Inductor](../src/devices/inductor.cpp)
@@ -169,16 +177,25 @@ two gives `v_out = 1/11 V ≈ 0.0909091 V`, and row one gives `i_V ≈ −0.9090
 sign means the source supplies current to the circuit. The next step uses that `1/11 V` on its
 right-hand side.
 
+With `UIC` the [solver](../src/solvers/transient_solver.cpp) applies the initial conditions, takes
+very short BE steps and extrapolates back to time zero. The table rounds the
+initial values. As `C1` starts charging from 0 V, the `in` row gives
+`i(v1) = −(1 V − 0 V) / 1 kΩ = −1 mA`. At the steady operating point both ends of the
+resistor are at 1 V, so the source current is 0 A.
+
+<!-- solver-check: rc -->
+
 | Time | `v(out)` from the raw file | By hand | `i(v1)` |
 | ---: | ---: | --- | ---: |
-| 0 | 0 V | `.IC` | 0 A |
+| 0 | 0 V | `.IC` | −1.000000 mA |
 | 100 µs | 0.0909091 V | `1/11` | −0.909091 mA |
 | 200 µs | 0.173554 V | `(1 + 10/11)/11 = 21/121` | −0.826446 mA |
 | 300 µs | 0.248685 V | `(1 + 210/121)/11 = 331/1331` | −0.751315 mA |
 
-A device writes each coefficient as a (row, column, value) entry. Entries of value zero are
-kept, so the pattern of the matrix stays the same from one iteration to the next. Contributions
-at the same matrix position are summed when the entries are converted to the compressed-column
+A device writes each coefficient as a (row, column, value) entry. In this RC circuit
+the matrix pattern stays the same from one iteration to the next. A [behavioural source `B`](../src/devices/behavioral_source.cpp)
+omits entries for zero derivatives, so the pattern can change during iteration.
+Contributions at the same matrix position are summed when the entries are converted to the compressed-column
 form that the KLU linear solver receives (`SparseMatrix::to_csc`).
 [Resistor](../src/devices/resistor.cpp) ·
 [Capacitor](../src/devices/capacitor.cpp) ·
@@ -234,6 +251,8 @@ rounding of the value hides that change, it takes a wider step whose result agre
 The table continues the illustration from `u = 0.550 V`. Its values are computed from the
 formula above, not taken from a run of the program.
 
+<!-- solver-check: newton -->
+
 | Iteration `k` | Trial `u_k` | Residual `F(u_k)` | Slope `g_D(u_k)` | Change to `u_{k+1}` |
 | ---: | ---: | ---: | ---: | ---: |
 | 0 | 0.550000 V | 1.59 mA | 59.2 mS | 22.6 mV |
@@ -248,8 +267,10 @@ formula above, not taken from a run of the program.
 Far from the root the change shrinks slowly. Near the root each change is roughly proportional
 to the square of the one before: 2.40 mV, then 66.0 µV, then 46.9 nV. The horizontal
 line is the tolerance for a node at 0.512 V, `RELTOL × |v| + VNTOL = 0.51 mV`. The fourth change
-is the first below it. It also shows how to see the end earlier: the residual at a new trial value,
-over the slope at hand, foretells the next change before a new system is solved.
+is the first below it. Dividing the magnitude of the new residual by the previous total
+slope gives an estimate of the magnitude of the next change. After the first update this gives
+`0.445 mA / (11 mS + 59.2 mS) ≈ 6.34 mV`. With the diode slope updated to 24.8 mS,
+the next change is about 12.4 mV.
 
 ### Limit the junction voltage
 
@@ -267,9 +288,9 @@ a junction is evaluated when the proposal moves far from the previous one
 | Otherwise, with `v_old > 0` | `v_old + nV_T ln(1 + (v_new − v_old)/nV_T)`; `V_crit` when the logarithm has no value |
 | Otherwise, with `v_old ≤ 0` | `nV_T ln(v_new / nV_T)` |
 
-`V_crit = nV_T ln(nV_T / (√2 I_S))` is 0.614 V for `I_S = 1 pA` and `nV_T = 26 mV`.
+`V_crit = nV_T ln(nV_T / (√2 I_S))` is 0.6145 V for `I_S = 1 pA` and `nV_T = 26 mV`.
 
-![Voltage at which the diode is evaluated against the voltage that Newton proposes, from 0 to 2 V. Without limiting the two are equal. From a previous voltage of 0.65 V the curve follows the proposal up to 0.702 V and then rises only logarithmically, to 0.753 V for a proposal of 2 V. From a previous voltage of 0 V it follows the proposal up to the critical voltage of 0.614 V and is near 0.1 V beyond it.](figures/solver-junction-limit.svg)
+![Voltage at which the diode is evaluated against the voltage that Newton proposes, from 0 to 2 V. Without limiting the two are equal. From a previous voltage of 0.65 V the curve follows the proposal up to 0.702 V and then rises only logarithmically, to 0.753 V for a proposal of 2 V. From a previous voltage of 0 V it follows the proposal up to the critical voltage of 0.6145 V and is near 0.1 V beyond it.](figures/solver-junction-limit.svg)
 
 The figure is computed from the rule for the same diode. From a previous voltage of 0.65 V, a
 proposal of 2 V is evaluated at 0.753 V. From 0 V, a proposal of 1 V is evaluated at 0.095 V,
@@ -279,42 +300,52 @@ changes nothing. An iteration in which a device limited a voltage is not accepte
 This rule limits the diode and bipolar transistor junctions, the JFET gate junctions and the MOS bulk junctions of levels 1 and 3.
 The gate of a JFET also turns its channel off, so two more of SPICE's rules limit it (`core::limit_jfet_gate_step`): a step into reverse bias
 ends at `2 v_old − 1 V`, or at `−v_old − 1 V` from a forward voltage, and a step across `VTO` ends near it, as for any FET. Without them the
-two transistors of a differential pair can turn off together, and the iteration goes round without end. The
-MOSFETs of levels 1 and 3, BSIM4 and the MESFET limit their gate and drain voltages by rules of their own, and the IGBT its
-collector-emitter voltage by the drain rule; the other MOSFET models limit nothing
+two transistors of a differential pair can turn off together, and the iteration goes round without end.
+Level 1 and 3 MOSFETs, [BSIM3](../src/devices/mosfet_bsim3.cpp), BSIM4,
+[VDMOS](../src/devices/power_mosfet.cpp) and MESFETs also limit gate and drain voltage changes.
+The IGBT applies the drain rule to its collector-emitter voltage
 ([Architecture](ARCHITECTURE.md#dc-analysis)). `.OPTIONS VOLTAGE_LIMITING=0` turns the limits
 off in every device. [Limiting rules](../include/kirimaspice/core/device_utils.hpp)
 
 ### Decide that the iteration has converged
 
-An iterate is accepted when all of the tests below pass. Convergence here concerns the equations
-for the chosen time step, not the accuracy of that step.
+**Both operating-point and transient solves** require all residuals at the candidate solution
+to pass. No device may report limiting in either the stamps used for the solve or the stamps
+evaluated at the candidate. A node row measures a current and a constraint row a voltage.
 
-| Test | Quantity | Passes when |
-| --- | --- | --- |
-| Next change, transient step | Each node voltage | `\|next change\| ≤ 10⁻⁴ × (RELTOL × \|new\| + VNTOL)` |
-| Next change, transient step | Each branch current | `\|next change\| ≤ 10⁻⁴ × (RELTOL × \|new\| + ABSTOL)` |
-| Change, operating point | Each unknown | `\|new − old\| ≤ VNTOL` (`ABSTOL` for a branch current), or `\|new − old\| ≤ RELTOL × (\|new\| + VNTOL)` |
-| Residual | Sum of the device currents in each node row, with the devices stamped again at the candidate solution | `\|sum\| ≤ RELTOL × largest term + ABSTOL` |
-| Residual | Each constraint row, in the same way | `\|sum\| ≤ RELTOL × largest term + VNTOL` |
-| Limiting | The devices' last stamps | No device limited a voltage |
+| Residual test | Passes when |
+| --- | --- |
+| Each node row | `\|residual\| ≤ RELTOL × largest current magnitude + ABSTOL + rounding allowance` |
+| Each constraint row | `\|residual\| ≤ RELTOL × largest voltage magnitude + VNTOL + rounding allowance` |
 
-The residual tests also allow 10⁻¹² of the sum of the magnitudes of a row's terms for rounding.
+The largest magnitude is taken over individual device contributions. The rounding allowance
+is 10⁻¹² times the sum of the magnitudes of the terms in the row. In the change tests below,
+the absolute tolerance `a` is `VNTOL` for a node voltage and `ABSTOL` for a branch current.
 
-**A transient step looks at the next change, not at the last one.** The devices stamped again at the
-candidate `x` give the residuals `F(x)`, and the factors of the last solve give `Δx` from
-`J Δx = −F(x)`: nearly the change that the next iteration would make, and so the error of `x`. A linear
-circuit passes in its first iteration. The last change would pass too early, because an iteration that
-starts near the solution moves little, however much of the way it leaves; the errors of many steps then add up in
-the charges. From the third iteration on, a step is also accepted when the last change is within the full tolerance,
-`RELTOL × max(|new|, |old|) + VNTOL` (`ABSTOL` for a current). If the candidate does not pass, the same
-stamps are the system of the next iteration, so each iterate is evaluated once. The stamps of linear elements do not
-depend on the iterate and are made once per step.
+**At the operating point**, each unknown must also satisfy `|new − old| ≤ a` or
+`|new − old| ≤ RELTOL × (|new| + a)`.
 
-A residual that is no larger than its rounding counts as zero, and an iterate at which all are is accepted. The
-rounding of a row is 16 times the machine epsilon of `Σ|G| × the highest node voltage`, with the branch currents of the row at
-their own size. This matters in a circuit at rest: the current of its supply is only leakage, but it carries the
-rounding of all transistors that are on, about 10⁻¹⁵ A for eighty of them, and no iteration makes that smaller.
+**In a transient**, once the common tests pass, any one of the following three conditions
+ends Newton iteration for that stage. The accuracy of the time step is a separate question.
+
+| Test | Passes when |
+| --- | --- |
+| Rounding | Every row's residual falls within the rounding bound below |
+| Last change, from the third iteration on | Every unknown satisfies `\|new − old\| ≤ RELTOL × max(\|new\|, \|old\|) + a` |
+| Estimated next correction | Every unknown satisfies `\|Δx\| ≤ 10⁻⁴ × (RELTOL × \|new\| + a)` |
+
+In the first two iterations the last change can be small simply because the starting guess was
+close. Stopping too early can let errors accumulate in the charges. If the rounding and last-change
+tests have yet to establish convergence, the solver estimates the next correction from `J_old Δx = −F(x)`,
+using the residual at the candidate `x` and the LU factors from the last solve.
+If the candidate fails, the stamps at the candidate form the system for the next iteration.
+
+The transient solver also treats residuals within a rounding bound as zero. This bound is
+separate from the allowance in the residual test. For each row, multiply the sum of the
+magnitudes of the voltage coefficients by the largest absolute node voltage, add the sum of
+the magnitudes of the branch-current terms, and multiply the result by 16 times machine epsilon.
+At rest the supply current may be just leakage, yet it carries the rounding of all transistors
+that are on, about 10⁻¹⁵ A for eighty of them. Further iterations cannot remove this rounding.
 [Tests](../tests/unit/test_transient_newton.cpp)
 
 **Fixed steps start close.** Newton's first guess is the parabola through the last three accepted points. After a
@@ -322,13 +353,19 @@ corner of a source it is the last point, then the line through two; after a fail
 Each stage of TR-BDF2 takes the value of the parabola at its own time.
 On smooth waveforms most steps take one iteration.
 
-**A BSIM3 or BSIM4 transistor that hardly moved is not evaluated again.** While V<sub>GS</sub>, V<sub>DS</sub> and
-V<sub>BS</sub> stay within `V_T √(2 × 10⁻⁴ × RELTOL)` of the voltages of its last evaluation, 12 µV at the default
-`RELTOL`, a transient takes its currents and charges from their tangent there. A current that grows by the factor e in the
-thermal voltage V<sub>T</sub> is then off by at most 10⁻⁴ `RELTOL` of itself. The tangent has the whole transistor,
-with its junctions and overlap capacitances. An emission coefficient of a junction below 1 (`NJ`; `NJS`, `NJD` and, for the
-tunnelling in reverse, `NJTS` and its kin) shortens the reach by that factor. The inner terminals that `RGATEMOD=3` and `RBODYMOD=1` add to a BSIM4
-transistor count as the others do. BSIM4 with `TRNQSMOD=1`, an operating point and a DC sweep take no tangents.
+**In a transient, BSIM3 and BSIM4 can reuse the last tangent for small changes in terminal voltage.**
+When voltage limiting is inactive and the changes in V<sub>GS</sub>, V<sub>DS</sub> and
+V<sub>BS</sub> from the last evaluation are each within `V_T √(2 × 10⁻⁴ × RELTOL)`
+(about 12 µV at room temperature and the default `RELTOL`), the tangent there can give the currents
+and charges. This range comes from the quadratic Taylor estimate `(ΔV/V_T)²/2` for the relative
+error of a current that grows by a factor of e per thermal voltage V<sub>T</sub>. When several
+terminals move, the change in `V_BD = V_BS − V_DS` can exceed that range, so the estimate does
+not guarantee an error bound for the whole device.
+An emission coefficient below 1 (BSIM3 `NJ` or BSIM4 `NJS`, `NJD` and reverse tunnelling
+coefficients such as `NJTS`) shortens the range by that factor.
+BSIM4 also checks the internal terminals added by `RGATEMOD=3` and `RBODYMOD=1`.
+Operating-point and DC sweep analyses skip this reuse. BSIM4 also skips it when
+`TRNQSMOD=1` or `uses_terminal_charges()` is false.
 [Reach](../include/kirimaspice/core/tangent_reach.hpp) ·
 [BSIM3 tests](../tests/unit/test_bsim3_tangent.cpp) · [BSIM4 tests](../tests/unit/test_bsim4_tangent.cpp)
 
@@ -365,8 +402,8 @@ occupies its structural position.
 
 Choosing the pivots takes much of the time of a factorization, and the pivots of one iteration mostly
 suit the next. After a change in values, KLU therefore factors with the old ones. They can be bad for
-the new values, for example when a switch opens, so the solver puts the solution into the equations.
-With $A$ the matrix, each row must hold to
+the new values, for example when a switch opens. When the solver reuses the previous pivots,
+it checks the solution against the equations. With $A$ the matrix, each row must satisfy
 $|b_i - \sum_j a_{ij} x_j| \le 10^{-12}\,(|b_i| + \sum_j |a_{ij}| \, \max_j |x_j|)$.
 If one does not, or if a pivot is zero, KLU chooses the pivots for the current values and the solver
 solves again. If that factorization finds the matrix singular, the error message names the unknown of
@@ -423,6 +460,8 @@ which terms follow the selection.
 For a capacitor at a constant step, each formula gives the companion `i_next = G_eq v_next + I_eq`.
 The fourth column is the value for the example, where `C/h = 10 mS`.
 
+<!-- solver-check: companion -->
+
 | `METHOD` | Order | `G_eq` | In the example | `I_eq`, from stored values | Start of a fixed-step run |
 | --- | ---: | --- | ---: | --- | --- |
 | `BE` | 1 | `C/h` | 10 mS | `−(C/h) v_n` | BE throughout |
@@ -470,10 +509,13 @@ gives the coefficients of the table above: `1, −1` for BE, `3/2, −2, 1/2` fo
 place of the voltage and `L` in place of `C`, and the solver turns the result into a Norton
 companion (`device_utils::inductor_companion`).
 
-The coefficients depend only on the ratios of the step lengths. Suppose the RC example takes two steps of 100 µs
-and then halves the step to 50 µs. Relative to `t_n`, the new point and the three previous
+The coefficients depend only on the ratios of the step lengths. In the RC example, suppose each
+method has completed its starting procedure before it takes two steps of 100 µs and then
+halves the step to 50 µs. Relative to `t_n`, the new point and the three previous
 points are at 50, 0, −100 and −200 µs. NDF2 averages the BDF2 and BDF3 coefficients at these
 same times, taking `α₃ = 0` for BDF2.
+
+<!-- solver-check: weights -->
 
 | Method | Steps | `α₀` | `α₁` | `α₂` | `α₃` |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -499,6 +541,8 @@ the new step and the two before it with the formula above
 Run the RC example to 1 ms, one time constant, with a step that divides it into 5 to 320 parts,
 and compare `v(out)` there with the exact `1 − e⁻¹ = 0.632121 V`. Each column changes only
 `.OPTIONS METHOD`.
+
+<!-- solver-check: order -->
 
 | Step | `BE` | `TRAP` | `GEAR2` | `GEAR3` | `NDF2` | `TR_BDF2` |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -533,10 +577,13 @@ a particular integration method to remain stable. Even a linear RC circuit can e
 Linearization at an operating point gives `C δx′ + G δx = 0` for an unforced perturbation.
 Here `C` collects storage derivatives and `G` is the Jacobian of the static device terms.
 A voltage constraint has no time derivative. A finite eigenvalue `λ` corresponds to a mode
-`u` satisfying `(G + λC)u = 0`. Represent one decaying mode by `y′ = λy` with `Re(λ) < 0`, and let `z = hλ`. For an RC
-discharge, `λ = −1/(RC)`. The exact solution is multiplied by `exp(z)` per step. A one-step
-method with amplification factor `R(z)` is **A-stable** if `|R(z)| ≤ 1` throughout the left
-half of the complex plane. For comparison, forward Euler gives `R(z) = 1 + z`. For real
+`u` satisfying `(G + λC)u = 0`. Represent one decaying mode by `y′ = λy` with `Re(λ) < 0`,
+and let `z = hλ`. For `λ = σ + jω` the amplitude is proportional to `exp(σt)`, so the decay
+time constant is `τ = −1/σ` for `σ < 0`. An ideal LC circuit has `σ = 0` and no decay.
+For an RC discharge, `λ = −1/(RC)` is real and `τ = −1/λ = RC`. The exact solution is multiplied
+by `exp(z)` per step. A one-step method with amplification factor `R(z)` is **A-stable** if
+`|R(z)| ≤ 1` throughout the left half of the complex plane.
+For comparison, forward Euler gives `R(z) = 1 + z`. For real
 negative `λ` its amplitude grows if `h > 2/|λ|`. Stability can therefore limit the step even
 when the slow waveform would allow a larger one.
 
@@ -617,6 +664,8 @@ Keep the 100 µs step and vary `METHOD`. These are measured voltages at 200 µs.
 runs take their first step with BE. At step two `GEAR2` still uses BE, while `GEAR3` and
 `NDF2` use BDF2.
 
+<!-- solver-check: modes -->
+
 | Solution or `METHOD` | `v(fast)` (fast decay) | `v(out)` (slow charge) |
 | --- | ---: | ---: |
 | Exact | 1.38 × 10⁻⁸⁷ V | 0.181269 V |
@@ -638,6 +687,8 @@ Extend the stop time to `1m` to obtain the figure. The exact voltage is zero on 
 For the one-step methods in the upper panel, the ratio of successive `v(fast)` values after
 startup equals the factor of the method.
 
+<!-- solver-check: single -->
+
 | `METHOD` | Measured ratio of successive `v(fast)` | `R(−100)` from the formula | `v(fast)` at 1 ms |
 | --- | ---: | ---: | ---: |
 | `BE` | 0.009901 | `1/101` = 0.009901 | 9.05 × 10⁻²¹ V |
@@ -647,6 +698,8 @@ startup equals the factor of the method.
 The lower panel uses microvolts and starts at step three. `GEAR3` and `NDF2` share the
 same startup and first use different formulas at step four (400 µs). NDF2 then leaves
 about 39 µV less voltage than GEAR3.
+
+<!-- solver-check: multi -->
 
 | `METHOD` | Computed $\rho(-100)$ | `v(fast)` at 400 µs | `v(fast)` at 1 ms |
 | --- | ---: | ---: | ---: |
@@ -665,6 +718,8 @@ An LC circuit with no resistance keeps its amplitude and returns to its starting
 phase after 100 cycles. Measure **amplitude retention** and **phase error** separately.
 The table evaluates the formulas alone. It excludes the BE startup and Newton
 iterations of a kirimaspice run.
+
+<!-- solver-check: lc -->
 
 | Formula | Amplitude at 100 steps/cycle | Phase error | Amplitude at 200 steps/cycle | Phase error |
 | --- | ---: | ---: | ---: | ---: |
@@ -707,6 +762,8 @@ $$
 
 Taylor expansion gives the following coefficients of $h^3 y^{(3)}(t_{n+1})$.
 For a bounded Jacobian of $f$, the leading term in $\delta$ comes from $-R/\alpha_0$.
+
+<!-- solver-check: local_error -->
 
 | Formula | Endpoint weight $\alpha_0$ | Residual $R$ | One-step solution error $\delta$ |
 | --- | ---: | ---: | ---: |
@@ -772,9 +829,10 @@ clips steps at breakpoints and can retry with BE and halve the step after Newton
 
 Local truncation error (LTE) is the error in the solution introduced by one integration step
 started with exact values and history. For a smooth solution and a method of order `p`, this
-error is typically `O(h^(p+1))`. With stable integration over a fixed time interval the
-accumulated error is `O(h^p)`, as the [table of halved steps](#check-the-order-by-halving-the-step)
-shows.
+error is typically `O(h^(p+1))`. With sufficiently accurate starting values and stable
+integration over a fixed time interval the accumulated error is `O(h^p)`. The startup error
+of GEAR3 in the [table of halved steps](#check-the-order-by-halving-the-step) limits the
+observed order to two.
 
 When the exact solution is unknown, two estimates at the same time give an indication of whether
 the step is too large. In the C++ library, `config.transient.use_adaptive_timestep = true`
@@ -793,30 +851,53 @@ the voltage estimates.
 
 - **Predict and correct** (`ERROR_EST=pc`, `PREDICTOR_CORRECTOR`, the default). Extrapolate from
   the accepted voltages and compare the prediction with the result of the implicit solve. Two
-  points give a line, three a parabola. BE keeps the line: a parabola follows the points of BE so
-  closely that the difference does not contain the error of the method. The distance of the new
-  point from the line (parabola) holds the second (third) derivative of the waveform, and a factor
-  turns it into the error of the formula in use (`error_factor`), listed with the charges below.
-  The prediction is also Newton's initial guess, and the step needs no second solution. The first
-  step after startup or a source breakpoint has no two points yet and uses the embedded comparison.
+  points give a line, three a parabola. BE keeps the line because a parabola follows the points
+  of BE so closely that the difference misses the second-order term of its error. The solver
+  multiplies the difference by `error_factor` to obtain the step control estimate listed with
+  the charges below. It uses the BDF2 estimate for NDF2 and BDF3, and the trapezoidal estimate
+  for TR-BDF2. When a prediction is available, it also serves as Newton's initial guess and the
+  step needs no reference solve.
 - **Embedded comparison** (`ERROR_EST=physical`, `PHYSICAL`). Solve from the same time and device
   history to the same endpoint with a formula of lower order, for example with BE beside BDF2.
   Whenever the selected formula is BE, compare one full step with two half steps
-  and double their normalized difference. On acceptance, keep the full step. The difference from BE
-  is the error of BE, which is far larger than that of the formula in use.
+  and double their normalized difference. On acceptance, keep the full step. When comparing a
+  higher-order formula with BE on a smooth solution at a sufficiently small step, the error of
+  BE usually accounts for most of the difference.
 
-The `combined` setting makes both comparisons and takes the larger estimate.
+Even `pc` uses the embedded comparison until the prediction history holds two points.
+The solver records the solution at time zero but starts with an empty prediction
+history. It therefore uses the embedded comparison for the first two steps of a new run.
+At a source breakpoint it keeps the latest point, so usually only the first step after the
+breakpoint needs the comparison.
 
-**What the estimate costs and gives.** An LC circuit without a loss (1 mH, 1 µF, 10 V switched on,
-`.TRAN 1u 2m 0 2m UIC`) shows both, with `METHOD=TRAP` over ten periods (v0.0.3, 2026-12-26). At
-the same error `pc` needs a quarter to a third of the points, and each takes one solution instead of two.
-For a more accurate oscillation lower `LTE_RELTOL`.
+The `combined` setting uses both estimates when a prediction is available. Normally both must
+pass. Each estimate proposes a step using its own order, and the shortest proposal wins.
+
+**Point counts and errors with the two estimates.** Apply 10 V to a lossless series LC circuit
+(1 mH, 1 µF) initially at rest. The run with `.OPTIONS ADAPTIVE_STEP=1 METHOD=TRAP` and
+`.TRAN 1u 2m 0 2m UIC` covers 2 ms, about 10.066 periods (v0.0.3, 2026-12-26).
+Point counts include time zero. The error is the largest absolute difference between the
+capacitor voltage and the exact $10(1-\cos(t/\sqrt{LC}))$ V at the accepted points.
+The same `LTE_RELTOL` gives different errors with `pc` and `physical`.
+
+<!-- solver-check: lc_adaptive -->
 
 | `LTE_RELTOL` | `pc`: points | Largest error [V] | `physical`: points | Largest error [V] |
 | ---: | ---: | ---: | ---: | ---: |
 | 1e-3 (default) | 432 | 1.68 | 4,181 | 0.254 |
 | 1e-4 | 912 | 0.344 | 10,538 | 0.027 |
 | 1e-5 | 1,978 | 0.073 | 24,833 | 0.004 |
+
+Now adjust `LTE_RELTOL` for `pc` to bring the errors close to those for `physical`.
+In these three [comparisons with the analytic solution](../tests/scripts/test_solver_guide.py), `pc` took about 25 to 36% as many points as `physical`.
+
+<!-- solver-check: lc_matched -->
+
+| `physical` tolerance | Points | Largest error [V] | `pc` tolerance | Points | Largest error [V] | Point ratio `pc/physical` |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1e-3 | 4,181 | 0.254400 | 6.4e-5 | 1,057 | 0.254444 | 25.3% |
+| 1e-4 | 10,538 | 0.027429 | 2.3e-6 | 3,256 | 0.027400 | 30.9% |
+| 1e-5 | 24,833 | 0.003651 | 1.134e-7 | 8,994 | 0.003652 | 36.2% |
 
 **How many solves does one trial take?** Count one Newton loop per implicit stage.
 Each row assumes all stages converge. A retry counts as another trial.
@@ -828,9 +909,10 @@ Each row assumes all stages converge. A retry counts as another trial.
 | BDF3 | One BDF2 step | 2 | 1 |
 | TR-BDF2 or SDIRK2 after an input change | One BE step | 3 | 2 |
 
-For example, adaptive TR-BDF2 with the `physical` setting takes one BE
-reference stage plus two main stages, and with the default `pc` the two main stages. `ITL4` limits iterations separately in
-each stage. Only an accepted full step counts toward `ITL5`; `ITL5=0` sets no limit.
+For example, adaptive TR-BDF2 with `physical` takes one BE reference stage plus two main
+stages. With `pc` and a usable prediction it takes just the two main stages. `ITL4` limits
+iterations separately in each stage. `ITL5` counts accepted steps. It excludes internal stages,
+rejected trials and steps ending when a wave arrives on a transmission line. `ITL5=0` sets no limit.
 
 Run the example separately with `METHOD=BE` and `METHOD=TRAP`. Both take the same BE step to 100
 µs. From that common history they reach 200 µs at `0.1735537 V` and `0.1774892 V` respectively.
@@ -844,42 +926,54 @@ two measured fixed-step runs to illustrate the decision.
 | `initial_step` | 1 ns; `TSTEP` after parsing a netlist | Requested first step, capped by `max_step` and device limits |
 | `max_step`, `min_step` | 1 µs, 10⁻¹⁵ s; `max_step` is `TMAX`, or `TSTEP` if omitted or zero, after parsing | Bounds of the step |
 | `lte_abstol`, `lte_reltol` | 1 µV, 10⁻³ | Scales of `E_V` |
-| `trtol` | 7 | A trial step is accepted when `E ≤ trtol` |
+| `trtol` | 7 | For steps longer than `min_step`, each estimate must satisfy `E ≤ trtol` |
 | `chgtol` | 10⁻¹⁴ C | Smallest charge that the relative tolerance of a charge uses |
 | `error_est` | `PREDICTOR_CORRECTOR` | How the error of the voltages is estimated |
 | `adaptive_order`, `max_order` | `true`, 2 | Select the order up to `max_order` (BE, BDF2, BDF3) only with `METHOD` omitted or `auto`. A named method sets `adaptive_order=false`. |
 
-**The charges are judged beside the voltages, by SPICE's rule.** Every capacitance, junction, gate
-and inductor reports its charge or flux at the trial solution (`Device::append_charges`). The
-difference of the last points gives its derivative, and with it the local error of the formula
-in use (`charge_error`). The factors are the same as for the voltages. `h` is the step and `h₁` the one
-before:
+**Checking the charges.** Devices such as capacitors, junctions, gates and inductors report their
+charge or flux at the trial solution (`Device::append_charges`). The solver estimates derivatives
+from recent points in `charge_error`. The current step is `h` and the previous step is `h₁`.
+The voltage predictor uses the same estimates.
 
-| Formula of the step | Error of a charge, or of a voltage `x` in its place |
+| Formula of the step | Estimate used for step control (replace `Q` with the voltage for voltage prediction) |
 | --- | --- |
 | BE, and every formula while only two points are accepted | `h² Q'' / 2` |
 | BDF2, NDF2 and BDF3 | `h² (h + h₁)² Q''' / (6 (2h + h₁))`, which is `2/9 h³ Q'''` for equal steps |
 | TRAP and TR-BDF2 | `h³ Q''' / 12` |
 
-The error of a charge is compared with
+For equal steps the [one-step error](#compare-amplitude-and-phase-in-an-ideal-lc-circuit) of NDF2
+has a coefficient of $1/10$, but step control uses the BDF2 coefficient of $2/9$. With exact history
+and a smooth solution, BDF3 has an $O(h^4)$ one-step error. Its step control uses an $O(h^3)$
+estimate from BDF2.
 
-`max(LTE_RELTOL × max(|Q|, |Q_prev|, CHGTOL), h × (ABSTOL + LTE_RELTOL × |I|))`
+For the charge tolerance, take the larger absolute value of the average currents over the
+current and preceding intervals.
 
-`CHGTOL` is the charge below which the tolerance no longer shrinks with the charge. The second
-term, with the current `I = ΔQ / h`, lets a charge pass through zero while its current is large.
-For an inductor the flux takes the place of the charge and the voltage that of the current, so
-its current is controlled too. The estimate needs two accepted points since startup or the last
-source breakpoint. `ERROR_EST` does not change it.
+$$
+I_{\rm scale}=\max\left(
+\frac{|Q_{n+1}-Q_n|}{h},
+\frac{|Q_n-Q_{n-1}|}{h_1}\right).
+$$
+
+With `Q` the trial charge and `Q_prev` the last accepted charge, the tolerance is
+
+`max(LTE_RELTOL × max(|Q|, |Q_prev|, CHGTOL), h × (ABSTOL + LTE_RELTOL × I_scale))`
+
+In the first term `CHGTOL` sets a floor on the charge scale. The second term can dominate as a charge
+crosses zero under a large current or just after that current falls sharply. For an inductor use flux
+in place of charge and voltage in place of current. Once the history holds two points, the solver
+divides the absolute value of each estimate by its tolerance and checks the maximum alongside the
+voltage estimates. This charge test is the same for all settings of `ERROR_EST`.
 
 ![Tolerance of a charge against the charge, on logarithmic axes. Without a current it is 1e-17 C up to CHGTOL = 1e-14 C and a thousandth of the charge above. A current of 1 mA through a step of 1 ns raises it to 1e-15 C for charges below 1 pC.](figures/solver-charge-tolerance.svg)
 
-A trial is accepted when both the voltages and the charges pass, and the shorter of their two
-proposals is the next step. Below, `E` is either estimate. When a behavioural source switches in the
-middle of a step, a node voltage may jump, and its distance from the prediction does not shrink with
-the step; the error of a charge whose current jumps shrinks no faster than its tolerance. Two
-formulas differ at every step while a node settles faster than 1 fs or so, as after a supply that
-jumps at the start under `UIC`. At `min_step` no estimate therefore refuses a solution: what is left
-of the jump is 1 fs long.
+Below, `E` stands for any of the voltage and charge estimates. Once Newton's method has converged,
+the step passes the error test if all estimates satisfy `E ≤ TRTOL` or if `h ≤ min_step`.
+For example, when a behavioural source switches, a node voltage may jump and the difference
+from the prediction may persist as the step shrinks. At the minimum step (1 fs by default),
+the solver stops rejecting steps on the basis of their estimated error. These estimates can
+then exceed the tolerance.
 Rejection restores device state and retries from the same starting time. Acceptance records the
 solution and the step actually taken.
 
@@ -905,18 +999,29 @@ maximum error for the whole waveform.
 | --- | --- |
 | Target `T` | 1, or `TRTOL` when that is smaller, so that a rejected step is retried with a shorter one (`lte_target`) |
 | Basic multiplier | `0.9 × (T / max(E, 10⁻¹⁰))^(1/(p+1))`, with `p` the order used by the controller |
-| Bounds of the multiplier | 0.5 to 2, as in SPICE; at most 1.5 before a step of BDF3. The free solutions of the variable-step formulas die out up to a ratio of steps of 1 + √2 for BDF2, but only up to about 1.6 for BDF3 |
-| Automatic order | BE for two accepted steps after startup or a breakpoint, then BDF2. With `MAXORD=3`, from the fourth step on, BDF2 or BDF3, whichever allows the longer step (`next_order`) |
+| Bounds of the multiplier | 0.5 to 2. The upper bound is 1.5 with an explicit `METHOD=GEAR3`, including startup, or when automatic order selects BDF3 for the next step |
+| Automatic order | `MAXORD=1` selects BE alone. The default of 2 allows up to BDF2. Values from 3 to 6 allow up to BDF3 |
 | Bounds of the step | `min_step` to `max_step` |
 
-The automatic order does not return to BE, which could take a longer step only where a loose
-tolerance lets both formulas take long ones. BDF3 is left to `MAXORD=3` because it is not A-stable.
-On a series RLC circuit with a resonance at 100 kHz and Q = 1000, driven by a sine of 1 V and
-1 kHz for 10 ms, orders up to 2 take 4009 points and stay within 0.015 V of the exact waveform.
-With `MAXORD=3` the solver takes 38 059 points for the same error: only the tolerance keeps the
-oscillation from growing. BDF3 is judged by the error of BDF2, so its steps are about as long and
-it errs less where nothing oscillates: on an RC charge to 1 V over 5 time constants (`.TRAN 10u 5m 0 5m UIC`) 0.5 mV
-in 31 points instead of 2.5 mV in 29 (measured 2026-12-24).
+**Automatic order selection.** With the default `prefer_trapezoidal=false` and `MAXORD` of at least 2, the solver takes two accepted BE
+steps at startup or after a source breakpoint and then moves to BDF2. It returns to BE only
+at a restart. A named method such as `METHOD=GEAR3` follows its own
+[startup sequence](#change-the-integration-method) regardless of `MAXORD`.
+
+With `MAXORD` of at least 3, `next_order` compares the step multipliers from two voltage estimates,
+one for BE using a line and one for BDF2 using a parabola. A larger multiplier for the latter
+selects BDF3 for the next step. Otherwise the solver selects BDF2. The comparison needs
+no additional solves. It needs three points in the prediction history before the solver
+adds the newly accepted solution. The earliest possible BDF3 step is therefore the fifth
+in a new run, or the fourth after a restart that kept the point at the breakpoint.
+
+BDF3 lacks A-stability and can amplify weakly damped oscillations. On a series RLC
+circuit with a resonance at 100 kHz and Q = 1000, driven by a sine of 1 V and 1 kHz
+for 10 ms, `MAXORD=2` took 4,009 points and stayed within 0.015 V of the exact waveform.
+With `MAXORD=3` the solver took 38,059 points for a similar error. For an RC circuit
+charging to 1 V over five time constants (`.TRAN 10u 5m 0 5m UIC`), the maximum absolute
+error at accepted points was 2.5 mV in 29 points with `MAXORD=2` and 0.5 mV in 31 points
+with `MAXORD=3` (measured 2026-12-24).
 
 The controller uses $p=1$ for a prediction by a line (always for BE) and $p=2$ for one by a
 parabola, and for the charges likewise. A comparison with BE (including NDF2 against BE) has $p=1$
@@ -926,19 +1031,21 @@ and one of BDF3 with BDF2 $p=2$.
 [Adaptive API example](TRANSIENT_ANALYSIS.md#adaptive-stepping-in-the-library) ·
 [Prediction, rejection and step control](../src/solvers/transient_solver.cpp)
 
-An adaptive step makes two decisions, one about Newton convergence and one about LTE.
-LTE is checked once all required Newton solves have converged. Each retry starts at the same
-time `t_n`. After a Newton failure the solver halves the trial
-step and starts again, at most 10 times and not below `min_step`. Then it returns a failure.
+The diagram shows the Newton and LTE tests, omitting retries caused by events such as switching.
+Each retry starts at the same time `t_n`. After Newton failure the solver halves the failed step,
+subject to the `min_step` floor, and retries up to 10 times. LTE rejections do not count toward this limit.
 
 ```mermaid
-flowchart LR
-    T["Try endpoint<br/>tₙ + h"] --> N{"Newton solves<br/>converged?"}
-    N -->|Yes| E{"E ≤ TRTOL?"}
-    N -->|No| R["Restore device state"]
-    E -->|No| R
-    R -->|Reduce h| T
-    E -->|Yes| A["Accept step<br/>Update time and history"]
+flowchart TD
+    T["Try endpoint tₙ + h"] --> N{"All Newton solves converged?"}
+    N -->|Yes| E{"All E ≤ TRTOL or h ≤ min_step?"}
+    E -->|Yes| A["Accept and update time and history"]
+    E -->|No| R["Restore state and retry with the shortest proposal"]
+    R --> T
+    N -->|No| B{"h ≤ min_step or 10 Newton retries used?"}
+    B -->|Yes| F["Return failure"]
+    B -->|No| H["Restore state and halve h down to min_step"]
+    H --> T
 ```
 
 ## When adaptive steps save simulation time
@@ -973,6 +1080,8 @@ same C++ library. All six named methods use `adaptive_order=false`. Adaptive
 runs start at 1 µs with a 100 µs ceiling and default tolerances. The last row lets the
 solver choose between BE and BDF2 with `adaptive_order=true` and `max_order=2`.
 
+<!-- solver-check: cost -->
+
 | Method | Step | Accepted steps | Newton iterations | Max voltage error | Median solve time |
 | --- | --- | ---: | ---: | ---: | ---: |
 | `BE` | Fixed 1 µs | 10,000 | 10,000 | 0.184 mV | 5.07 ms |
@@ -999,9 +1108,10 @@ solver choose between BE and BDF2 with `adaptive_order=true` and `max_order=2`.
 
 Both axes are logarithmic. Points farther left take less time, and lower
 points have smaller maximum voltage errors. The cross in each panel marks
-the same automatic-order run. Every solve of this linear circuit takes one Newton iteration; the few
-more are those of the first steps, which compare two solutions. The adaptive runs take about a quarter of the time of the fixed steps of
-15 µs. Their errors, near 1 mV, are mostly those of the straight lines between points 100 µs apart.
+the same automatic-order run. On this linear circuit each stage converged in one Newton
+iteration. For example, adaptive GEAR2 took 108 accepted steps. Each of the first two BE
+steps added two half steps for comparison, bringing the total to 112 iterations. Adaptive
+GEAR2 took about a quarter of the time of GEAR2 with fixed 15 µs steps.
 The next plot shows how the steps of GEAR2, NDF2 and the automatic order grow.
 
 ![Step length over the first 0.6 ms. The steps of GEAR2, NDF2 and the automatic order grow from 1 µs to the 100 µs ceiling within 0.3 ms, at most by a factor of 2 from step to step.](figures/solver-adaptive-steps.svg)
@@ -1010,9 +1120,35 @@ The figure shows the step taken from each accepted point. The automatic order ta
 which reached the ceiling at 0.28 ms, and NDF2 at 0.27 ms. None recorded an LTE rejection.
 Each took a shorter final step to reach the stop time.
 
-For each run, linearly interpolate `v(out)` onto the same 1 µs grid and take the largest
-absolute difference from the exact `1 − exp(−t/(1 ms))` V. These measurements include interpolation
-error. Times depend on host load and the relative costs may change on another circuit.
+**Integration and interpolation errors.** For each run, linearly interpolate `v(out)` onto the
+same 1 µs grid and take the largest absolute difference from the exact `1 − exp(−t/(1 ms))` V.
+For each adaptive run, split the error at the time $t$ of that maximum. Let $v_h$ denote the
+numerical solution, $v$ the exact solution and $L$ linear interpolation between the same two
+accepted times bracketing $t$.
+
+$$
+L(v_h)(t)-v(t)=L(v_h-v)(t)+\bigl[L(v)(t)-v(t)\bigr].
+$$
+
+The first term on the right is the contribution of the integration errors at the endpoints.
+The second is the error from interpolating the exact solution. The table gives both with their
+signs and the sum before rounding. Only the last column takes a maximum over the accepted points.
+
+<!-- solver-check: rc_split -->
+
+| Method | Time of largest error [µs] | Integration [mV] | Interpolation [mV] | Signed total [mV] | Max absolute error at accepted points [mV] |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `BE` | 1,878 | −6.83508 | −0.15112 | −6.98620 | 6.84079 |
+| `TRAP` | 237 | +0.08974 | −0.98466 | −0.89492 | 0.27813 |
+| `GEAR2` | 1,181 | +1.07155 | −0.00612 | +1.06543 | 1.07159 |
+| `GEAR3` | 268 | −0.00720 | −0.92189 | −0.92909 | 0.07746 |
+| `NDF2` | 318 | +0.15309 | −0.90696 | −0.75386 | 0.50076 |
+| `TR_BDF2` | 239 | +0.04472 | −0.98416 | −0.93943 | 0.13624 |
+| Auto | 1,181 | +1.07155 | −0.00612 | +1.06543 | 1.07159 |
+
+At the largest grid error in this example, interpolation contributes more for TRAP, GEAR3,
+NDF2 and TR-BDF2. Integration contributes more for BE, GEAR2 and automatic order. The
+[independent calculation](../tests/scripts/test_solver_guide.py) checks both contributions.
 
 **Measurement procedure**
 
@@ -1020,6 +1156,7 @@ Each run used the library of 2026-12-26 (macOS arm64,
 GCC 16, Release), a fresh circuit and solver, and logging off. We timed only
 `solve()` and report the median of 21 runs per setting, rotating the order
 after one warm-up per setting. Other programs were running during timing.
+Times depend on host load and the relative costs may change on another circuit.
 
 To reproduce all 19 cases with `--csv`,
 build the [measurement tool](../tools/solver_guide_runs.cpp) from the same
@@ -1037,10 +1174,21 @@ In that file `fixed_1u` and `fixed_15u` denote GEAR2, and `adaptive` denotes
 automatic order. Running the tool with `--timing` also prints the accepted times
 for the adaptive cases.
 
+The [CI test](../tests/scripts/test_solver_guide.py) reads both editions and checks the RC and LC responses,
+Newton iterations, integration coefficients, operating points and AC values in the tables.
+It checks the printed times against the recorded CSV. The speed of the CI runner does not affect the result.
+After the build above, run just this test with the following command.
+
+```sh
+ctest --test-dir build -R '^solver_guide_numbers$' --output-on-failure
+```
+
 ## Solve the same circuit in DC and AC
 
-The stamps of the transient analysis serve the other analyses with two changes: what a storage
-element writes, and how many systems are solved.
+The table compares the storage stamps and solve counts on the ordinary path without convergence aids.
+Small-signal counts exclude the DC operating point used to linearize the circuit.
+The stamp `1/(jωL)` for an uncoupled inductor applies at nonzero frequencies.
+At 0 Hz it has the same conductance of 10⁶ S as at the operating point.
 
 | Analysis | A capacitor writes | An inductor writes | System | Solves |
 | --- | --- | --- | --- | --- |
@@ -1048,8 +1196,8 @@ element writes, and how many systems are solved.
 | DC sweep (`.DC`) | Nothing | A conductance of 10⁶ S | Nonlinear, real | One Newton loop per source value, each from the solution of the value before it |
 | Transient (`.TRAN`) | Its companion model | Its companion model | Nonlinear, real | One Newton loop per stage. A regular fixed step takes one stage, TR-BDF2 takes two. Count error estimation and retries separately. |
 | AC (`.AC`) | `jωC` | `1/(jωL)` | Linear, complex | One per frequency |
-| Transfer function (`.TF`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | Two: a unit source at the input, then 1 A into the output |
-| DC sensitivity (`.SENS`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | One per parameter, with the change of its device's equations as the source |
+| Transfer function (`.TF`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | One for unit input. For voltage output, one more with 1 A injected at the output to find its resistance |
+| DC sensitivity (`.SENS`) | Zero, as `ω = 0` | A conductance of 10⁶ S | Linear | One per parameter, with the negative derivative of the residual as the source |
 | Noise (`.NOISE`) | `jωC` | `1/(jωL)` | Linear, complex, adjoint | One per frequency |
 
 ### Operating point
@@ -1059,26 +1207,32 @@ At a DC operating point the capacitor's steady current is zero. The example sett
 `g(v_out − V_s) + i_D(v_out) = 0`. Replace the `.TRAN` line of either netlist by `.OP` to print
 the values.
 
+<!-- solver-check: dc -->
+
 | Circuit | `V(out)` | `I(V1)` | Newton iterations |
 | --- | ---: | ---: | ---: |
 | RC example | 1 V | 0 A | 2 |
 | With the diode | 0.517174 V | −0.482826 mA | 9 |
 
-The iteration starts from zero at every node, or from the values of `.NODESET`. The linear
-circuit needs one solve and one more pass to confirm it. With the diode, the junction limit
-holds the first iterations near the knee of the exponential, and the solution is the value that
-the transient run above reaches at 2 ms. When Newton's method alone does not converge, Gmin
-stepping, source stepping, Gmin stepping by decades from 10 mS and a pseudo-transient are tried in this order
-(`.OPTIONS OP_FALLBACK=0` turns that off). Where a step of Gmin stepping fails, it goes on from the last one that converged by half
-of the way, on the logarithmic scale. The other convergence aids run only when
-`.OPTIONS` asks for them.
+Node voltages normally start at zero. With `.NODESET` the solver first holds the named nodes at
+the specified voltages, releases them and continues from that solution. If the held solve fails,
+the specified values serve as initial guesses only. The linear example needs one solve and one
+more pass to confirm it. With the diode, the junction limit holds the first iterations near the
+knee of the exponential. The operating voltage is close to the transient value at 2 ms.
+
+By default, if Newton's method fails, the solver tries Gmin stepping and then source stepping.
+If the original failure was the iteration limit, the remaining choices are Gmin stepping by
+decades from 10 mS and then a pseudo-transient. `.OPTIONS OP_FALLBACK=0` disables these automatic
+aids. An explicit `PSEUDO_TRANSIENT=1` requests the pseudo-transient immediately after Newton
+fails. A failed Gmin step is retried halfway from the last converged value on a logarithmic scale.
+Other aids require an explicit option.
 
 The solution that Gmin stepping follows can end at a conductance above zero: in some amplifiers with positive feedback, two
 solutions meet there and vanish, and only one far away is left. No smaller step passes such a point. The pseudo-transient
 (`DCSolver::solve_with_pseudo_transient`) puts a capacitor $C$ from every node to ground and follows the circuit from the starting
 values until it is at rest, by the backward Euler rule: a step $h$ holds each node at its last voltage through the
 conductance $C/h$. In time the voltages move on where a solution ends. Each step is solved by Newton's method in at most 50
-iterations and is ten times as long as the one before; one that fails is taken again, ten times shorter. $C/h$ starts at 1 mS;
+iterations. A successful step increases the step length tenfold. A failed step is retried at a tenth of its length. $C/h$ starts at 1 mS;
 below 1 pS a last solve without the capacitors gives the operating point. A circuit whose only operating point is unstable
 may not come to rest: with the pseudo-transient alone, 82 of 300 CMOS rings of two to nine inverters failed, all of them with
 five, seven or nine (run 2026-12-27). Newton's method alone solves all 300.
@@ -1116,6 +1270,8 @@ Replace the `V1` line of the example by `V1 in 0 DC 1 AC 1` and the `.TRAN` line
 `.AC DEC 1 15.9154943 1591.54943`. The three frequencies are those at which `ωRC` is 0.1, 1 and
 10. For a netlist `build/rc-ac.cir` the program writes `build/rc-ac_ac.csv`.
 
+<!-- solver-check: ac -->
+
 | Frequency | `ωRC` | `v(out)` in the CSV file | `1/(1 + jωRC)` |
 | ---: | ---: | --- | --- |
 | 15.9155 Hz | 0.1 | 0.990099 − j0.0990099 | `(1 − j0.1)/1.01` |
@@ -1127,8 +1283,10 @@ Replace the `V1` line of the example by `V1 in 0 DC 1 AC 1` and the `.TRAN` line
 of 1053.57 Ω and an output resistance of 50.8457 Ω. They follow from the diode's slope at the
 operating point,
 `g_D = 18.67 mS`: the gain is `g/(g + g_D)`, the output resistance `1/(g + g_D)` and the input
-resistance `R + 1/g_D`. DC `.SENS` solves that system once per parameter, with the derivative of
-the device's equations by the parameter as the source: `.sens v(out)` prints 0.0508457 for
+resistance `R + 1/g_D`. For DC `.SENS`, differentiating the operating-point
+equations $F(x,P)=0$ gives $J\,\partial x/\partial P=-\partial F/\partial P$.
+One solve per parameter finds the change that cancels the change in residual caused by $P$.
+`.sens v(out)` prints 0.0508457 for
 `V1`, the gain of `.TF`, and −2.45496e-5 V/Ω for `R1`, that gain times the current of
 0.482826 mA through `R1`, with a minus sign. `.NOISE` solves the adjoint system once per
 frequency, which gives the transfer from every noise source to the output in one solve.
@@ -1146,41 +1304,52 @@ gives the derivative with respect to phase in degrees.
 
 ### Poles and zeros
 
-For a unit input, the output is $H(s)=c^T(G+sE)^{-1}b$. Voltage inputs
-impose a unit voltage between the input terminals. Current inputs inject
-a unit current into the positive terminal and draw it from the negative terminal.
-The static sources retain their small-signal constraints. Their DC biases do
-not enter the excitation. Each capacitor contributes one voltage difference to
-$E$, and each inductor contributes a branch-current unknown through $v=sLi$.
-A nonlinear device enters with its AC stamp at the operating point, taken at
-two frequencies: what stays is its part of $G$, what grows in proportion is
-its part of $E$, and a device that does neither, such as a line with its
-delay, is an error.
+For a unit input, the output is $H(s)=c^T(G+sE)^{-1}b$. A voltage input applies a unit
+voltage between the terminals. A `CUR` port injects one ampere into its positive terminal
+and draws it from its negative terminal. A named independent current source follows its
+own direction, drawing current from its positive node and injecting it into its negative node.
+Fixed sources retain their small-signal constraints. DC bias does not enter the excitation.
+For `.PZ` a capacitor contributes through its terminal voltage and an inductor through
+an extra branch-current unknown for $v=sLi$.
 
-The poles are the values of $s$ at which $G+sE$ is singular. The zeros are
-those at which
+Devices such as MOSFETs and BJTs stamp conductance and charge terms directly at the operating
+point. For devices using the general AC path, the solver compares stamps at two angular
+frequencies. The constant real part gives $G$ and the coefficient of angular frequency in the
+imaginary part gives $E$. The solver rejects devices outside this form, such as a line with delay.
 
-$$\begin{pmatrix} G+sE & -b \\ c^T & 0 \end{pmatrix}$$
+`.PZ` reports roots of the denominator and numerator before cancellation as poles and zeros.
+The denominator is the determinant of $G+sE$. The numerator is the determinant of the matrix
+with one more column for the input and one more row for the output.
 
-is: there the output is 0 with the input at work.
+$$
+\begin{pmatrix} G+sE & -b \\ c^T & 0 \end{pmatrix}
+$$
 
-**More than four storage elements.** For a shift $\sigma$ at which $G+\sigma E$ is
-regular, every root is $s=\sigma-1/\lambda$ with an eigenvalue $\lambda$ of
-$(G+\sigma E)^{-1}E$. Only the rows that $E$ has matter, so one sparse
-factorization and one solve per row give a small dense matrix, and the QR
-algorithm its eigenvalues. The roots close to the shift come out exact, those
+A numerator root gives zero output when the denominator is nonzero. At a shared root, take
+the limit after cancelling common factors. In the [parallel winding test](../tests/unit/test_pole_zero.cpp),
+a circulating current gives a pole and a zero at the origin, yet the DC gain is one.
+
+The [solver](../src/solvers/pole_zero_solver.cpp) counts terms in `storage.size()` after combining
+parallel capacitances and expanding device charges and other storage contributions.
+
+**Five or more terms.** Use $G+sE$ for poles and the bordered matrix above for zeros.
+Write either as $A+sB$ and choose a shift $\sigma$ at which $A+\sigma B$ is nonsingular.
+Each nonzero eigenvalue $\lambda$ of $(A+\sigma B)^{-1}B$ gives a finite root $s=\sigma-1/\lambda$.
+One sparse factorization and one solve per nonzero row of $B$ give a small dense matrix
+whose eigenvalues are found by QR. Roots close to the shift are generally more accurate. Roots
 far from it lose digits, so the solver ([pencil_roots](../src/solvers/pencil_roots.cpp))
 repeats this for shifts from 10⁻¹² to 10¹⁶ s⁻¹, four decades apart, and takes from
 each the roots nearest to it. A matrix that falls apart into blocks, as that of
 stages with ideal buffers between them, is solved block by block. Capacitors
-in a loop have one state less than their number; what is left of it is an
+in a single loop have one fewer state than their number. The extra mode gives an
 eigenvalue $\lambda$ that is 0 but for rounding. It would be a very fast
 root, and the solver drops it when the rounding of $G$ and $E$ alone explains it.
 
-**Up to four storage elements.** The determinant and the transfer numerator
+**Up to four terms.** The determinant and the transfer numerator
 are polynomials of degree at most four. The solver factors the sparse matrix once and solves
 for the input and each storage port to form these polynomials. If the matrix
-is singular at $s=0$, it tries $s=1$ and translates the polynomials back.
+is singular at $s=0$, it tries $s=1,-1,2,-2$ in order, uses the first successful factorization
+and translates the polynomials back.
 For example, an equal-resistor divider with a shunt capacitor has
 $H(s)=0.5/(1+s(R/2)C)$. Changing $C$ moves the pole while the DC gain stays 0.5.
 
