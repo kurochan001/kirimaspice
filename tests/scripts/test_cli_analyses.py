@@ -4030,7 +4030,7 @@ class CliAnalyses(unittest.TestCase):
             "noise malformed\nelse\nnoise v(a) Iexc lin 2 1k 8k\nend\nend\n"
             "noise v(b) Vin lin 2 1k 9k\n.endc\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(plots, [])
+        self.assertEqual(plots, ["Noise Spectral Density Curves", "Integrated Noise"] * 4)
         blocks = result.stdout.split("=== Noise Analysis ===")[1:]
         current = ((1000, 1.703572667e-9, 1.286895336e-11), (8000, 1.640564909e-9, 1.329824577e-11))
         expected = (((1000, 2.439639278e-9, 1.437531276e-8), (5000, 2.418117437e-9, 1.268975398e-8),
