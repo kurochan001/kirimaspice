@@ -1553,7 +1553,18 @@ struct ControlBindings {
         const bool taken = current && current->name == name;
         if (taken) take_plot(place == plots.begin() ? std::nullopt : std::optional(*(place - 1)));
         plots.erase(place);
-        plot_variables.erase(name);
+        // A number that no other plot has under its name is no longer read by the bare name
+        // either: a node or a parameter may have that name
+        const auto gone = plot_variables.extract(name);
+        for (const auto& [key, value] : gone ? gone.mapped().scalars : std::map<std::string, CommandValue>{}) {
+            const bool stays = is_constant(key) || std::ranges::any_of(plot_variables, [&](const auto& there) {
+                return there.second.scalars.contains(key);
+            });
+            if (stays) continue;
+            // let op1.a=7 from another plot is not what the bare name reads
+            if (const auto number = find_control_name(variables, key); number != variables.end() && Complex(number->second) == value.value) forget_number(key);
+            if (const auto number = complex_numbers.find(key); number != complex_numbers.end() && number->second == value.value) complex_numbers.erase(number);
+        }
         results.erase(name);
         scales.erase(name);
         quantities.erase(name);

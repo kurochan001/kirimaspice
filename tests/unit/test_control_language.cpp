@@ -323,6 +323,15 @@ TEST(ControlPlots, Destroy) {
     EXPECT_EQ(gone.order().front().data_files.size(), 1u);
 }
 
+// Its numbers go too: the bare name is that of the node or the parameter again. One that
+// another plot or the constants have stays, and so does that of let on another plot
+TEST(ControlPlots, DestroyForgetsNumbers) {
+    EXPECT_EQ(printed("op\nlet b = 7\nlet p = (1,2)\ndestroy op1\nop\nlet x = b*1\nlet y = p\necho $&x $&y", kDivider + ".param p=8\n"), "0.5 8\n");
+    EXPECT_EQ(printed("let c1 = 1\nop\nlet a1 = 2\nop\nlet a1 = 3\nlet c1 = 4\ndestroy op2\nprint a1 c1"), "a1 = 2\nc1 = 4\n");
+    EXPECT_EQ(printed("op\nlet a1 = 2\nop\nlet b1 = 5\nlet op1.b1 = 6\ndestroy op1\nprint b1\nlet y = a1"),
+              "b1 = 5\n[messages] LET command failed for 'y': Expression parse error: a1: ERR239 - Undefined symbol: 'a1'\n");
+}
+
 // meas takes the variables of the analysis that it measures, whichever is the current one
 // and whatever print has read there before
 TEST(ControlPlots, MeasureBehindAnotherAnalysis) {
