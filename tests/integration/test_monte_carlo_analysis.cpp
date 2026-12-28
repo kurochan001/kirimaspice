@@ -120,6 +120,26 @@ TEST(MonteCarloIntegration, StatisticalAnalysis) {
     }
 }
 
+// Neither depends on the unit of the quantity, 1 V or 1e-14 A
+TEST(MonteCarloIntegration, SigmaLevelAndBinsAtEveryScale) {
+    for (const Real w : {1e-14, 1e-2, 1.0, 1e3}) {
+        const std::vector<Real> values{-w, 0.0, w};  // mean 0, standard deviation w
+        EXPECT_FALSE(StatisticalAnalyzer::compute_stats(values).sigma_level) << w;
+        const auto level = StatisticalAnalyzer::compute_stats(values, -2.0 * w, 5.0 * w).sigma_level;
+        ASSERT_TRUE(level) << w;
+        EXPECT_NEAR(*level, 2.0, 1e-12);
+        EXPECT_NEAR(StatisticalAnalyzer::compute_stats(values, -std::numeric_limits<Real>::infinity(), -w).sigma_level.value(),
+                    -1.0, 1e-12) << w;  // the mean is outside
+        const auto histogram = StatisticalAnalyzer::compute_histogram(values, 3);
+        EXPECT_EQ(histogram.counts, (std::vector<std::uint32_t>{1, 1, 1})) << w;
+    }
+    const std::vector<Real> equal(5, 1e6);
+    EXPECT_FALSE(StatisticalAnalyzer::compute_stats(equal, 0.0, 2e6).sigma_level);
+    const auto histogram = StatisticalAnalyzer::compute_histogram(equal, 20);
+    EXPECT_EQ(histogram.counts, std::vector<std::uint32_t>{5});
+    EXPECT_EQ(histogram.get_bin_index(1e6), 0);
+}
+
 // Test 4: Test yield calculation
 TEST(MonteCarloIntegration, YieldCalculation) {
     std::vector<Real> values = {

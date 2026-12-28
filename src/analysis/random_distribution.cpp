@@ -128,7 +128,7 @@ Real StatisticalAnalyzer::std_dev(const std::vector<Real>& values, Real mean_val
     return std::sqrt(variance(values, mean_val));
 }
 
-MonteCarloStats StatisticalAnalyzer::compute_stats(const std::vector<Real>& values) {
+MonteCarloStats StatisticalAnalyzer::compute_stats(const std::vector<Real>& values, Real spec_min, Real spec_max) {
     MonteCarloStats stats;
 
     if (values.empty()) {
@@ -159,11 +159,10 @@ MonteCarloStats StatisticalAnalyzer::compute_stats(const std::vector<Real>& valu
     stats.percentile_95 = compute_percentile(sorted, 95.0);
     stats.percentile_99 = compute_percentile(sorted, 99.0);
 
-    // Six Sigma level (simplified: distance from mean to spec in units of sigma)
-    // Cpk = min((USL - μ)/(3σ), (μ - LSL)/(3σ))
-    // For now, just report 3σ range
-    if (stats.std_dev > 1e-12) {
-        stats.sigma_level = 3.0;  // Placeholder: assume 3-sigma process
+    // 3 Cpk = min((USL - μ)/σ, (μ - LSL)/σ)
+    const Real margin = std::min(spec_max - stats.mean, stats.mean - spec_min);
+    if (stats.std_dev > 0.0 && std::isfinite(margin)) {
+        stats.sigma_level = margin / stats.std_dev;
     }
 
     return stats;
@@ -183,11 +182,13 @@ HistogramData StatisticalAnalyzer::compute_histogram(const std::vector<Real>& va
     Real min_val = *minmax.first;
     Real max_val = *minmax.second;
 
-    // Handle degenerate case (all values identical)
-    if (max_val - min_val < 1e-12) {
-        hist.bin_edges = {min_val, min_val + 1e-12};
+    // One bin where the values are equal, or so close that rounding would
+    // decide between the bins; whatever the unit of the quantity
+    const Real resolution = std::numeric_limits<Real>::epsilon() * std::max(std::abs(min_val), std::abs(max_val));
+    if (max_val - min_val <= 4.0 * num_bins * resolution) {
+        hist.bin_edges = {min_val, max_val};
         hist.counts = {static_cast<std::uint32_t>(values.size())};
-        hist.bin_width = 1e-12;
+        hist.bin_width = max_val - min_val;
         hist.num_bins = 1;
         return hist;
     }

@@ -46,6 +46,8 @@
   `TSTOP` of `.TRAN` that is not above 0, which gave one point.
 - **A header written before the first analysis stands above the data at each temperature.** With `.TEMP 27 127`, `echo HEADER > data.txt`
   wrote `data.txt`, and the lines behind `op` went to `data_27C.txt` and `data_127C.txt`.
+- **C++ library:** `StatisticalAnalyzer::compute_stats` gives a `sigma_level` only where the specification has a limit; it was always 3.
+  The bins of a histogram no longer depend on the unit of the values.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the

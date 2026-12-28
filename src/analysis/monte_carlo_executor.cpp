@@ -225,7 +225,7 @@ MonteCarloResult MonteCarloExecutor::execute_dc_monte_carlo_custom(
 
     // Compute statistics if we have at least one converged run
     if (result.num_converged > 0) {
-        result.stats = StatisticalAnalyzer::compute_stats(result.all_values);
+        result.stats = StatisticalAnalyzer::compute_stats(result.all_values, spec_min, spec_max);
         result.histogram = StatisticalAnalyzer::compute_histogram(result.all_values, 20);
         result.yield_percent = StatisticalAnalyzer::compute_yield(
             result.all_values,
@@ -394,7 +394,7 @@ MonteCarloResult MonteCarloExecutor::execute_dc_monte_carlo_fast(
                  result.num_runs ? (100.0 * result.num_converged / result.num_runs) : 0.0);
 
     if (result.num_converged > 0) {
-        result.stats = StatisticalAnalyzer::compute_stats(result.all_values);
+        result.stats = StatisticalAnalyzer::compute_stats(result.all_values, spec_min, spec_max);
         result.histogram = StatisticalAnalyzer::compute_histogram(result.all_values, 20);
         result.yield_percent = StatisticalAnalyzer::compute_yield(
             result.all_values, spec_min, spec_max, result.num_passed, result.num_failed);

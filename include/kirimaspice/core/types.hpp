@@ -1456,8 +1456,9 @@ struct MonteCarloStats {
     Real percentile_95 = 0.0;       ///< 95th percentile
     Real percentile_99 = 0.0;       ///< 99th percentile
 
-    // Six Sigma metrics
-    Real sigma_level = 0.0;         ///< Process sigma level (Cpk equivalent)
+    /// The distance from the mean to the nearer specification limit in standard
+    /// deviations (3 Cpk); none without a limit or without a spread
+    std::optional<Real> sigma_level;
 };
 
 /// Monte Carlo analysis result

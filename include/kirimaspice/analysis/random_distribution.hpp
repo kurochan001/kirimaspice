@@ -67,7 +67,9 @@ private:
 class StatisticalAnalyzer {
 public:
     /// Compute statistics from a set of values
-    static MonteCarloStats compute_stats(const std::vector<Real>& values);
+    static MonteCarloStats compute_stats(const std::vector<Real>& values,
+                                         Real spec_min = -std::numeric_limits<Real>::infinity(),
+                                         Real spec_max = std::numeric_limits<Real>::infinity());
 
     /// Compute histogram from values
     static HistogramData compute_histogram(const std::vector<Real>& values,
