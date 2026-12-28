@@ -21,8 +21,9 @@ namespace kirimaspice::output {
 /// everything for .save all (run 2026-11-28) and nothing for .save none; the print command of a
 /// .control block keeps everything there, and here (Output::saved_signals
 /// holds the .SAVE lines' signals alone). .OPTIONS SAVECURRENTS adds every
-/// current to those of .SAVE, as in ngspice-47 (run 2026-12-26). A signal is v(<node>),
-/// i(<source>) or a node's name; names are not case-sensitive. One that names
+/// current to those of .SAVE, as in ngspice-47 (run 2026-12-26), and .PROBE adds its
+/// signals to those of .SAVE or to all. A signal is v(<node>), i(<source>), an operating
+/// value @<device>[<value>] or a node's name; names are not case-sensitive. One that names
 /// no node or source is left out with a warning. The raw files (ASCII and
 /// binary) and the SSF file take their signals from here.
 class SavedSignals {
@@ -33,7 +34,7 @@ public:
     /// @param probe_nodes the nodes behind the probes of currents
     ///        (CircuitGraph::probe_nodes), which only .SAVE by name keeps
     /// @param device_values the names of the operating values of devices
-    ///        (CircuitGraph::device_value_names), which only .SAVE by name keeps
+    ///        (CircuitGraph::device_value_names), which only .SAVE and .PROBE by name keep
     SavedSignals(const SimulationConfig::Output& output, const std::vector<std::string>& node_names,
                  const std::vector<std::string>& branch_names, const std::set<std::string>& probe_nodes = {},
                  const std::vector<std::string>& device_values = {})
@@ -45,7 +46,8 @@ public:
         for (std::size_t k = 0; k < nodes; ++k) circuit_nodes[k] = !probe_nodes.contains(node_names[k + 1]);
         keep_nodes_ = all ? circuit_nodes : std::vector<bool>(nodes, false);
         keep_branches_.assign(branch_names.size(), all || output.save_currents);
-        for (const auto& signal : output.saved_signals) {
+        // Those of .PROBE are among the signals of .SAVE already, if there are any
+        for (const auto& signal : all ? output.probe_signals : output.saved_signals) {
             if (util::equals_icase(signal, "all")) {
                 keep_nodes_ = circuit_nodes;
                 keep_branches_.assign(branch_names.size(), true);
@@ -83,7 +85,8 @@ public:
                 }
             }
             if (!found) {
-                spdlog::warn(".SAVE {}: no such node, element or value; left out", signal);
+                const bool probed = std::find(output.probe_signals.begin(), output.probe_signals.end(), signal) != output.probe_signals.end();
+                spdlog::warn("{} {}: no such node, element or value; left out", probed ? ".PROBE" : ".SAVE", signal);
             }
         }
     }

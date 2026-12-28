@@ -106,7 +106,7 @@ Parts that several places share:
 1. Installs a logger that writes messages to standard error as
    `kirimaspice: <level>: <text>` after standard output is flushed
    (`StderrAfterStdout`), and reads the options (`-o`, `--raw-out`,
-   `--raw-binary-out`, `--wav-*`, `--log-level`, `--control`, `--set`, `--version`, `--help`).
+   `--raw-binary-out`, `--wav-*`, `--log-level`, `--control`, `--set`, `--probe`, `--version`, `--help`).
    An unknown option, a missing value or a second netlist is an error
    with exit code 2. The exit codes are kirimasim's: 0 finished, 1 an
    analysis failed, 2 an error of the command line or the input (an
@@ -179,7 +179,7 @@ and the loop of the steps plans the rest of the run anew. The names of the setti
 
 The values of `--set` are in one `parser::GivenValues`, which goes to every reading of the netlist. The settings become an `.OPTIONS` line behind
 the others, the times stand in for those of the `.TRAN` lines, and the elements get their values once the circuit is built, before a command of
-the `.control` block changes it.
+the `.control` block changes it. The signals of `--probe` are there too, as a `.PROBE` line behind the others.
 
 ## Parser
 
@@ -188,7 +188,7 @@ the `.control` block changes it.
 | `netlist_parser.cpp` | the steps below, the lines of subcircuit bodies, a netlist read again for a temperature, `ExpressionEvaluator` |
 | `netlist_text.cpp` | comments, continuation lines, `.INCLUDE`, `.LIB`, `.IF` |
 | `directives.cpp` | the lines that begin with a dot |
-| `given_values.cpp` | the values of `--set` |
+| `given_values.cpp` | the values of `--set` and the signals of `--probe` |
 | `transient_options.cpp` | the options of `.OPTIONS` for a transient, as tables, also for changes during a run |
 | `definitions.cpp` | `.MODEL`, `.SUBCKT` |
 | `elements.cpp` | the element lines, with `B` and the source waveforms |

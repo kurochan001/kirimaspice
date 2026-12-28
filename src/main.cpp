@@ -1364,6 +1364,8 @@ static void print_usage(std::ostream& os, const char* program) {
     os << "  --set NAME=VALUE            Take a value in place of the netlist's: METHOD, RELTOL, TSTOP or\n";
     os << "                              another setting of the transient, a source or a resistor.\n";
     os << "                              May stand several times\n";
+    os << "  --probe SIGNAL              Record another signal, as a .PROBE line does: v(b), i(R1),\n";
+    os << "                              @m1[gm]. May stand several times\n";
     os << "  -o <file>                   Write SSF/CSV outputs to <file> base name\n";
     os << "  --raw-out <file>            Write Nutmeg ASCII .raw output (DC/TRAN)\n";
     os << "  --raw-binary-out <file>     Write SPICE3 binary .raw output (DC/TRAN)\n";
@@ -1749,7 +1751,7 @@ int main(int argc, char* argv[]) {
     // error, not ignored
     static const std::set<std::string> kValueOptions = {
         "-o", "--raw-out", "--raw-binary-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
-        "--log-level", "--control", "--set"};
+        "--log-level", "--control", "--set", "--probe"};
     try {
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
@@ -1785,6 +1787,8 @@ int main(int argc, char* argv[]) {
                 controlled = true;
             } else if (name == "--set") {
                 given->add(*value);
+            } else if (name == "--probe") {
+                given->probe(*value);
             } else if (name == "-o") {
                 output_file = *value;
             } else if (name == "--raw-out") {

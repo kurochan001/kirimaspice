@@ -960,14 +960,15 @@ void parse_save_directive(const std::vector<std::string>& tokens, ParseState& st
 }
 
 // .PROBE [<signal> ...]: read_output_probes has put the sources of its currents
-// into the circuit and written each as i(<label>)
+// into the circuit and written each as i(<label>), and has noted its operating
+// values @<element>[<value>]
 void parse_probe_directive(const std::vector<std::string>& tokens, ParseState& state) {
     for (const auto& signal : waveform_arguments(tokens, 1)) {
         const std::string kind = util::to_upper_copy(signal.substr(0, signal.find('(')));
-        if (kind == "V" || kind == "I") {
+        if (kind == "V" || kind == "I" || signal[0] == '@') {
             state.config->output.probe_signals.push_back(signal);
         } else {
-            spdlog::warn("Line {}: .PROBE {}: only v() and i() are probed; left out", state.line_number, signal);
+            spdlog::warn("Line {}: .PROBE {}: only v(), i() and @<element>[<value>] are probed; left out", state.line_number, signal);
         }
     }
 }

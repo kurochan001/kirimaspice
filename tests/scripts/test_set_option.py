@@ -2,8 +2,8 @@
 # Copyright (c) 2026 The kirimaspice Authors
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-"""--set NAME=VALUE: a run with it writes what the netlist writes with that
-value in its lines, bit for bit."""
+"""--set NAME=VALUE and --probe SIGNAL: a run with them writes what the netlist writes
+with that value or that .PROBE line in it, bit for bit."""
 
 import argparse
 import itertools
@@ -131,6 +131,87 @@ class SetOption(unittest.TestCase):
                 self.assertTrue(any(reason in message for message in messages), messages)
                 self.assertEqual((output, raw), ("", None))
         self.assertEqual(self.run_deck(CIRCUIT + ".op\n", "TSTOP=1m")[1], ["a time of .TRAN is given, but the netlist has no transient analysis"])
+
+
+class ProbeOption(unittest.TestCase):
+    CIRCUIT = """A transistor in a subcircuit
+VD d 0 3
+VG g 0 1
+X1 d g cell
+R1 d b 1k
+R2 b 0 1k
+.subckt cell d g
+Ma d m 0 0 n W=10u L=1u
+Rg g m 1k
+.ends
+.model n nmos(vto=0.5 kp=100u)
+"""
+    NODES, SOURCES = ["v(d)", "v(g)", "v(b)", "v(x1.m)"], ["i(vd)", "i(vg)"]
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder, self.numbers = Path(folder.name), itertools.count()
+
+    def run_deck(self, text, *signals, code=0):
+        """What it prints, its warnings and errors, the names in the raw file, and its rows"""
+        folder = self.folder / str(next(self.numbers))
+        folder.mkdir()
+        (folder / "x.sp").write_text(text + ".end\n", encoding="utf-8")
+        result = subprocess.run([BINARY, "--log-level=warning", "--raw-out=x.raw", *(f"--probe={signal}" for signal in signals), "x.sp"], cwd=folder,
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, check=False)
+        self.assertEqual(result.returncode, code, result.stderr)
+        raw = folder / "x.raw"
+        plots = re.sub(r"(?m)^Date: .*$", "", raw.read_text(encoding="utf-8")) if raw.exists() else ""
+        names = re.findall(r"(?m)^\s*\d+\s+(\S+)\s+[a-z-]+\s*$", plots)
+        return result.stdout, re.findall(r"(?:warning|error): (.*)", result.stderr), names, plots.partition("Values:")[2]
+
+    def test_signals_are_those_of_a_probe_line(self):
+        sweep = self.CIRCUIT + ".dc VG 1 1.5 0.5\n"
+        channel = ["i(x1.ma:d)", "i(x1.ma:g)", "i(x1.ma:s)", "i(x1.ma:b)"]
+        for signals, more in ((["i(R1)"], ["i(r1)"]), (["@m.x1.ma[gm]"], ["@x1.ma[gm]"]), (["i(X1.Ma)"], channel), (["id(x1.ma)", "I(R1)"], ["i(r1)", "i(x1.ma:d)"]),
+                              (["v(b)"], []), (["alli"], ["i(x1:d)", "i(x1:g)", "i(r1)", "i(r2)"])):
+            for saved, kept in (("", self.NODES + self.SOURCES), (".save v(b)\n", ["v(b)"])):
+                with self.subTest(signals=signals, saved=saved):
+                    given = self.run_deck(sweep + saved, *signals)
+                    self.assertEqual(given, self.run_deck(f"{sweep}{saved}.probe {' '.join(signals)}\n"))
+                    self.assertEqual(given[1], [])
+                    with_all = signals == ["alli"] and saved != ""
+                    self.assertCountEqual([name for name in given[2] if name != "VG"], kept + (self.SOURCES if with_all else []) + more)
+
+    def test_the_values(self):
+        # In saturation gm = KP W/L (VGS - VTO); half of VD stands at each of two equal resistors
+        _, _, names, values = self.run_deck(self.CIRCUIT + ".op\n", "@x1.ma[gm]", "i(R1)")
+        numbers = [float(number) for number in values.split()[1:]]
+        self.assertEqual(len(numbers), len(names))
+        found = dict(zip(names, numbers))
+        self.assertAlmostEqual(found["@x1.ma[gm]"], 5e-4, delta=1e-9)
+        self.assertAlmostEqual(found["i(r1)"], 1.5e-3, delta=1e-9)
+
+    def test_an_operating_value_changes_nothing_else(self):
+        sweep = self.CIRCUIT + ".op\n.tran 1u 5u\n"
+        plain, given = self.run_deck(sweep), self.run_deck(sweep, "@x1.ma[gm]")
+        self.assertEqual((given[0], given[2][:6]), (plain[0], plain[2][:6]))
+
+    def test_every_run_has_them(self):
+        for lines in (".op\n.param r=1\n.step param r list 1 2\n", ".op\n.temp 27 127\n",
+                      ".control\nop\nsave v(b)\ntran 1u 2u\nreset\nop\n.endc\n"):
+            with self.subTest(lines):
+                given = self.run_deck(self.CIRCUIT + lines, "i(R1)", "@x1.ma[gm]")
+                self.assertEqual(given, self.run_deck(f"{self.CIRCUIT}{lines}.probe i(R1) @x1.ma[gm]\n"))
+                self.assertEqual(given[1], [])
+
+    def test_what_is_no_signal(self):
+        sweep = self.CIRCUIT + ".op\n"
+        for signal in ("b", "v(b", "v()", "v(b) v(d)", "i(R1)\n.end", "@x1.ma", "@x1.ma[gm]*2", "v(b);", "v({b})", "vdb(b)", "p(R1)"):
+            with self.subTest(signal):
+                _, messages, names, _ = self.run_deck(sweep, signal, code=2)
+                self.assertTrue(messages[0].startswith("Invalid command-line option: --probe takes v(<node>), i(<element>)"), messages)
+                self.assertEqual(names, [])
+        _, messages, names, _ = self.run_deck(sweep, "i(nix)", "v(nix)", "@m1[gm]", "i(X1.nix)", "@x1.ma[nix]", "i(R1)")
+        self.assertEqual(messages, [".PROBE i(nix): no such element or terminal; left out"]
+                         + [f".PROBE {signal}: no such node, element or value; left out" for signal in ("v(nix)", "@m1[gm]", "i(X1.nix)", "@x1.ma[nix]")])
+        self.assertEqual(names, self.NODES + self.SOURCES + ["i(r1)"])
 
 
 if __name__ == "__main__":

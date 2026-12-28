@@ -66,6 +66,7 @@ says which.
 | `--log-level <level>` | the lowest level of the messages on standard error: `error`, `warning`, `info` (default) or `debug`; another value is an error |
 | `--control stdio` | another program follows and controls the run through standard input and output: [Follow and control a run from another program](RUN_CONTROL.md). Another value is an error |
 | `--set <name>=<value>` | a value in place of the netlist's, [below](#other-values-than-in-the-netlist). May stand several times |
+| `--probe <signal>` | another signal in the output files, [below](#further-signals-in-the-output-files). May stand several times |
 
 The linear solver is KLU, the only one the program and the library have.
 
@@ -89,6 +90,21 @@ kirimaspice --set METHOD=gear2 --set TSTOP=2m --set X1.R1=4.7k deck.cir
 - A name that is given twice, a value that the setting cannot have, an element that the circuit does not have and a source with a waveform are
   errors with exit code 2. A time without a transient analysis gives a warning.
 - These are the settings and elements that [another program can change during a run](RUN_CONTROL.md#settings-during-a-run).
+
+### Further signals in the output files
+
+`--probe` records another signal for one run without a change of the file. The run is the one of a netlist with a
+[`.PROBE`](#directives) line for it at its end:
+
+```sh
+kirimaspice --raw-binary-out deck.raw --probe 'i(R1)' --probe 'i(X1.M1:d)' --probe '@m1[gm]' deck.cir
+```
+
+- A signal is a current into a terminal or an operating value, as under [output signals](#output-signals), or the voltage of a node,
+  `v(b)`, which counts where a `.SAVE` line leaves it out. `ALLI` stands for the currents of all elements of the top level.
+- Put quotes around it: a shell reads the brackets in its own way.
+- What the circuit does not have is named in a warning and left out. A word that is no signal at all is an error with exit code 2.
+- A current is one more unknown of the circuit. The other results stay the same within the tolerances of the solver.
 
 ## Environment variables
 
@@ -2201,7 +2217,7 @@ parser stores it, but the program does not use it (the library can).
 | `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
 | `.END` | `.END` | ignored; lines after it are read, as in ngspice-47 |
 | `.PRINT`, `.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); `.PRINT OP` prints one line for each signal behind each operating point; `.PRINT NOISE` is read, and the table of `.NOISE` has both spectra without it; `all` stands for every node voltage and branch current; `.SAVE` used: the raw files (ASCII and binary) and the SSF file hold only its [signals](#output-signals) (or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed. The command `save <signals>` of a `.control` block adds to them for the analyses after it, up to a `reset`; the commands still read every signal |
-| `.PROBE` | `.PROBE <signals>`, `.PROBE ALLI` | used, as in ngspice-47: adds the [currents of elements](#output-signals) to the output files, and to the signals of `.SAVE` where there is one. `i(Q1)` without a terminal is every terminal of the element, `ALLI` every terminal of every element of the top level. [`.OPTIONS SAVECURRENTS`](#save-the-currents-of-all-elements) takes the elements in instances too. `p(...)` and `vd(...)` are named in a warning and left out |
+| `.PROBE` | `.PROBE <signals>`, `.PROBE ALLI` | used, as in ngspice-47: adds the [currents of elements](#output-signals) to the output files, and to the signals of `.SAVE` where there is one. `i(Q1)` without a terminal is every terminal of the element, `ALLI` every terminal of every element of the top level. [`.OPTIONS SAVECURRENTS`](#save-the-currents-of-all-elements) takes the elements in instances too. `@m1[gm]` adds an [operating value](#operating-values-of-transistors-and-diodes); ngspice-47 records the currents of `m1` for it (run 2026-12-28). `p(...)` and `vd(...)` are named in a warning and left out |
 | `.FOUR`, `.FOURIER` | `.FOUR <frequency> <signal> ...`, each an [output signal](#output-signals) or an [expression](#expressions-of-signals) | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it. If any signal fails, the program processes the other signals, writes the requested transient table, measurements and waveform files, then exits with code 1 before later analyses or temperatures |
 | `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the parameter needs no `.PARAM` line, since an element, a `.PARAM` or an `.IF` may take it from the `.STEP` line alone; the first `.STEP` line only, a second named in a warning (below) |
 | `.TF` | `.TF v(<node>[,<node>])\|i(<element>) <source>`, `v` and `i` in either case (an [output signal](#output-signals)) | used: at the operating point, the small-signal DC gain from the source (an independent voltage or current source) to the output, the input resistance seen by the source and the output resistance at the output, as ngspice-45.2 gives them; printed under `=== Transfer Function ===` after the operating point; for a current output, the gain is that of the current into the terminal and the output resistance 1e20, as ngspice-45.2 prints it; a gain or a resistance that is not finite (`inf` or `nan`, for a gain beyond the range of a number) fails the analysis with exit code 1, where ngspice-45.2 prints `inf` or `nan` |
@@ -2243,7 +2259,7 @@ commands `print`, `meas`, `tf` and `sens` of a `.control` block:
   diodes** are outputs too, `@m1[gm]`, `@m.x1.m1[vth]`, `@d1[gd]`: in `.PRINT DC` and `TRAN`,
   `.MEASURE DC` and `TRAN`, `.FOUR`, `.SAVE` and `par('...')`. So `par('@m1[gm]/@m1[id]')` over
   a `.DC` sweep gives gm/ID. They are taken at each point with the temperature that the device has
-  there. The output files hold those that `.SAVE` names.
+  there. The output files hold those that `.SAVE` or `.PROBE` names.
 - **In AC the letters of a part come before the bracket,** `im(C1)`, `idb(Q1,b)`,
   `ip(M1:s)`: `r`, `i`, `m`, `p` and `db`. The terminal goes behind the name of the element.
 - **A current is positive into the terminal,** so that of a battery that

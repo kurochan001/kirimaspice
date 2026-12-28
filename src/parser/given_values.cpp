@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <regex>
 #include <stdexcept>
 
 namespace kirimaspice::parser {
@@ -81,6 +82,19 @@ void GivenValues::add(const std::string& text) {
         return;
     }
     check_transient_settings(checked_);
+}
+
+void GivenValues::probe(const std::string& signal) {
+    // One word of a line, without what would begin a comment, a text or an expression
+    static const std::regex kSignal(R"((v|i[a-z]?)\([^\s(){}'";]+\)|@[^\s@()\[\]{}'";,]+\[[a-z]+\]|alli)", std::regex::icase);
+    if (!std::regex_match(signal, kSignal)) {
+        throw std::invalid_argument(fmt::format("--probe takes v(<node>), i(<element>), @<element>[<value>] or ALLI, not '{}'", signal));
+    }
+    probes_ += " " + signal;
+}
+
+std::string GivenValues::lines() const {
+    return (options_.empty() ? "" : "\n" + options_ + "\n") + (probes_.empty() ? "" : "\n.PROBE" + probes_ + "\n");
 }
 
 }  // namespace kirimaspice::parser

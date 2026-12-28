@@ -97,7 +97,7 @@ flowchart LR
 
 1. メッセージを、標準出力を書き出した後に `kirimaspice: <レベル>: <本文>` の形で標準エラーに書く
    ロガー（`StderrAfterStdout`）を設定し、オプション（`-o`、`--raw-out`、`--raw-binary-out`、
-   `--wav-*`、`--log-level`、`--control`、`--set`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
+   `--wav-*`、`--log-level`、`--control`、`--set`、`--probe`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
    2 つ目のネットリストは、終了コード 2 のエラーです。終了コードは kirimasim と同じで、0 は終了、1 は解析の
    失敗、2 はコマンドラインか入力の誤り（書けない出力ファイル、`output::OutputFileError` を含む）、3 は
    内部の誤りです。最初の語が `inspect` なら、残りは `parser::inspect_netlist` の仕事です。
@@ -155,6 +155,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 
 `--set` の値は 1 つの `parser::GivenValues` に入り、ネットリストを読むたびに使います。設定は、ほかの行の後ろに置く `.OPTIONS` の行になり、
 時間は `.TRAN` の行の時間に代わります。素子の値は、回路ができてから、`.control` ブロックのコマンドが変える前に入れます。
+`--probe` の信号もここに入り、ほかの行の後ろの `.PROBE` の行になります。
 
 ## パーサー
 
@@ -163,7 +164,7 @@ SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`ou
 | `netlist_parser.cpp` | 下の段階、サブサーキットの中の行、温度ごとの読み直し、`ExpressionEvaluator` |
 | `netlist_text.cpp` | コメント、継続行、`.INCLUDE`、`.LIB`、`.IF` |
 | `directives.cpp` | ドットで始まる行 |
-| `given_values.cpp` | `--set` の値 |
+| `given_values.cpp` | `--set` の値と `--probe` の信号 |
 | `transient_options.cpp` | `.OPTIONS` のうち過渡解析のもの。表にしてあり、実行中の変更でも使う |
 | `definitions.cpp` | `.MODEL`、`.SUBCKT` |
 | `elements.cpp` | 素子の行。`B` と電源の波形を含む |

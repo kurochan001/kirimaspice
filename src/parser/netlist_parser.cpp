@@ -793,7 +793,7 @@ private:
             it = given.erase(it);
         }
         auto lines = circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(netlist)));
-        if (given_values && !given_values->options().empty()) lines += "\n" + given_values->options() + "\n";
+        if (given_values) lines += given_values->lines();
         const auto content = std::make_shared<const NetlistText>(std::move(lines), source, given_values);
         const bool at_temperature =
             circuit::values_read_temperature(content->lines) || commands_at_several_temperatures(content->lines);

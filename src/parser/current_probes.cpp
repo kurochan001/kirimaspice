@@ -372,7 +372,7 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
                 if (whole) return all_of(terminal.element);
                 probe(terminal);
                 return "i(" + terminal.label + ")";
-            }, [](const std::string&, const std::string&) { return std::optional<std::string>(); });
+            }, device_value);
             const auto tokens = util::split_netlist_line(changed);
             if (std::ranges::any_of(tokens, [](const auto& t) { return util::equals_icase(t, "alli"); })) {
                 changed = tokens[0];
@@ -452,18 +452,19 @@ void add_probe_signals(const circuit::CircuitGraph& circuit, SimulationConfig& c
     for (const auto& [element, terminals] : config.output_probes) {
         for (const auto& [index, label] : terminals) known.insert(util::to_upper_copy(label));
     }
-    for (const auto& signal : config.output.probe_signals) {
+    std::erase_if(config.output.probe_signals, [&](const std::string& signal) {
         const auto open = signal.find('(');
         const std::string name = signal.substr(open + 1, signal.size() - open - 2);
         // A subcircuit's elements are not in the circuit yet
-        const bool found = std::toupper(static_cast<unsigned char>(signal[0])) == 'V' ||
+        const bool found = signal[0] == '@' || std::toupper(static_cast<unsigned char>(signal[0])) == 'V' ||
                            circuit.current_branch(name) || name.find('.') != std::string::npos;
         if (!found && !known.contains(util::to_upper_copy(name))) {
             spdlog::warn(".PROBE {}: no such element or terminal; left out", signal);
-        } else if (found && !config.output.saved_signals.empty()) {
-            config.output.saved_signals.push_back(signal);
+            return true;
         }
-    }
+        if (found && !config.output.saved_signals.empty()) config.output.saved_signals.push_back(signal);
+        return false;
+    });
 }
 
 std::vector<OutputProbe> apply_output_probes(std::vector<std::string>& tokens, const std::string& element, bool probed,
