@@ -2,7 +2,7 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
-## v0.0.5 (release candidate)
+## v0.0.5 — 2026-12-28
 
 An editor can now read an unsaved netlist, pause a transient, show its waveforms
 as they grow and change settings before continuing. Use `--set` and `--probe`

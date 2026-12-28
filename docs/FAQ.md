@@ -101,7 +101,7 @@ copy of `_deps` and pass
 
 ### Can I use kirimaspice on my circuits now?
 
-[v0.0.4](../CHANGELOG.md) is the latest release. Start with a small
+[v0.0.5](../CHANGELOG.md) is the latest release. Start with a small
 circuit whose result you can check analytically. The program runs the [operating point](GLOSSARY.md#operating-point),
 [DC sweep](GLOSSARY.md#dc-sweep), [transient](GLOSSARY.md#transient),
 [AC](GLOSSARY.md#ac-analysis), [transfer function](GLOSSARY.md#transfer-function),

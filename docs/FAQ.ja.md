@@ -91,7 +91,7 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 
 ### 自分の回路で kirimaspice を使えますか？
 
-最新のリリースは [v0.0.4](../CHANGELOG.ja.md) です。まず解析解が分かる小さな回路で結果を照合してください。
+最新のリリースは [v0.0.5](../CHANGELOG.ja.md) です。まず解析解が分かる小さな回路で結果を照合してください。
 プログラムは、ネットリストの
 [動作点](GLOSSARY.ja.md#operating-point)、[DC スイープ](GLOSSARY.ja.md#dc-sweep)、
 [過渡解析](GLOSSARY.ja.md#transient)、[AC 解析](GLOSSARY.ja.md#ac-analysis)、
