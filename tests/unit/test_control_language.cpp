@@ -323,6 +323,16 @@ TEST(ControlPlots, Destroy) {
     EXPECT_EQ(gone.order().front().data_files.size(), 1u);
 }
 
+// meas takes the variables of the analysis that it measures, whichever is the current one
+// and whatever print has read there before
+TEST(ControlPlots, MeasureBehindAnotherAnalysis) {
+    const std::string sweep = "dc V1 0 2 1\nlet p = 3*v(b)\nlet q = 2*v(b)\n", rest = "meas dc m max q\nsetplot dc1\necho $&m";
+    EXPECT_EQ(printed(sweep + rest), "2\n");
+    EXPECT_EQ(printed(sweep + "print p\ntran 1u 2u\n" + rest), "2\n");
+    EXPECT_EQ(printed(sweep + "print p\ntran 1u 2u\nlet q = 9*v(b)\n" + rest), "2\n");
+    EXPECT_EQ(printed(sweep + "print p\nsetplot new\nlet q = vector(3)\n" + rest), "2\n");
+}
+
 // With the files of the last analysis, and each scale as a plot of its own
 TEST(ControlPlots, FilesOfVariables) {
     const Commands files("op\nsetplot new\nset curplottitle = Two\nlet a = vector(3)\nlet b = 2*a\nlet c = 5\nwrite f.raw\nwrdata g a b");

@@ -35,6 +35,8 @@
   its time constant.
 - **Pulses far shorter than the step are no longer missed.** `PULSE(0 1 1.5u 1p 1p 2p 9u)` with `.tran 1u 3u` stayed at 0 V, with fixed and
   adaptive steps. Every corner gets its point now, also where the pulse arrives over a delay line.
+- **`meas dc` after another analysis takes the variable that it names.** With `let p=...`, `let q=...`, `print p` and a `tran` before it,
+  `meas dc m max q` gave the maximum of `p`.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the

@@ -2737,12 +2737,15 @@ static void display(ControlBindings& bindings, const ControlCommand& cmd) {
 }
 
 // meas <analysis> <name> <function> <signal> ...: a waveform of let stands where
-// a signal does, as p, p=0.5 or v(b)=p; the measure reads it by its reference.
+// a signal does, as p, p=0.5 or v(b)=p; the measure reads it by its reference, which
+// is one of the plot that is measured, whichever is the current one.
 // Nothing when the measure cannot be read.
 static std::optional<std::vector<std::string>> measured_waveforms(ControlBindings& bindings, std::vector<std::string> args,
                                                                   const ControlBindings::Plot& plot) {
     static const std::set<std::string> kKeywords = {"AT", "FROM", "TO", "TD", "VAL", "RISE", "FALL", "CROSS", "WHEN", "FIND", "TRIG",
                                                     "TARG", "PARAM", "GOAL", "MINVAL", "WEIGHT", "TARGET", "DEFAULT"};
+    const ControlBindings::CurrentPlot restore{bindings.current};
+    bindings.current = plot;
     std::string complex, own;
     const auto names_node = [&](const std::string& word) {
         return !word.empty() && !std::isdigit(static_cast<unsigned char>(word.front())) &&
@@ -2759,8 +2762,6 @@ static std::optional<std::vector<std::string>> measured_waveforms(ControlBinding
         static const std::set<std::string> kNoSignals = {"LAST", "MAX", "MIN", "PP", "AVG", "RMS", "INTEG", "INTEGRAL", "MAX_AT", "MIN_AT"};
         const auto key = util::to_upper_copy(word);
         if (word.empty() || std::string_view("'{").contains(word.front()) || kKeywords.contains(key) || kNoSignals.contains(key)) return;
-        const ControlBindings::CurrentPlot restore{bindings.current};
-        bindings.current = plot;
         const auto value = bindings.value_of_signal(util::par_expression(word).value_or(word));
         if (value.number) return;
         if (value.waveform->scale || value.plot != plot.name) own = word;
