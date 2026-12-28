@@ -517,11 +517,12 @@ NgspiceResult run_ngspice_dc(const std::string& vgs_str, std::string& error_msg)
 
 // Test 10: ngspice comparison, live: skipped where ngspice is not installed
 TEST_F(BSIM4ComprehensiveTest, NgspiceComparison) {
+    if (system("command -v ngspice > /dev/null 2>&1") != 0) {
+        GTEST_SKIP() << "ngspice is not installed";
+    }
     std::string error_msg;
     const NgspiceResult ngspice_result = run_ngspice_dc("1.0", error_msg);
-    if (!ngspice_result.success) {
-        GTEST_SKIP() << "ngspice execution failed: " << error_msg;
-    }
+    ASSERT_TRUE(ngspice_result.success) << error_msg;
     ASSERT_EQ(ngspice_result.vds_values.size(), 5u);  // 0 to 1 V by 0.25 V
 
     for (std::size_t i = 0; i < ngspice_result.vds_values.size(); ++i) {
