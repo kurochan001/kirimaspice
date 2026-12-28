@@ -116,7 +116,7 @@ parameters the parser reads; read
 ### What should I record when a result needs reproducing?
 
 The version (`kirimaspice --version`, or the first line the program logs,
-`kirimaspice: info: kirimaspice v0.0.4 - SPICE circuit simulator`), the
+`kirimaspice: info: kirimaspice v0.0.5 - SPICE circuit simulator`), the
 commit you built, the netlist, the command line, your operating system,
 compiler and SuiteSparse version.
 
@@ -802,8 +802,8 @@ place at a time; sessions on several threads were not tested.
 
 ### Which platforms does it run on?
 
-v0.0.4 was built and tested on macOS 27.3.0 (arm64) with
-GCC 16.2.0, and v0.0.3 in CI on Ubuntu 24.04 (x86-64) with GCC and clang
+The v0.0.5 candidate was built and tested on macOS 27.3 (arm64) with
+GCC 16.2.0, and `47b9ee2` in CI on Ubuntu 24.04 (x86-64) with GCC and clang
 ([results](../README.md#status)). Homebrew's clang 23.1.4 and Apple clang 21.0.0 gave the same test
 results on 2026-11-14; with this version they are not confirmed (build
 with `CMAKE_CXX_COMPILER` set to each and run CTest to check). Windows is

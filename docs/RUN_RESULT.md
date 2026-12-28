@@ -17,7 +17,7 @@ The file is one line of UTF-8. With line breaks added:
 
 ```json
 {"schema": "kirimaspice.result/1",
- "tool": {"name": "kirimaspice", "version": "0.0.4"},
+ "tool": {"name": "kirimaspice", "version": "0.0.5"},
  "arguments": ["--result=result.json", "deck.cir"],
  "exitCode": 0,
  "files": [{"path": "deck.cir", "sha256": "c4089a87…"}],

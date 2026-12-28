@@ -8,7 +8,7 @@ kirimaspice --control=stdio --raw-binary-out=out.raw deck.cir
 
 `--control=stdio` を付けると、ほかのプログラムが、過渡解析の進み具合を見る、伸びていく波形を読む、一時停止して続ける、
 途中で設定を変える、計算した点を残したまま途中で終える、といったことをできます。要求を標準入力に送り、イベントを標準出力から読みます。
-このページは、プロトコル `kirimaspice.control/1` を説明します。0.0.4 より後の版で使えます。回路をほかのプログラムのシミュレーションに
+このページは、プロトコル `kirimaspice.control/1` を説明します。v0.0.5 から使えます。回路をほかのプログラムのシミュレーションに
 組み込むときは、[C のインターフェース](REFERENCE_MANUAL.ja.md#c-のインターフェース)を使ってください。
 
 **一時停止しても結果は変わりません。** ソルバーは、ステップとステップの間で、状態を保ったまま待ちます。値は、
@@ -33,7 +33,7 @@ C1 out 0 1n
 ```text
 < {"event":"started","analysis":"tran","plot":0,"start":0.0,"stop":1.9999999999999998e-05}
 > {"id":1,"method":"hello"}
-< {"id":1,"result":{"schema":"kirimaspice.control/1","tool":{"name":"kirimaspice","version":"0.0.4"},"methods":["hello","status","run","step","pause","pace","get","set","finish"],"settings":{…}}}
+< {"id":1,"result":{"schema":"kirimaspice.control/1","tool":{"name":"kirimaspice","version":"0.0.5"},"methods":["hello","status","run","step","pause","pace","get","set","finish"],"settings":{…}}}
 < {"event":"paused","reason":"start","time":0.0,"points":1}
 > {"id":2,"method":"run","params":{"until":3e-6}}
 < {"id":2,"result":{"state":"running"}}

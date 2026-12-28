@@ -10,7 +10,7 @@ With `--control=stdio`, another program sees how far a transient is, reads its
 waveforms while they grow, holds it up and lets it go on, changes its settings on the way, and ends it without losing
 the points computed so far. It sends requests to standard input and reads events from
 standard output. This page describes the protocol `kirimaspice.control/1`, which
-is new after 0.0.4. For a circuit that takes part in the simulation of another program, there is the
+is available starting with v0.0.5. For a circuit that takes part in the simulation of another program, there is the
 [C interface](REFERENCE_MANUAL.md#c-interface).
 
 **A pause changes no result.** The solver waits between two of its steps and keeps its state.
@@ -35,7 +35,7 @@ The lines in both directions: `>` is what the other program sends, `<` what kiri
 ```text
 < {"event":"started","analysis":"tran","plot":0,"start":0.0,"stop":1.9999999999999998e-05}
 > {"id":1,"method":"hello"}
-< {"id":1,"result":{"schema":"kirimaspice.control/1","tool":{"name":"kirimaspice","version":"0.0.4"},"methods":["hello","status","run","step","pause","pace","get","set","finish"],"settings":{…}}}
+< {"id":1,"result":{"schema":"kirimaspice.control/1","tool":{"name":"kirimaspice","version":"0.0.5"},"methods":["hello","status","run","step","pause","pace","get","set","finish"],"settings":{…}}}
 < {"event":"paused","reason":"start","time":0.0,"points":1}
 > {"id":2,"method":"run","params":{"until":3e-6}}
 < {"id":2,"result":{"state":"running"}}

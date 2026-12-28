@@ -105,7 +105,7 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 ### 結果を再現できるように、何を残せばよいですか？
 
 版（`kirimaspice --version`、またはプログラムが最初にログに出す行
-`kirimaspice: info: kirimaspice v0.0.4 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
+`kirimaspice: info: kirimaspice v0.0.5 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
 コマンドライン、OS、コンパイラと SuiteSparse の版です。
 
 ### ログの行はどこに出ますか？
@@ -710,7 +710,7 @@ ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/act
 
 ### どのプラットフォームで動きますか？
 
-v0.0.4 は macOS 27.3.0（arm64）の GCC 16.2.0 で、v0.0.3 は CI の Ubuntu 24.04（x86-64）の
+v0.0.5 の候補は macOS 27.3（arm64）の GCC 16.2.0 で、`47b9ee2` は CI の Ubuntu 24.04（x86-64）の
 GCC と clang で、ビルドとテストを行いました（[結果](../README.ja.md#現状)）。Homebrew の clang 23.1.4 と Apple clang 21.0.0
 は 2026-11-14 には同じテストの結果でしたが、この版では未確認です（`CMAKE_CXX_COMPILER` にそれぞれを
 指定してビルドし、CTest を実行すれば確かめられます）。Windows は試していません。WSL 2 の Ubuntu 24.04 なら CI と同じ

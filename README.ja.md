@@ -14,7 +14,8 @@
 kirimaspice は、開発初期のオープンソースの SPICE 回路シミュレータで、SystemVerilog シミュレータ
 [kirimasim](https://github.com/kurochan001/kirimasim) の姉妹プロジェクトです。SPICE のネットリストを読み、
 動作点、DC スイープ、過渡、AC、ノイズ、伝達関数、感度の解析を行い、結果を SPICE3 の raw ファイル、CSV、SSF、WAV で書き出します。
-最新のリリースは [v0.0.4](CHANGELOG.ja.md) で、v0.0.3 が警告を出さずに結果をまちがえていた不具合を直しています。
+公開候補の [v0.0.5](CHANGELOG.ja.md) では、ほかのプログラムから過渡解析を一時停止し、設定を変えて再開できます。
+小さな枝電流の収束判定や、刻みより短いパルスの計算も修正しました。
 Linux または macOS でソースからビルドできます。
 設計判断に結果を使う前に、[既知の問題](KNOWN_ISSUES.ja.md)を確認してください。
 
@@ -44,12 +45,12 @@ Linux または macOS でソースからビルドできます。
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-28 に、v0.0.4 が、ngspice 47 を入れた macOS で CTest 全 2,525 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/52118224335) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は ngspice を入れて、このテストも実行します。
+2026-12-28 に、ngspice 47 を入れた macOS で v0.0.5 の候補が CTest 全 2,553 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は ngspice を入れて、このテストも実行します。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64、GCC 16.2.0、ngspice 47（v0.0.4、ローカル） | 2,525 | 2,525 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC・Clang の各ジョブ（[`97380e4`](https://github.com/kurochan001/kirimaspice/actions/runs/52118224335)、リリースノートの前） | 2,525 | 2,524 | 0 | 1 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（v0.0.5 の候補、ローカル） | 2,553 | 2,553 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[`47b9ee2`](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805)、リリースノートの前） | 2,553 | 2,552 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)） | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC、ngspice 42（[v0.0.3、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)） | 2,424 | 2,424 | 0 | 0 | 0 |
 | Debian 13、GCC 14.2、ngspice 44.2（`13e1dbe`、ローカル） | 1,809 | 1,809 | 0 | 0 | 0 |
@@ -108,8 +109,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 ## ほかの SPICE シミュレータとの比較
 
-無料で使える SPICE シミュレータを比べます。kirimaspice の列は、版を明記した箇所以外は 2026-12-27 の
-`main` が対象です。例えば JFET の `LEVEL=2` と `fft` コマンドは [v0.0.3 より後の追加](CHANGELOG.ja.md#未リリース)です。
+無料で使える SPICE シミュレータを比べます。kirimaspice の列は、版を明記した箇所以外は [v0.0.5](CHANGELOG.ja.md) が対象です。
 「未確認」はこの節の出典で確認できなかった項目です。非対応という意味ではありません。
 
 | 必要なもの | まず見るもの | 理由 |
@@ -134,7 +134,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX ワークステーション | 未確認 |
 | 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
 | デジタル・アナログ混在 | kirimasim と、C API と VPI プラグインでつなぐ | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | Python か VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
-| テスト | v0.0.3 は、ngspice を入れた Ubuntu で CTest 全 2,424 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
+| テスト | [v0.0.5 の候補](#現状)は ngspice を入れた macOS で CTest 全 2,553 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
 | ソースからのビルド | CMake と Ninja | `configure` と `make` | CMake（Autotools は 7.10 で非推奨） | ソースなし（インストーラ） | ソースなし（インストーラ） | 未確認 | 未確認 |
 | 主な用途 | kirimasim とのデジタル・アナログ混在。ソルバーを順に追う文書 | 汎用。KiCad や Qucs-S の裏で動く | 並列計算機（MPI）での大規模な回路 | Analog Devices のモデルを使うアナログ回路 | 電源回路とアナログ回路 | ngspice の土台 | SPICE を広く使われるものにした版 |
 

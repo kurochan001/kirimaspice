@@ -2,11 +2,61 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
-## Unreleased
+## v0.0.5 (release candidate)
+
+An editor can now read an unsaved netlist, pause a transient, show its waveforms
+as they grow and change settings before continuing. Use `--set` and `--probe`
+to try a value or record a signal without editing the file. `--result` writes
+the measurements and diagnostics as JSON.
+[Build from source on Linux or macOS](README.md#building).
+
+**When moving from v0.0.4**, rerun circuits with small branch currents, narrow
+pulses or probes together with `CSHUNT`. Check measurements at sample points
+and tables with repeated measure names. Readers of raw files should allow
+for the added noise plots and both sweep variables in a nested DC sweep.
+The formats and APIs may still change during 0.x development.
+
+On macOS arm64 with GCC 16.2.0, the v0.0.5 candidate and v0.0.4 gave the same exit codes
+on all 68 netlists in the repository. The two bridge circuits require a mixed-signal session.
+Of the 66 that ran to completion, four had different DC sweep samples in ASCII raw files.
+The largest changes were 0.3064 µV and 0.1379 pA, both in `examples/cmos_inverter.sp`.
+`examples/rc_noise.sp` also wrote a raw file for the first time.
+The BSIM4 template used `VGS=0.9`. These figures describe these examples only.
+
+### Changes to simulation results
 
 - **The operating point could converge too early for small branch currents.**
   The relative change of a branch current now uses the current tolerance `ABSTOL` in the denominator.
   With the voltage tolerance `VNTOL`, the regression circuit gave −375 pA. It now reaches the analytic value of −500 pA within tolerance.
+- **Pulses far shorter than the step are no longer missed.** `PULSE(0 1 1.5u 1p 1p 2p 9u)` with `.tran 1u 3u` stayed at 0 V, with fixed and
+  adaptive steps. Every corner gets its point now, also where the pulse arrives over a delay line.
+- **A `.PROBE` no longer changes a circuit with `CSHUNT`.** `.probe i(X1:p)` gave the node of the terminal a second capacitor, which doubled
+  its time constant.
+- **`altermod` with a name that the model does not take leaves the card as it is.** `altermod nm vth=0.5` for a card with `LEVEL=3` removed its
+  `VTO` without a warning, so that the transistor ran with 0 V. The unused names of cards with `LEVEL=3`, 10, 11, 12, 20 and 21 are now reported too.
+
+### Measurements and commands
+
+- **`.MEASURE ... FIND` at a computed point gives exactly the value of that point.** Beside a much larger value a small one was lost: a diode's
+  reverse current of 10 fA came out as 0 after a point with 618 A.
+- **`v(0)` can be measured:** it is 0 in `.MEASURE`, as in `.PRINT`. The measure failed with "no signal".
+- **A value of a device can stand in a function:** `par('abs(@d1[gd])')` was refused for its brackets.
+- **`meas dc` after another analysis takes the variable that it names.** With `let p=...`, `let q=...`, `print p` and a `tran` before it,
+  `meas dc m max q` gave the maximum of `p`.
+- **`destroy` forgets the numbers of `let` too.** After `let a=7`, `destroy op1` and another `op`, `a` stayed 7 for a circuit with a node `a`.
+- **`print v(a)>500mV` is a comparison,** as `print v(a)>0.5` is. It wrote a file named `500mV`.
+- **`.WCASE TRAN top ...` takes the measure `top` of the transient** when a `.MEASURE DC` has that name too. It took the first line of the name.
+  Where the analysis does not tell them apart, that is an error.
+- **`.MC` has a column for each measure.** Measures of one name in two analyses shared a column, as did values of an outer sweep that are equal
+  in six digits, and only the last one stayed. They are now `high (DC)`, `high (TRAN)` and `high (V2 = 1.000001)`.
+- **A header written before the first analysis stands above the data at each temperature.** With `.TEMP 27 127`, `echo HEADER > data.txt`
+  wrote `data.txt`, and the lines behind `op` went to `data_27C.txt` and `data_127C.txt`.
+
+### Running a circuit from an editor
+
+- **`kirimaspice inspect --format=json --stdin deck.cir`** reads the text of the netlist from standard input, for an editor that has not
+  saved it. The document also lists the models of each circuit, and says where each element, `.SUBCKT` and model card
+  ends ([format](docs/INSPECT.md)).
 - **`--control=stdio` lets another program follow and control a run:** pause a transient, go on for some steps or up to a time,
   slow it down to watch it, and end it without losing its points. The binary raw file grows with
   the transient, so its waveforms can be drawn while it runs. A pause changes no value. During a run, the other program can change
@@ -15,13 +65,14 @@
   ([names](docs/REFERENCE_MANUAL.md#other-values-than-in-the-netlist)).
 - **`--probe 'i(R1)'` or `--probe '@m1[gm]'` records another signal** for one run without a change of the netlist
   ([signals](docs/REFERENCE_MANUAL.md#further-signals-in-the-output-files)). A `.PROBE` line takes operating values like `@m1[gm]` too.
-- **When the operating point does not converge, the warning names the nodes** whose voltage still moved most, as it does for a
-  time step: `DC analysis failed to converge after 100 iterations; V(b) changed most in the last iteration`.
 - **`--result=result.json` writes a summary of the run** for another program: the exit code, the files read with their SHA-256,
   the measures, the warnings and the errors ([format](docs/RUN_RESULT.md)).
-- **`kirimaspice inspect --stdin deck.cir`** reads the text of the netlist from standard input, for an editor that has not
-  saved it. The document also lists the models of each circuit, and says where each element, `.SUBCKT` and model card
-  ends ([format](docs/INSPECT.md)).
+- **When the operating point does not converge, the warning names the nodes** whose voltage still moved most, as it does for a
+  time step: `DC analysis failed to converge after 100 iterations; V(b) changed most in the last iteration`.
+  A later convergence aid may succeed. Check the exit code to tell whether the run failed.
+
+### Netlist input and diagnostics
+
 - **`inspect` gives the right places on lines with names like `OUT[7]`.** The value of `R1 src OUT[7] 1k` was reported as `OUT[7] 1k`.
   Its list of supplies also leaves out sources that `dc<TAB>V1 ...` sweeps and the outputs of `A` bridges, and keeps a source whose name
   only a parameter shares. A misspelled `.models` line gives a warning, no longer an error of the program.
@@ -30,34 +81,17 @@
   too, and no file was named.
 - **More errors give the line:** a missing element that an `F`, `H`, `K`, `B` or switch line names, a subcircuit that holds itself,
   and a parameter or an `{expression}` of a `.SUBCKT` body that cannot be computed.
-- **`.MEASURE ... FIND` at a computed point gives exactly the value of that point.** Beside a much larger value a small one was lost: a diode's
-  reverse current of 10 fA came out as 0 after a point with 618 A.
-- **`v(0)` can be measured:** it is 0 in `.MEASURE`, as in `.PRINT`. The measure failed with "no signal".
-- **A value of a device can stand in a function:** `par('abs(@d1[gd])')` was refused for its brackets.
-- **`print v(a)>500mV` is a comparison,** as `print v(a)>0.5` is. It wrote a file named `500mV`.
-- **`altermod` with a name that the model does not take leaves the card as it is.** `altermod nm vth=0.5` for a card with `LEVEL=3` removed its
-  `VTO` without a warning, so that the transistor ran with 0 V. The unused names of cards with `LEVEL=3`, 10, 11, 12, 20 and 21 are now reported too.
-- **A `.PROBE` no longer changes a circuit with `CSHUNT`.** `.probe i(X1:p)` gave the node of the terminal a second capacitor, which doubled
-  its time constant.
-- **Pulses far shorter than the step are no longer missed.** `PULSE(0 1 1.5u 1p 1p 2p 9u)` with `.tran 1u 3u` stayed at 0 V, with fixed and
-  adaptive steps. Every corner gets its point now, also where the pulse arrives over a delay line.
-- **`meas dc` after another analysis takes the variable that it names.** With `let p=...`, `let q=...`, `print p` and a `tran` before it,
-  `meas dc m max q` gave the maximum of `p`.
-- **`destroy` forgets the numbers of `let` too.** After `let a=7`, `destroy op1` and another `op`, `a` stayed 7 for a circuit with a node `a`.
-- **`.WCASE TRAN top ...` takes the measure `top` of the transient** when a `.MEASURE DC` has that name too. It took the first line of the name.
-  Where the analysis does not tell them apart, that is an error.
-- **`.MC` has a column for each measure.** Measures of one name in two analyses shared a column, as did values of an outer sweep that are equal
-  in six digits, and only the last one stayed. They are now `high (DC)`, `high (TRAN)` and `high (V2 = 1.000001)`.
 - **More slips in the input are errors:** a parameter that `.WCASE` or `.OPTIMIZE` has twice, of which the last limits held, and a
   `TSTOP` of `.TRAN` that is not above 0, which gave one point.
-- **A header written before the first analysis stands above the data at each temperature.** With `.TEMP 27 127`, `echo HEADER > data.txt`
-  wrote `data.txt`, and the lines behind `op` went to `data_27C.txt` and `data_127C.txt`.
-- **C++ library:** `StatisticalAnalyzer::compute_stats` gives a `sigma_level` only where the specification has a limit; it was always 3.
-  The bins of a histogram no longer depend on the unit of the values.
+
+### Raw files and the C++ library
+
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the
   value of `V1`; now there are `V1` and `V2`, and the plot is named `DC Sweep (2D)`.
+- **C++ library:** `StatisticalAnalyzer::compute_stats` gives a `sigma_level` only where the specification has a limit; it was always 3.
+  The bins of a histogram no longer depend on the unit of the values.
 
 ## v0.0.4 — 2026-12-28
 

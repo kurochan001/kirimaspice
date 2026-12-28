@@ -15,9 +15,10 @@ kirimaspice is an open-source SPICE circuit simulator in early development,
 and a sister project of [kirimasim](https://github.com/kurochan001/kirimasim),
 the SystemVerilog simulator. It reads a SPICE netlist, runs operating-point,
 DC-sweep, transient, AC, noise, transfer-function and sensitivity analyses,
-and writes the results as SPICE3 raw files, CSV, SSF or WAV. [v0.0.4](CHANGELOG.md)
-is the latest release and corrects faults of v0.0.3 that gave wrong results
-without a warning. Build it from source on Linux or macOS.
+and writes the results as SPICE3 raw files, CSV, SSF or WAV. The release candidate,
+[v0.0.5](CHANGELOG.md), lets another program pause a transient, change settings
+and resume it. It also corrects the convergence test for small branch currents
+and the handling of pulses shorter than a time step. Build from source on Linux or macOS.
 Check the [known limitations](KNOWN_ISSUES.md) before using a result for a design decision.
 
 AI tools generated most of the code. People are
@@ -48,12 +49,12 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-28 v0.0.4 passed all of its 2,525 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/52118224335) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) installs ngspice and runs that test too.
+On 2026-12-28 the v0.0.5 candidate passed all of its 2,553 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) installs ngspice and runs that test too.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64, GCC 16.2.0, ngspice 47 (v0.0.4, local) | 2,525 | 2,525 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC or Clang, per job ([`97380e4`](https://github.com/kurochan001/kirimaspice/actions/runs/52118224335), before the release notes) | 2,525 | 2,524 | 0 | 1 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (v0.0.5 candidate, local) | 2,553 | 2,553 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([`47b9ee2`](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805), before the release notes) | 2,553 | 2,552 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)) | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC, ngspice 42 ([v0.0.3, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)) | 2,424 | 2,424 | 0 | 0 | 0 |
 | Debian 13, GCC 14.2, ngspice 44.2 (`13e1dbe`, local) | 1,809 | 1,809 | 0 | 0 | 0 |
@@ -120,8 +121,7 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 ## Compared with other SPICE simulators
 
 These tables compare SPICE simulators that are free to use. The kirimaspice
-column describes `main` on 2026-12-27 unless a release is named. For example,
-JFET `LEVEL=2` and the `fft` command are [additions since v0.0.3](CHANGELOG.md#unreleased).
+column describes [v0.0.5](CHANGELOG.md) unless a release is named.
 "Not confirmed" means the sources at the end of this section did not settle the question.
 
 | If you need | Look first at | Why |
@@ -146,7 +146,7 @@ JFET `LEVEL=2` and the `fft` command are [additions since v0.0.3](CHANGELOG.md#u
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX workstations | Not confirmed |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
 | Mixed-signal | With kirimasim, through the C API and a VPI plugin | XSPICE digital models; Verilog or VHDL through `d_cosim` | Coupling through Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
-| Tests | 2,424 CTest tests passed with ngspice on Ubuntu for v0.0.3 | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
+| Tests | The [v0.0.5 candidate](#status) passed all 2,553 CTest tests on macOS with ngspice | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 

@@ -16,7 +16,7 @@ kirimaspice --result=result.json --raw-binary-out=out.raw deck.cir
 
 ```json
 {"schema": "kirimaspice.result/1",
- "tool": {"name": "kirimaspice", "version": "0.0.4"},
+ "tool": {"name": "kirimaspice", "version": "0.0.5"},
  "arguments": ["--result=result.json", "deck.cir"],
  "exitCode": 0,
  "files": [{"path": "deck.cir", "sha256": "c4089a87…"}],
