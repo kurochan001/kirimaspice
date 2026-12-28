@@ -55,6 +55,24 @@ A measure has these members:
 The runs of `.MC`, `.WCASE` and `.OPTIMIZE` are not in the file; their
 tables are on standard output, and those of `.MC` in a [CSV file](REFERENCE_MANUAL.md#monte-carlo-csv-mc) too.
 
+## Nodes that did not settle
+
+The optional member `nonconvergence` describes a final Newton iteration failure in an operating point or a transient.
+It is present only with `exitCode` 1 and one or more netlist nodes that did not settle. Its contents are independent
+of the log level. If a later attempt succeeds, the earlier failure contributes no names.
+
+```json
+{"analysis":"op","phase":"bias","nodes":["b"]}
+```
+
+- `analysis` is `op` or `tran`. `phase` is `bias` for an operating point, including the start of a transient.
+  For a failed transient step, `phase` is `step`, `time` is the last accepted time and `dt` the final attempted step, both in seconds.
+- `nodes` lists up to three distinct names as used in the expanded circuit, without `v(...)`. Only changes
+  outside tolerance count. They are in decreasing order of absolute voltage change in the last iteration, with ties in matrix row order.
+  A node that moved need not be the cause. Ground, internal nodes, probes and branch currents are excluded.
+- `step` and `temperature`, when applicable, identify the run as they do for measures. Other failures and
+  older versions can have no such member. A reader must allow for its absence.
+
 ## When the file is written
 
 - **Before the netlist is read,** with `"exitCode": null` and empty lists. So the result of an earlier run is never
