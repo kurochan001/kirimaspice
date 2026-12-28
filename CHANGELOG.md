@@ -24,6 +24,8 @@
   too, and no file was named.
 - **More errors give the line:** a missing element that an `F`, `H`, `K`, `B` or switch line names, a subcircuit that holds itself,
   and a parameter or an `{expression}` of a `.SUBCKT` body that cannot be computed.
+- **`.MEASURE ... FIND` at a computed point gives exactly the value of that point.** Beside a much larger value a small one was lost: a diode's
+  reverse current of 10 fA came out as 0 after a point with 618 A.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the

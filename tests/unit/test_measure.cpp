@@ -241,6 +241,33 @@ TEST_F(MeasureTest, FIND_Ramp) {
     EXPECT_EQ(result.unit, "V");
 }
 
+// On a point the value is that of the point, however large the others are: the straight
+// line from 617.8 down to 1e-14 rounded to 0 there. Within the last digits of x it is that
+// point too, 0.3 for the 3 * 0.1 of a sweep, and close to a point the line starts from it.
+TEST_F(MeasureTest, FIND_OnAPointIsItsValue) {
+    WaveformData data;
+    data.x_values = {-1.0, 0.0, 3 * 0.1, 1.0};
+    data.y_values = {617.8, 1e-14, 2e-14, -617.8};
+    const auto find = [&](Real x) {
+        MeasureConfig config;
+        config.name = "leak";
+        config.analysis_type = SimMode::DC;
+        config.type = MeasureType::FIND;
+        config.signal = "i(d1)";
+        config.at = x;
+        const auto result = MeasureEngine::evaluate(config, data);
+        EXPECT_TRUE(result.success) << x;
+        return result.value;
+    };
+    EXPECT_EQ(find(-1.0), 617.8);
+    EXPECT_EQ(find(0.0), 1e-14);
+    EXPECT_EQ(find(0.3), 2e-14);
+    EXPECT_EQ(find(1.0), -617.8);
+    EXPECT_DOUBLE_EQ(find(0.15), 1.5e-14);
+    EXPECT_DOUBLE_EQ(find(-1e-20), 1e-14 + 617.8e-20);
+    EXPECT_DOUBLE_EQ(find(-0.5), 308.9);
+}
+
 TEST_F(MeasureTest, FIND_OutOfRange) {
     // Create ramp from 0 to 10V over 10 seconds
     auto data = create_ramp(0.0, 10.0, 10.0, 100);

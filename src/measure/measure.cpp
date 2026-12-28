@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <spdlog/spdlog.h>
 
@@ -602,9 +603,15 @@ std::optional<Real> MeasureEngine::interpolate(const std::vector<Real>& x_values
         return y_values.front();
     }
 
-    // Get indices
     std::size_t i1 = std::distance(x_values.begin(), it);
     std::size_t i0 = i1 - 1;
+
+    // On a point its value is the answer, also when the last digits of x were
+    // rounded in another way: 0.3 for a sweep's 3 * 0.1. A difference to the
+    // neighbour would drown a value far below it, as a leakage current
+    const Real rounding = 4.0 * std::numeric_limits<Real>::epsilon() * std::abs(x);
+    if (x_values[i1] - x <= rounding) return y_values[i1];
+    if (x - x_values[i0] <= rounding) return y_values[i0];
 
     // Perform linear interpolation
     Real x0 = x_values[i0];
@@ -618,7 +625,8 @@ std::optional<Real> MeasureEngine::interpolate(const std::vector<Real>& x_values
 }
 
 Real MeasureEngine::linear_interpolate(Real x0, Real y0, Real x1, Real y1, Real x) {
-    return y0 + (y1 - y0) * (x - x0) / (x1 - x0);
+    // From the nearer point
+    return x - x0 < x1 - x ? y0 + (y1 - y0) * (x - x0) / (x1 - x0) : y1 - (y1 - y0) * (x1 - x) / (x1 - x0);
 }
 
 bool MeasureEngine::is_valid_edge(Real y_before, Real y_after, Real threshold, MeasureEdge edge) {
