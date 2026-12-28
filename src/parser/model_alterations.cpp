@@ -22,9 +22,11 @@ namespace {
 
 using Names = std::vector<std::set<std::string>>;
 
-/// The names of the cards that mean the same parameter, as the readers of the cards
-/// take them (devices::DiodeParams and the like)
-const Names& same_parameters(DeviceType type) {
+/// The names that mean the same parameter to the reader of this card
+/// (devices::DiodeParams and the like). A name that the reader does not take
+/// stands in no group: altered, it is reported as not used and leaves the
+/// value that the card gives.
+const Names& same_parameters(const ModelDefinition& card) {
     static const Names diode = {{"is", "js"}, {"ik", "ikf"}, {"isw", "jsw"}, {"bv", "var", "vb", "vrb"}, {"ib", "ibv"},
                                 {"nbv", "nz"}, {"trs", "trs1"}, {"cj", "cj0", "cjo"}, {"pb", "vj"}, {"m", "mj"},
                                 {"cjp", "cjsw"}, {"php", "vjsw"}, {"tnom", "tref"}, {"cta", "ctc"}, {"tpb", "tvj"}};
@@ -32,26 +34,48 @@ const Names& same_parameters(DeviceType type) {
                                   {"nk", "nkf"}, {"pe", "vje"}, {"me", "mje"}, {"pc", "vjc"}, {"mc", "mjc"},
                                   {"ccs", "cjs", "csub"}, {"ps", "vjs"}, {"mjs", "ms"}, {"tnom", "tref"}, {"trb", "trb1"},
                                   {"trbm1", "trm1"}, {"trbm2", "trm2"}, {"tre", "tre1"}, {"trc", "trc1"}};
-    static const Names jfet = {{"vt0", "vto"}, {"pb", "vbi"}};
-    static const Names field_effect = {{"vt0", "vth", "vth0", "vtho", "vto"}, {"u0", "uo"}, {"jssw", "jsw"}, {"cgs1", "cgsl"},
-                                       {"cgd1", "cgdl"}, {"tox", "toxe"}, {"nch", "ndep"}, {"idovvds", "idovvdsc"},
-                                       {"tcvth", "vtotc"}, {"bex", "mu"}};
-    static const Names others = {{"r", "res"}, {"dv_dt", "dvdt"}};
-    switch (type) {
+    static const Names jfet_level2 = {{"vt0", "vto"}, {"pb", "vbi"}};
+    static const Names mos_level1 = {{"vth", "vto"}, {"u0", "uo"}};
+    static const Names mos_level3 = {{"vth0", "vto"}, {"u0", "uo"}};
+    static const Names bsim3 = {{"vth0", "vtho", "vto"}, {"u0", "uo"}, {"jssw", "jsw"}, {"cgs1", "cgsl"}, {"cgd1", "cgdl"}};
+    static const Names bsim4 = {{"vth0", "vtho", "vto"}, {"tox", "toxe"}, {"nch", "ndep"}, {"idovvds", "idovvdsc"}};
+    static const Names finfet = {{"vth", "vth0", "vto"}};
+    static const Names wide_gap = {{"vth", "vto"}};
+    static const Names igbt = {{"veg_th", "vge_th", "vth"}, {"vce", "vce_sat", "vcesat"}, {"ceg", "cge"}, {"cce", "cec"}};
+    static const Names power_mosfet = {{"vth0", "vto"}, {"tcvth", "vtotc"}, {"bex", "mu"}};
+    static const Names resistor = {{"r", "res"}};
+    static const Names triac = {{"dv_dt", "dvdt"}};
+    static const Names none;
+    switch (card.device_type) {
         case DeviceType::DIODE: return diode;
         case DeviceType::BJT_NPN:
         case DeviceType::BJT_PNP: return bipolar;
         case DeviceType::JFET_N:
-        case DeviceType::JFET_P:
-        case DeviceType::MESFET_N:
-        case DeviceType::MESFET_P: return jfet;
-        case DeviceType::RESISTOR:
-        case DeviceType::CAPACITOR:
-        case DeviceType::INDUCTOR:
-        case DeviceType::TLINE_LOSSY:
-        case DeviceType::VSWITCH:
-        case DeviceType::ISWITCH: return others;
-        default: return field_effect;
+        case DeviceType::JFET_P: {
+            const auto level = card.params.find("level");
+            return level != card.params.end() && level->second == 2.0 ? jfet_level2 : none;
+        }
+        case DeviceType::MOSFET_N:
+        case DeviceType::MOSFET_P: return mos_level1;
+        case DeviceType::MOSFET_LEVEL3_N:
+        case DeviceType::MOSFET_LEVEL3_P: return mos_level3;
+        case DeviceType::MOSFET_BSIM3_N:
+        case DeviceType::MOSFET_BSIM3_P: return bsim3;
+        case DeviceType::MOSFET_BSIM4_N:
+        case DeviceType::MOSFET_BSIM4_P: return bsim4;
+        case DeviceType::FINFET_N:
+        case DeviceType::FINFET_P: return finfet;
+        case DeviceType::MOSFET_SIC_N:
+        case DeviceType::MOSFET_SIC_P:
+        case DeviceType::GAN_HEMT_N:
+        case DeviceType::GAN_HEMT_P: return wide_gap;
+        case DeviceType::IGBT_N:
+        case DeviceType::IGBT_P: return igbt;
+        case DeviceType::POWER_MOSFET_N:
+        case DeviceType::POWER_MOSFET_P: return power_mosfet;
+        case DeviceType::RESISTOR: return resistor;
+        case DeviceType::TRIAC: return triac;
+        default: return none;
     }
 }
 
@@ -171,7 +195,7 @@ bool has_model_card(const std::string& instance, const std::string& model, const
 void alter_model_card(ModelDefinition& card, const std::string& instance, const std::vector<AlteredModel>& altered) {
     for (const auto& one : altered) {
         if (!util::equals_icase(one.instance, instance) || !util::equals_icase(one.model, card.name)) continue;
-        for (const auto& names : same_parameters(card.device_type)) {
+        for (const auto& names : same_parameters(card)) {
             if (names.contains(one.parameter)) std::erase_if(card.params, [&](const auto& known) { return names.contains(known.first); });
         }
         card.params[one.parameter] = one.value;

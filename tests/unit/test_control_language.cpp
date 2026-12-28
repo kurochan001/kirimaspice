@@ -10,6 +10,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -543,6 +544,40 @@ TEST(ControlModels, NamesOfOneParameter) {
     const std::string print_diode = "\nop\nlet y = v(a)\necho $&y\n";
     EXPECT_EQ(printed("altermod dm is=1p" + print_diode, diode), printed("altermod dm js=1p" + print_diode, diode));
     EXPECT_NE(printed("altermod dm is=1p" + print_diode, diode), printed(print_diode, diode));
+}
+
+// The names of the threshold are those that the model of the card takes. Another one is
+// reported, and leaves the value that the card gives
+TEST(ControlModels, NamesOfTheThreshold) {
+    const std::string print = "\nop\nlet y = -i(Vd)*1e6\necho $&y\n";
+    const std::vector<std::pair<int, std::set<std::string>>> levels = {
+        {1, {"vto", "vth"}}, {3, {"vto", "vth0"}}, {8, {"vto", "vth0", "vtho"}}, {14, {"vto", "vth0", "vtho"}},
+        {10, {"vto", "vth"}}, {11, {"vto", "vth"}}, {12, {"vto", "vth", "vth0"}}};
+    for (const auto& [level, taken] : levels) {
+        const std::string circuit = "t\nVd d 0 3\nVg g 0 2\nM1 d g 0 0 nm\n.model nm nmos(level=" + std::to_string(level) + " vto=1)\n";
+        const auto before = printed(print, circuit);
+        auto lower = circuit;
+        lower.replace(lower.find("vto=1"), 5, "vto=0.5");
+        const auto after = printed(print, lower);
+        EXPECT_NE(before, after) << level;
+        for (const std::string name : {"vto", "vth", "vth0", "vtho", "vt0"}) {
+            const Commands run("altermod nm " + name + "=0.5" + print, circuit);
+            const bool used = taken.contains(name);
+            EXPECT_EQ(run.text, used ? after : before) << level << " " << name;
+            EXPECT_EQ(run.messages.find(name + " is not used") == std::string::npos, used) << level << " " << name << ": " << run.messages;
+        }
+    }
+}
+
+// The same of the JFET, whose level 1 takes VTO and PB, and level 2 VT0 and VBI too
+TEST(ControlModels, NamesOfTheJfet) {
+    const std::string print = "\nop\nlet y = -i(Vd)*1e6\necho $&y\n";
+    for (const int level : {1, 2}) {
+        const std::string circuit = "t\nVd d 0 3\nJ1 d 0 0 nj\n.model nj njf(level=" + std::to_string(level) + " vto=-1)\n";
+        const auto before = printed(print, circuit), after = printed("altermod nj vto=-2" + print, circuit);
+        EXPECT_NE(before, after) << level;
+        EXPECT_EQ(Commands("altermod nj vt0=-2" + print, circuit).text, level == 2 ? after : before) << level;
+    }
 }
 
 TEST(ControlModels, WhatIsRefused) {

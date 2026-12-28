@@ -2908,6 +2908,8 @@ end
 - **A parameter, or a subcircuit, that the netlist does not have** is named in a warning, and the command is skipped.
 - **`altermod` changes every value of its line;** ngspice-47 takes the first one and drops the others without a message. `altermod @nm[vto]=0.6` is
   another form. `LEVEL`, `VERSION` and values from a file (`file=`) are refused with a message, and so is a model that the netlist does not have.
+- **The names for `altermod` are those of the card,** and of two names for one parameter the new value counts: `vto` and `vth0` with `LEVEL=3`, BSIM3
+  and BSIM4, `vto` and `vth` with `LEVEL=1`. A name that the model does not take is reported as not used, and the card keeps its values.
 - **What stays over a `reset`:** the variables of `let`, `set` and `foreach`, and the results: `print`, `meas` and
   `wrdata` after it still belong to the analysis before it, and `setplot tran1` finds it.
 - **Lines of analyses** that run after the block, because it has no `run`, run once, with the values of the last `reset`.

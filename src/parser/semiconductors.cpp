@@ -1075,14 +1075,14 @@ void parse_bjt_device(const std::vector<std::string>& tokens, const std::string&
 // own default. TNOM is in degrees Celsius in the netlist and in kelvin in the
 // device. A parameter the device does not have, or a value it rejects, gets a
 // warning.
-static void set_parameters_by_name(devices::Device& device, const std::map<std::string, Real>& params,
+static void set_parameters_by_name(ParseState& state, devices::Device& device, const std::map<std::string, Real>& params,
                                    const std::string& what) {
     for (const auto& [key, written] : params) {
         if (key == "level") {
             continue;
         }
         const Real value = (key == "tnom") ? core::celsius_to_kelvin(written) : written;
-        if (!device.set_parameter(key, value)) {
+        if (!device.set_parameter(key, value) && state.warned_card_names.insert(what + ": " + key).second) {
             spdlog::warn("{}: {}={} is not a parameter of this device or is out of range; ignored",
                          what, key, written);
         }
@@ -1519,6 +1519,7 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         level3_params.rs_given = model.params.count("rs") > 0;
 
         // Copy all model parameters to MOSFETLevel3Params
+        std::vector<std::string> unused;
         for (const auto& [key, value] : model.params) {
             // Process parameters
             if (key == "tox") level3_params.tox = value;
@@ -1565,10 +1566,7 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
                      key == "cj" || key == "cjsw" || key == "pb" || key == "mj" || key == "mjsw" ||
                      key == "fc") {
             }
-            // Warn about unrecognized parameters
-            else {
-                spdlog::warn("Unrecognized Level 3 parameter '{}' in model {}", key, type_or_model);
-            }
+            else unused.push_back(key);
         }
 
         // Dimensions, contact square counts and M are instance parameters.
@@ -1585,7 +1583,6 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
                                          {{"RD", level3_params.rd}, {"RS", level3_params.rs}, {"RSH", level3_params.rsh}});
         warn_negative_values(state, dev_name, {{"NRD", level3_params.nrd}, {"NRS", level3_params.nrs}});
         // LAMBDA is no parameter of SPICE's level 3, and no analysis uses it
-        std::vector<std::string> unused;
         if (model.params.count("lambda")) unused.push_back("lambda");
         if (level3_params.kf < 0.0) unused.push_back("a negative kf");
         warn_unused_card_names(state, "MOSFET model " + type_or_model + " (level 3)", unused);
@@ -1662,9 +1659,9 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         }
         auto sic = state.circuit->get_device(dev_name);
         if (const ModelDefinition* sic_model = state.config->find_model(type_or_model)) {
-            set_parameters_by_name(*sic, sic_model->params, "SiC MOSFET model " + type_or_model);
+            set_parameters_by_name(state, *sic, sic_model->params, "SiC MOSFET model " + type_or_model);
         }
-        set_parameters_by_name(*sic, instance_params, "SiC MOSFET " + dev_name);
+        set_parameters_by_name(state, *sic, instance_params, "SiC MOSFET " + dev_name);
         spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "GAN_HEMT_N" || mosfet_type == "GAN_HEMT_P") {
         require_one_copy("GaN HEMT (level 11)");
@@ -1677,9 +1674,9 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         }
         auto hemt = state.circuit->get_device(dev_name);
         if (const ModelDefinition* hemt_model = state.config->find_model(type_or_model)) {
-            set_parameters_by_name(*hemt, hemt_model->params, "GaN HEMT model " + type_or_model);
+            set_parameters_by_name(state, *hemt, hemt_model->params, "GaN HEMT model " + type_or_model);
         }
-        set_parameters_by_name(*hemt, instance_params, "GaN HEMT " + dev_name);
+        set_parameters_by_name(state, *hemt, instance_params, "GaN HEMT " + dev_name);
         spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "FINFET_N" || mosfet_type == "FINFET_P") {
         require_one_copy("FinFET (level 12)");
@@ -1696,7 +1693,7 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         auto finfet = state.circuit->get_device(dev_name);
         const ModelDefinition* finfet_model = state.config->find_model(type_or_model);
         if (finfet_model != nullptr) {
-            set_parameters_by_name(*finfet, finfet_model->params, "FinFET model " + type_or_model);
+            set_parameters_by_name(state, *finfet, finfet_model->params, "FinFET model " + type_or_model);
         }
         finfet->set_parameter("l", l);
         spdlog::debug("Added {}: {} D={} G={} S={} L={:.3e}m", mosfet_type, dev_name, drain, gate,
@@ -1712,9 +1709,9 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         }
         auto vdmos = state.circuit->get_device(dev_name);
         if (const ModelDefinition* vdmos_model = state.config->find_model(type_or_model)) {
-            set_parameters_by_name(*vdmos, vdmos_model->params, "VDMOS model " + type_or_model);
+            set_parameters_by_name(state, *vdmos, vdmos_model->params, "VDMOS model " + type_or_model);
         }
-        set_parameters_by_name(*vdmos, instance_params, "VDMOS " + dev_name);
+        set_parameters_by_name(state, *vdmos, instance_params, "VDMOS " + dev_name);
         spdlog::debug("Added {}: {} D={} G={} S={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "IGBT_N" || mosfet_type == "IGBT_P") {
         require_one_copy("IGBT (level 21)");
@@ -1728,9 +1725,9 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         }
         auto igbt = state.circuit->get_device(dev_name);
         if (const ModelDefinition* igbt_model = state.config->find_model(type_or_model)) {
-            set_parameters_by_name(*igbt, igbt_model->params, "IGBT model " + type_or_model);
+            set_parameters_by_name(state, *igbt, igbt_model->params, "IGBT model " + type_or_model);
         }
-        set_parameters_by_name(*igbt, instance_params, "IGBT " + dev_name);
+        set_parameters_by_name(state, *igbt, instance_params, "IGBT " + dev_name);
         spdlog::debug("Added {}: {} C={} G={} E={}", mosfet_type, dev_name, drain, gate, source);
     } else if (mosfet_type == "NMOS" || mosfet_type == "PMOS") {
         warn_unread_tokens({"kp", "w", "l", "vth", "kf", "af", "m", "ad", "as", "pd", "ps", "nrd", "nrs"});
