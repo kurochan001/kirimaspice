@@ -274,23 +274,14 @@ bool ConvergenceChecker::check_solution_change_dc(const DenseVector& x_new,
                                                   const DenseVector& x_old,
                                                   const ConvergenceConfig& config) const {
     for (std::size_t i = 0; i < x_new.size(); ++i) {
-        Real change = std::abs(x_new[i] - x_old[i]);
-        Real relative_change = change / (std::abs(x_new[i]) + config.vntol);
-
-        if (i < num_nodes_) {
-            // Voltage tolerance for nodes
-            if (change > config.vntol && relative_change > config.reltol) {
-                spdlog::debug("Node[{}]: change={:.3e}, rel={:.3e} (not converged)",
-                             i, change, relative_change);
-                return false;
-            }
-        } else {
-            // Current tolerance for branches
-            if (change > config.abstol && relative_change > config.reltol) {
-                spdlog::debug("Branch[{}]: change={:.3e}, rel={:.3e} (not converged)",
-                             i - num_nodes_, change, relative_change);
-                return false;
-            }
+        const bool node = i < num_nodes_;
+        const Real absolute = node ? config.vntol : config.abstol;
+        const Real change = std::abs(x_new[i] - x_old[i]);
+        const Real relative_change = change / (std::abs(x_new[i]) + absolute);
+        if (change > absolute && relative_change > config.reltol) {
+            spdlog::debug("{}[{}]: change={:.3e}, rel={:.3e} (not converged)",
+                          node ? "Node" : "Branch", node ? i : i - num_nodes_, change, relative_change);
+            return false;
         }
     }
     return true;

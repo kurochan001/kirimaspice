@@ -60,6 +60,35 @@ Real voltage(const OperatingPoint& op, const std::string& node) {
 
 }  // namespace
 
+// At 500 pA the relative allowance is about 0.5 pA. Neither that nor
+// ABSTOL (1 pA) covers a change from zero, whatever VNTOL is in volts.
+TEST(DcConvergenceStep, BranchCurrentIsIndependentOfVoltageTolerance) {
+    const ConvergenceChecker checker(1);
+    ConvergenceConfig config;
+    for (const Real vntol : {1e-9, 1e-6, 1e-3}) {
+        config.vntol = vntol;
+        EXPECT_FALSE(checker.check_step_dc({0.0, -500e-12}, {0.0, 0.0}, config));
+        EXPECT_TRUE(checker.check_step_dc({0.0, config.abstol}, {0.0, 0.0}, config));
+        // The same 500 pA step is within RELTOL at 1 uA.
+        EXPECT_TRUE(checker.check_step_dc({0.0, 1e-6}, {0.0, 1e-6 - 500e-12}, config));
+    }
+    // A 4 pA change across zero is controlled by ABSTOL.
+    config.vntol = 1e-6;
+    EXPECT_FALSE(checker.check_step_dc({0.0, 2e-12}, {0.0, -2e-12}, config));
+    config.abstol = 5e-12;
+    EXPECT_TRUE(checker.check_step_dc({0.0, 2e-12}, {0.0, -2e-12}, config));
+}
+
+// In nA, x = -I(V1) obeys x = 0.375 + x^2/2. Newton from zero approaches
+// the smaller root, 0.5. At its first iterate, 0.375, the residual already
+// passes against the 1 uA sources, so the step test must keep it going.
+TEST(DcConvergenceStep, ResolvesSmallCurrentBetweenLargerSources) {
+    const auto op = solve("current probe\nV1 a 0 0\nI1 0 a 1u\nB1 a 0 I=1u+375p+I(V1)*I(V1)/2n\n.op\n.end\n");
+    ASSERT_EQ(op.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(op.solution.size(), 2u);
+    EXPECT_NEAR(op.solution[1], -500e-12, 1e-12);
+}
+
 // The collector current of the IGBT is never negative, so a solution has
 // V(c) <= VCC; one below 0 V has 15 A in RL and nothing in the IGBT. The
 // solver may fail to find the operating point, but it must not report one

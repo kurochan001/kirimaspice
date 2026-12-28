@@ -4,6 +4,9 @@
 
 ## Unreleased
 
+- **The operating point could converge too early for small branch currents.**
+  The relative change of a branch current now uses the current tolerance `ABSTOL` in the denominator.
+  With the voltage tolerance `VNTOL`, the regression circuit gave −375 pA. It now reaches the analytic value of −500 pA within tolerance.
 - **`--control=stdio` lets another program follow and control a run:** pause a transient, go on for some steps or up to a time,
   slow it down to watch it, and end it without losing its points. The binary raw file grows with
   the transient, so its waveforms can be drawn while it runs. A pause changes no value. During a run, the other program can change
