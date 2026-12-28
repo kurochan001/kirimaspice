@@ -2562,13 +2562,18 @@ void CircuitGraph::set_node_shunt_capacitance(Real capacitance) {
 
 void CircuitGraph::add_node_shunts() {
     if (!(node_shunt_capacitance_ > 0.0)) return;
+    // Behind a probe of a current lies the net before it, which has its capacitor
+    std::set<NodeId> behind;
+    for (const auto& source : voltage_sources_) {
+        if (is_probe(source->name())) behind.insert(source->nodes().at(1));
+    }
     const auto is_internal = [&](const std::string& node) {
         const auto separator = node.rfind('#');
         return separator != std::string::npos && device_map_.contains(device_key(node.substr(0, separator)));
     };
     for (; num_shunted_nodes_ < node_names_.size(); ++num_shunted_nodes_) {
         const std::string node = node_names_[num_shunted_nodes_];
-        if (!is_internal(node)) add_capacitor("cshunt#" + node, node, "0", node_shunt_capacitance_);
+        if (!is_internal(node) && !behind.contains(get_node_id(node))) add_capacitor("cshunt#" + node, node, "0", node_shunt_capacitance_);
     }
 }
 

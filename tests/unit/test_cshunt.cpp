@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <complex>
 #include <map>
 #include <memory>
@@ -84,6 +85,28 @@ TEST(Cshunt, EveryNodeOfTheNetlistGetsACapacitor) {
 }
 
 // A circuit without subcircuits has its capacitors as soon as it is read
+// A probe of a current adds a node to the circuit, which is no node of the netlist: the
+// capacitors, and so the time constant, are those without the probe. That of a terminal
+// of an instance had one more at out. 1 V over R1 into R2 || 1 nF is
+// 0.5 (1 - exp(-t/0.5 us)) V.
+TEST(Cshunt, AProbeAddsNoCapacitor) {
+    const std::string netlist = "t\nV1 in 0 DC 0 AC 1 PWL(0 0 1n 1)\nR1 in out 1k\nX1 out 0 load\nB1 b 0 I=I(R1)\nR3 b 0 1k\n"
+                                ".subckt load p n\nX2 p n inner\n.ends\n.subckt inner p n\nR2 p n 1k\n.ends\n"
+                                ".options cshunt=1n reltol=1e-6\n.tran 1n 1u\n";
+    const auto plain = parser::NetlistParser().parse_string(netlist + ".end\n");
+    plain.circuit->expand_all_subcircuits();
+    ASSERT_EQ(shunts(*plain.circuit).size(), 3u);
+    for (const std::string probe : {"i(X1:p)", "i(X1:p) i(X1:n)", "i(X1.X2:p) i(X1:p)", "i(X1.X2.R2) i(R1)", "i(V1) p(R1)"}) {
+        const auto probed = parser::NetlistParser().parse_string(netlist + ".probe " + probe + "\n.end\n");
+        probed.circuit->expand_all_subcircuits();
+        EXPECT_EQ(shunts(*probed.circuit), shunts(*plain.circuit)) << probe;
+        const auto result = run_transient(probed);
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS) << probe;
+        const auto out = probed.circuit->get_node_id("out") - 1;
+        EXPECT_NEAR(result.timepoints.back().node_voltages[out], 0.5 * (1.0 - std::exp(-2.0)), 1e-3) << probe;
+    }
+}
+
 TEST(Cshunt, NeedsNoExpansion) {
     const auto parsed = parser::NetlistParser().parse_string("t\nI1 0 a 1\nR1 a 0 1k\n.options cshunt=2f\n.end\n");
     EXPECT_EQ(shunts(*parsed.circuit), (std::map<std::string, Real>{{"a", 2e-15}}));

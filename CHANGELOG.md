@@ -31,6 +31,8 @@
 - **`print v(a)>500mV` is a comparison,** as `print v(a)>0.5` is. It wrote a file named `500mV`.
 - **`altermod` with a name that the model does not take leaves the card as it is.** `altermod nm vth=0.5` for a card with `LEVEL=3` removed its
   `VTO` without a warning, so that the transistor ran with 0 V. The unused names of cards with `LEVEL=3`, 10, 11, 12, 20 and 21 are now reported too.
+- **A `.PROBE` no longer changes a circuit with `CSHUNT`.** `.probe i(X1:p)` gave the node of the terminal a second capacitor, which doubled
+  its time constant.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the
