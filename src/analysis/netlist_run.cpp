@@ -104,7 +104,9 @@ struct Netlist {
         }
         // Values may read the temperature
         if (request.temperature) parameters["TEMPER"] = *request.temperature - core::ZERO_CELSIUS_IN_KELVIN;
-        parsed = parser::NetlistParser().parse_file(request.file, parameters, request.random);
+        parser::NetlistParser parser;
+        parser.set_given_values(request.given);
+        parsed = parser.parse_file(request.file, parameters, request.random);
         auto& config = parsed.config;
         if (request.temperature) {
             config.temperature = *request.temperature;

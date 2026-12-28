@@ -8,6 +8,7 @@
 #include "kirimaspice/parser/transient_options.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
+#include <fmt/ranges.h>  // fmt::join
 #include <nlohmann/json.hpp>
 #include <spdlog/spdlog.h>
 
@@ -374,23 +375,16 @@ static Real positive(const Json& value, const std::string& name) {
 
 using Settings = SimulationConfig::Transient;
 
-/// The times of the line .TRAN among them
-struct Time {
-    const char* name;
-    Real Settings::*field;
-};
-static constexpr Time kTimes[] = {{"TSTEP", &Settings::initial_step}, {"TMAX", &Settings::max_step}, {"TSTOP", &Settings::end_time}};
-
-/// Calls `use` with the name of each and a time, a parser::TransientNumber or a parser::TransientWord
+/// Calls `use` with the name of each and a parser::TransientWord, TransientTime or TransientNumber
 template <class Use>
 static void for_each_setting(Use use) {
     for (const auto& word : parser::kTransientWords) use(util::to_upper_copy(word.name), word);
-    for (const auto& time : kTimes) use(std::string(time.name), time);
+    for (const auto& time : parser::kTransientTimes) use(util::to_upper_copy(time.name), time);
     for (const auto& number : parser::kTransientNumbers) use(util::to_upper_copy(number.name), number);
 }
 
 static Json value_of(const Settings& settings, const parser::TransientWord& word) { return word.get(settings); }
-static Json value_of(const Settings& settings, const Time& time) { return settings.*time.field; }
+static Json value_of(const Settings& settings, const parser::TransientTime& time) { return settings.*time.field; }
 static Json value_of(const Settings& settings, const parser::TransientNumber& number) {
     return std::visit([&](auto field) -> Json {
         if constexpr (std::is_same_v<decltype(field), std::optional<std::uint32_t> Settings::*>) {
@@ -408,7 +402,7 @@ static Json values_of(const Settings& settings) {
 }
 
 static Json type_of(const parser::TransientWord& word) { return {{"type", "word"}, {"values", word.words()}}; }
-static Json type_of(const Time&) { return {{"type", "number"}, {"unit", "s"}}; }
+static Json type_of(const parser::TransientTime&) { return {{"type", "number"}, {"unit", "s"}}; }
 static Json type_of(const parser::TransientNumber& number) {
     return std::visit([](auto field) -> Json {
         using Field = decltype(field);
@@ -429,11 +423,9 @@ static Real number_in(const Json& value, const std::string& name) {
 
 static void put(Settings& settings, const std::string& name, const parser::TransientWord& word, const Json& value) {
     if (value.is_string() && word.set(settings, util::to_lower_copy(value.get<std::string>()))) return;
-    std::string words;
-    for (const auto& known : word.words()) words += (words.empty() ? "" : ", ") + known;
-    throw Refusal{"INVALID_PARAMS", name + " must be one of " + words};
+    throw Refusal{"INVALID_PARAMS", fmt::format("{} must be one of {}", name, fmt::join(word.words(), ", "))};
 }
-static void put(Settings& settings, const std::string& name, const Time& time, const Json& value) {
+static void put(Settings& settings, const std::string& name, const parser::TransientTime& time, const Json& value) {
     settings.*time.field = number_in(value, name);
 }
 static void put(Settings& settings, const std::string& name, const parser::TransientNumber& number, const Json& value) {

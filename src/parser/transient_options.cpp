@@ -4,8 +4,12 @@
 // src/parser/transient_options.cpp
 #include "kirimaspice/parser/transient_options.hpp"
 
+#include <fmt/format.h>
+
 #include <algorithm>
+#include <cmath>
 #include <iterator>
+#include <stdexcept>
 
 namespace kirimaspice::parser {
 
@@ -95,5 +99,27 @@ const std::array<TransientWord, 2> kTransientWords{
                   },
                   [] { return first_words(kErrors); }},
 };
+
+void check_transient_settings(const Settings& settings) {
+    const auto refuse = [](const std::string& reason) { throw std::invalid_argument(reason); };
+    const auto positive = [&](Real value, const char* name) {
+        if (!(value > 0.0) || !std::isfinite(value)) refuse(fmt::format("{} must be a positive number", name));
+    };
+    positive(settings.initial_step, "TSTEP");
+    positive(settings.max_step, "TMAX");
+    positive(settings.end_time, "TSTOP");
+    positive(settings.trtol, "TRTOL");
+    positive(settings.chgtol, "CHGTOL");
+    positive(settings.lte_reltol, "LTE_RELTOL");
+    positive(settings.lte_abstol, "LTE_ABSTOL");
+    positive(settings.abstol, "ABSTOL");
+    positive(settings.vntol, "VNTOL");
+    if (!(settings.reltol > 0.0 && settings.reltol < 1.0)) refuse("RELTOL must lie between 0 and 1");
+    if (std::min(settings.initial_step, settings.max_step) < settings.min_step) {
+        refuse(fmt::format("the step must not be shorter than {:g} s", settings.min_step));
+    }
+    if (settings.max_order < 1 || settings.max_order > 6) refuse("MAXORD must lie between 1 and 6");
+    if (settings.max_iterations < 1) refuse("ITL4 must be at least 1");
+}
 
 }  // namespace kirimaspice::parser

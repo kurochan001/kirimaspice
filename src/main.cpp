@@ -8,6 +8,7 @@
 #include "kirimaspice/analysis/wcase_analyzer.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
+#include "kirimaspice/parser/given_values.hpp"
 #include "kirimaspice/parser/inspect.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
@@ -1355,6 +1356,9 @@ static void print_usage(std::ostream& os, const char* program) {
     os << "                              info (default) or debug\n";
     os << "  --control stdio             Take requests from another program on standard input, and\n";
     os << "                              write events to standard output (docs/RUN_CONTROL.md)\n";
+    os << "  --set NAME=VALUE            Take a value in place of the netlist's: METHOD, RELTOL, TSTOP or\n";
+    os << "                              another setting of the transient, a source or a resistor.\n";
+    os << "                              May stand several times\n";
     os << "  -o <file>                   Write SSF/CSV outputs to <file> base name\n";
     os << "  --raw-out <file>            Write Nutmeg ASCII .raw output (DC/TRAN)\n";
     os << "  --raw-binary-out <file>     Write SPICE3 binary .raw output (DC/TRAN)\n";
@@ -1427,7 +1431,8 @@ static int run_inspect(int argc, char* argv[]) {
 
 // Runs a netlist with the files of `asked`, which has none for AC and .DISTO
 // yet: their names follow from the others. Returns the exit code.
-static int run_netlist(const OutputFiles& asked, analysis::RunControl* control) {
+static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const parser::GivenValues>& given,
+                       analysis::RunControl* control) {
     const auto& netlist_file = asked.netlist;
     const auto& output_file = asked.ssf;
     const auto& raw_output_file = asked.raw;
@@ -1442,6 +1447,7 @@ static int run_netlist(const OutputFiles& asked, analysis::RunControl* control) 
     try {
         // Parse netlist (returns circuit + simulation config)
         parser::NetlistParser parser;
+        parser.set_given_values(given);
         auto parse_result = parser.parse_file(netlist_file);
 
         // .STEP param <name> ...: every analysis runs once for each value of
@@ -1619,7 +1625,7 @@ static int run_netlist(const OutputFiles& asked, analysis::RunControl* control) 
                         return code;
                     }
                     if (config.control_block) continue;
-                    analysis::NetlistRunRequest request{.file = netlist_file, .temperature = temperature};
+                    analysis::NetlistRunRequest request{.file = netlist_file, .given = given, .temperature = temperature};
                     if (step_value) request.parameters[step_name] = *step_value;
                     int failure = 0;
                     if (monte_carlo) {
@@ -1671,7 +1677,7 @@ static int run_netlist(const OutputFiles& asked, analysis::RunControl* control) 
 
 // The same for another program that follows and controls the run. Standard
 // output has the lines for it, and what the run prints is in them.
-static int run_controlled(const OutputFiles& asked) {
+static int run_controlled(const OutputFiles& asked, const std::shared_ptr<const parser::GivenValues>& given) {
 #ifdef SIGPIPE
     std::signal(SIGPIPE, SIG_IGN);  // When it has gone, the points go to their file all the same
 #endif
@@ -1686,7 +1692,7 @@ static int run_controlled(const OutputFiles& asked) {
     int code = 0;
     bool stopped = false;
     try {
-        code = run_netlist(asked, control.get());
+        code = run_netlist(asked, given, control.get());
     } catch (const solvers::RunStopped&) {
         spdlog::info("The run was stopped by request");
         stopped = true;
@@ -1729,6 +1735,7 @@ int main(int argc, char* argv[]) {
     std::optional<std::string> wav_output_file;
     std::uint32_t wav_sample_rate = 44100;
     std::uint16_t wav_bits_per_sample = 16;
+    const auto given = std::make_shared<parser::GivenValues>();
     bool controlled = false;
 
     // Parse command-line arguments: options anywhere, each taking its value
@@ -1737,7 +1744,7 @@ int main(int argc, char* argv[]) {
     // error, not ignored
     static const std::set<std::string> kValueOptions = {
         "-o", "--raw-out", "--raw-binary-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
-        "--log-level", "--control"};
+        "--log-level", "--control", "--set"};
     try {
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
@@ -1771,6 +1778,8 @@ int main(int argc, char* argv[]) {
             } else if (name == "--control") {
                 if (*value != "stdio") throw std::invalid_argument("--control must be stdio");
                 controlled = true;
+            } else if (name == "--set") {
+                given->add(*value);
             } else if (name == "-o") {
                 output_file = *value;
             } else if (name == "--raw-out") {
@@ -1817,5 +1826,5 @@ int main(int argc, char* argv[]) {
 
     const OutputFiles files{.netlist = netlist_file, .ssf = output_file, .raw = raw_output_file, .raw_binary = raw_binary_output_file,
                             .wav = wav_output_file, .wav_sample_rate = wav_sample_rate, .wav_bits_per_sample = wav_bits_per_sample};
-    return controlled ? run_controlled(files) : run_netlist(files, nullptr);
+    return controlled ? run_controlled(files, given) : run_netlist(files, given, nullptr);
 }

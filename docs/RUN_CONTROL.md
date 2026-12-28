@@ -140,6 +140,7 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
   Only the initial point is already there, and `PULSE` and the other waveforms keep the defaults that they took from the `TSTEP` and `TSTOP` of the netlist.
 - With `TRNOISE` or `TRRANDOM`, `TSTOP` cannot move beyond that of the netlist, where the random numbers end.
 - **The settings end with their transient.** The next analysis has the options and values of the netlist again. The netlist itself never changes.
+  To run again from the start with them, give them with [`--set`](REFERENCE_MANUAL.md#other-values-than-in-the-netlist).
 
 ### Events
 

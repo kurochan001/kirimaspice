@@ -31,4 +31,11 @@ struct ElementValue {
 /// element and for one of another kind
 std::optional<ElementValue> element_value(const circuit::CircuitGraph& circuit, const std::string& name);
 
+/// That of a resistor, or of a source that keeps its value in a transient.
+/// @throws std::invalid_argument without such an element
+ElementValue constant_element(const circuit::CircuitGraph& circuit, const std::string& name);
+
+/// @throws std::invalid_argument for a value that the element cannot have
+void check_element_value(const ElementValue& element, const std::string& name, Real value);
+
 }  // namespace kirimaspice::solvers

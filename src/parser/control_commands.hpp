@@ -127,6 +127,7 @@ class DrawnNumbers;  // in netlist_parser.cpp
 // The netlist as it was read, on which the commands of its .CONTROL block work
 struct ControlledNetlist {
     std::shared_ptr<const SourceLines> source;  // of its lines
+    std::shared_ptr<const GivenValues> given;   // in place of its own values, or nothing
     std::unique_ptr<circuit::CircuitGraph> circuit;
     SimulationConfig config;
     ExpressionEvaluator evaluator;

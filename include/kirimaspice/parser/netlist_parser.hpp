@@ -53,6 +53,7 @@ struct NetlistParseResult {
         : circuit(std::move(circ)), config(std::move(cfg)) {}
 };
 
+class GivenValues;
 struct InspectedLines;
 struct SourceLines;
 
@@ -61,6 +62,10 @@ class NetlistParser {
 public:
     NetlistParser();
     ~NetlistParser();
+
+    /// Values that every reading of the netlist takes in place of its own, also
+    /// those of .STEP, of a temperature and of the commands `reset` and `alterparam`
+    void set_given_values(std::shared_ptr<const GivenValues> given);
 
     /// Parse from file (returns circuit and simulation config)
     /// @param filepath Path to netlist file

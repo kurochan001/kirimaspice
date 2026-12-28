@@ -22,6 +22,8 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
+#include "kirimaspice/parser/given_values.hpp"
+#include "kirimaspice/solvers/element_value.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -749,6 +751,8 @@ public:
     /// runs no command of a .CONTROL block
     InspectedLines* inspected = nullptr;
 
+    std::shared_ptr<const GivenValues> given_values;
+
     /// `netlist`: a text with all its files (whole_netlist), whose lines come from `source`
     NetlistParseResult parse(
         const std::string& netlist,
@@ -772,6 +776,7 @@ private:
     struct NetlistText {
         std::string lines;
         std::shared_ptr<const SourceLines> source;
+        std::shared_ptr<const GivenValues> given;
     };
 
     NetlistParseResult parse_lines(const std::string& netlist, const std::shared_ptr<const SourceLines>& source,
@@ -787,8 +792,9 @@ private:
             celsius = it->second;
             it = given.erase(it);
         }
-        const auto content = std::make_shared<const NetlistText>(
-            circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(netlist))), source);
+        auto lines = circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(netlist)));
+        if (given_values && !given_values->options().empty()) lines += "\n" + given_values->options() + "\n";
+        const auto content = std::make_shared<const NetlistText>(std::move(lines), source, given_values);
         const bool at_temperature =
             circuit::values_read_temperature(content->lines) || commands_at_several_temperatures(content->lines);
         auto result = at_temperature ? parse_at_temperature(content, given, celsius, random)
@@ -797,6 +803,10 @@ private:
             for (auto* config : configurations_of(result.config)) {
                 if (!config->temperature_by_command) set_temperature(*config, core::celsius_to_kelvin(*celsius));
             }
+        }
+        if (given_values && !given_values->times().empty() &&
+            std::ranges::none_of(configurations_of(result.config), [](const auto* config) { return config->tran_requested; })) {
+            spdlog::warn("a time of .TRAN is given, but the netlist has no transient analysis");
         }
         return result;
     }
@@ -963,7 +973,7 @@ private:
             const auto numbers = same_numbers ? same_numbers->numbers : std::make_shared<DrawnNumbers>(random);
             // The options of the commands stand behind those of the netlist
             const auto text = changes.options.empty()
-                ? content : std::make_shared<const NetlistText>(content->lines + "\n" + changes.options, content->source);
+                ? content : std::make_shared<const NetlistText>(content->lines + "\n" + changes.options, content->source, content->given);
             auto first = initial_params;
             if (const auto celsius = first.find(kTemperatureName); changes.temperature && celsius != first.end()) {
                 celsius->second = celsius_of(*changes.temperature);
@@ -1037,6 +1047,30 @@ private:
         netlist.circuit->set_subcircuit_line_reader(
             std::make_shared<BodyLineReader>(netlist.config, std::move(netlist.warned_card_names), netlist.altered_models,
                                              netlist.source));
+        if (!netlist.given) return;
+        // Those of the subcircuits. An `alter` of the commands comes behind it.
+        netlist.circuit->after_expansion([given = netlist.given, own = elements_in(*netlist.circuit, *netlist.given)](circuit::CircuitGraph& circuit) {
+            for (const auto& [name, value] : given->elements()) {
+                if (!own.contains(name)) set_element(circuit, name, value);
+            }
+        });
+    }
+
+    // Which of the elements of `given` the lines outside the subcircuits have
+    static std::set<std::string> elements_in(const circuit::CircuitGraph& circuit, const GivenValues& given) {
+        std::set<std::string> names;
+        for (const auto& device : circuit.get_devices()) {
+            for (const auto& [name, value] : given.elements()) {
+                if (util::equals_icase(device->name(), name)) names.insert(name);
+            }
+        }
+        return names;
+    }
+
+    static void set_element(const circuit::CircuitGraph& circuit, const std::string& name, Real value) {
+        const auto element = solvers::constant_element(circuit, name);
+        solvers::check_element_value(element, name, value);
+        element.set(value);
     }
 
     // SimulationConfig::read_with_parameters. The commands of the .CONTROL
@@ -1120,12 +1154,14 @@ private:
 
         auto netlist = std::make_unique<ControlledNetlist>();
         netlist->source = text.source;
+        netlist->given = text.given;
         netlist->circuit = std::make_unique<circuit::CircuitGraph>();
         auto& circuit = netlist->circuit;
         auto& eval = netlist->evaluator;
         auto& config = netlist->config;
         config.global_params.insert(initial_params.begin(), initial_params.end());
         config.random = random;
+        if (text.given) config.given_times = text.given->times();
 
         ParseState state;
         state.line_number.source = text.source;
@@ -1214,6 +1250,13 @@ private:
             throw ParseError(error.what(), error.line);
         }
 
+        if (text.given) {
+            const auto names = elements_in(*circuit, *text.given);
+            for (const auto& [name, value] : text.given->elements()) {
+                if (names.contains(name)) set_element(*circuit, name, value);
+            }
+        }
+
         for (const auto& parameter : changes.parameters) {
             // An .IF may have taken the subcircuit out
             if (circuit->subcircuits().has_subcircuit(parameter.subcircuit)) {
@@ -1296,6 +1339,8 @@ private:
 NetlistParser::NetlistParser() : pimpl_(std::make_unique<Impl>()) {}
 
 NetlistParser::~NetlistParser() = default;
+
+void NetlistParser::set_given_values(std::shared_ptr<const GivenValues> given) { pimpl_->given_values = std::move(given); }
 
 NetlistParseResult
 NetlistParser::parse_file(

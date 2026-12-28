@@ -6,6 +6,7 @@
 #include "kcl_residual.hpp"
 #include "kirimaspice/solvers/factorization_failure.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/parser/transient_options.hpp"
 #include "kirimaspice/solvers/element_value.hpp"
 #include "kirimaspice/solvers/fourier_analyzer.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
@@ -233,35 +234,12 @@ std::uint32_t TransientSolver::most_steps() const {
 }
 
 Real TransientSolver::element(const std::string& name) const {
-    const auto value = element_value(circuit_, name);
-    if (value && !value->driven) return value->present;
-    const auto& devices = circuit_.get_devices();
-    if (std::ranges::none_of(devices, [&](const auto& device) { return util::equals_icase(device->name(), name); })) {
-        throw std::invalid_argument(fmt::format("the circuit has no element {}", name));
-    }
-    throw std::invalid_argument(value ? fmt::format("{} has a waveform", name)
-                                      : fmt::format("{} is neither a source nor a resistor", name));
+    return constant_element(circuit_, name).present;
 }
 
 void TransientSolver::check_settings(const SimulationConfig::Transient& wanted) const {
+    parser::check_transient_settings(wanted);
     const auto refuse = [](const std::string& reason) { throw std::invalid_argument(reason); };
-    const auto positive = [&](Real value, const char* name) {
-        if (!(value > 0.0) || !std::isfinite(value)) refuse(fmt::format("{} must be a positive number", name));
-    };
-    positive(wanted.initial_step, "TSTEP");
-    positive(wanted.max_step, "TMAX");
-    positive(wanted.trtol, "TRTOL");
-    positive(wanted.chgtol, "CHGTOL");
-    positive(wanted.lte_reltol, "LTE_RELTOL");
-    positive(wanted.lte_abstol, "LTE_ABSTOL");
-    positive(wanted.abstol, "ABSTOL");
-    positive(wanted.vntol, "VNTOL");
-    if (!(wanted.reltol > 0.0 && wanted.reltol < 1.0)) refuse("RELTOL must lie between 0 and 1");
-    if (std::min(wanted.initial_step, wanted.max_step) < wanted.min_step) {
-        refuse(fmt::format("the step must not be shorter than {:g} s", wanted.min_step));
-    }
-    if (wanted.max_order < 1 || wanted.max_order > 6) refuse("MAXORD must lie between 1 and 6");
-    if (wanted.max_iterations < 1) refuse("ITL4 must be at least 1");
     if (const auto most = wanted.max_timesteps.value_or(0); most > 0 && most <= point_steps_) {
         refuse(fmt::format("ITL5 must be 0 or more than the {} steps so far", point_steps_));
     }
@@ -287,13 +265,10 @@ bool TransientSolver::change(const TransientChange& asked) {
     std::vector<std::pair<ElementValue, Real>> elements;
     std::set<std::string> names;
     for (const auto& [name, value] : asked.elements) {
-        const Real present = element(name);  // Or there is no such value
-        auto found = *element_value(circuit_, name);
-        if (!std::isfinite(value) || !(value > found.above)) {
-            throw std::invalid_argument(fmt::format("{} must be {}", name, found.above == 0.0 ? "a positive number" : "a finite number"));
-        }
+        auto found = constant_element(circuit_, name);
+        check_element_value(found, name, value);
         if (!names.insert(util::to_lower_copy(name)).second) throw std::invalid_argument(fmt::format("{} is given twice", name));
-        if (value != present) elements.emplace_back(std::move(found), value);
+        if (value != found.present) elements.emplace_back(std::move(found), value);
     }
 
     // Nothing is refused any more

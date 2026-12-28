@@ -2491,6 +2491,7 @@ void CircuitGraph::expand_all_subcircuits() try {
     if (initial_instances.empty()) {
         spdlog::debug("No subcircuit instances to expand");
         add_node_shunts();
+        if (after_expansion_) after_expansion_(*this);
         return;
     }
 
@@ -2547,6 +2548,7 @@ void CircuitGraph::expand_all_subcircuits() try {
     resolve_controlled_source_references();
     resolve_mutual_inductance_references();
     add_node_shunts();
+    if (after_expansion_) after_expansion_(*this);
 } catch (const LineError& error) {
     // The parser knows the file of the line
     if (subcircuit_line_reader_) subcircuit_line_reader_->refuse(error.what(), error.line);

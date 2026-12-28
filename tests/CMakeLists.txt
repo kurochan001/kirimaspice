@@ -106,6 +106,11 @@ add_test(NAME cli_run_control
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_set_option
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_set_option.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 add_test(NAME cli_control_option
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_option.py
         --binary $<TARGET_FILE:kirimaspice>

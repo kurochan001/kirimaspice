@@ -48,34 +48,34 @@ using util::parse_value_with_unit;
 // error (ngspice-47 stops that run with "Timestep too small"). A TSTART that
 // is not given stays as an earlier line set it (0 at first). Nothing is
 // written into transient when a value is wrong. A TSTEP of 0, which LTspice
-// writes for a step of its own choice, is a thousandth of TSTOP.
-static void read_transient_times(const std::vector<std::string>& values,
+// writes for a step of its own choice, is a thousandth of TSTOP. The times of
+// `given_times` stand in place of those of the line.
+static void read_transient_times(const std::vector<std::string>& values, const SimulationConfig::TransientTimes& given_times,
                                  SimulationConfig::Transient& transient) {
-    const Real tstop = parse_value_with_unit(values.at(1));
-    const Real given_step = parse_value_with_unit(values.at(0));
+    using Settings = SimulationConfig::Transient;
+    const auto time = [&](Real Settings::*field, std::size_t place) {
+        const auto given = std::ranges::find(given_times, field, &SimulationConfig::TransientTimes::value_type::first);
+        return given != given_times.end() ? given->second : place < values.size() ? parse_value_with_unit(values[place]) : 0.0;
+    };
+    const Real tstop = time(&Settings::end_time, 1);
+    const Real given_step = time(&Settings::initial_step, 0);
     if (given_step < 0.0) {
         throw std::runtime_error(
             fmt::format("TSTEP of a transient analysis must not be negative, not '{}'", values[0]));
     }
     const Real tstep = given_step > 0.0 ? given_step : tstop / 1000.0;
     const Real tstart = values.size() >= 3 ? parse_value_with_unit(values[2]) : 0.0;
-    Real tmax = tstep;
-    if (values.size() >= 4) {
-        const Real given = parse_value_with_unit(values[3]);
-        if (given < 0.0) {
-            throw std::runtime_error(
-                fmt::format("TMAX of a transient analysis must not be negative, not '{}'", values[3]));
-        }
-        if (given > 0.0) {
-            tmax = given;
-        }
+    const Real given_max = time(&Settings::max_step, 3);
+    if (given_max < 0.0) {
+        throw std::runtime_error(
+            fmt::format("TMAX of a transient analysis must not be negative, not '{}'", values[3]));
     }
     if (!(tstart < tstop)) {
         throw std::runtime_error(fmt::format(
             "TSTART ({}) of a transient analysis must be less than TSTOP ({})", tstart, tstop));
     }
     transient.initial_step = tstep;
-    transient.max_step = tmax;
+    transient.max_step = given_max > 0.0 ? given_max : tstep;
     transient.end_time = tstop;
     transient.start_time = tstart;
 }
@@ -353,7 +353,7 @@ bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& st
 
     // TSTEP, TSTOP, TSTART and TMAX (read_transient_times)
     try {
-        read_transient_times(numeric_tokens, state.config->transient);
+        read_transient_times(numeric_tokens, state.config->given_times, state.config->transient);
     } catch (const std::runtime_error& e) {
         throw ParseError(fmt::format("Invalid .TRAN: {}", e.what()), state.line_number);
     }

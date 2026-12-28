@@ -11,7 +11,12 @@
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <cmath>
 #include <limits>
+#include <stdexcept>
 
 namespace kirimaspice::solvers {
 
@@ -33,6 +38,22 @@ std::optional<ElementValue> element_value(const circuit::CircuitGraph& circuit, 
         }
     }
     return std::nullopt;
+}
+
+ElementValue constant_element(const circuit::CircuitGraph& circuit, const std::string& name) {
+    auto value = element_value(circuit, name);
+    if (value && !value->driven) return *value;
+    const auto& devices = circuit.get_devices();
+    if (std::ranges::none_of(devices, [&](const auto& device) { return util::equals_icase(device->name(), name); })) {
+        throw std::invalid_argument(fmt::format("the circuit has no element {}", name));
+    }
+    throw std::invalid_argument(value ? fmt::format("{} has a waveform", name)
+                                      : fmt::format("{} is neither a source nor a resistor", name));
+}
+
+void check_element_value(const ElementValue& element, const std::string& name, Real value) {
+    if (std::isfinite(value) && value > element.above) return;
+    throw std::invalid_argument(fmt::format("{} must be {}", name, element.above == 0.0 ? "a positive number" : "a finite number"));
 }
 
 }  // namespace kirimaspice::solvers

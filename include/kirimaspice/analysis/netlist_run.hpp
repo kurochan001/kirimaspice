@@ -6,8 +6,10 @@
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/parser/given_values.hpp"
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -22,6 +24,7 @@ struct NetlistRunRequest {
     /// Values in place of those of the netlist: of a .PARAM, by its name, or
     /// of a device's parameter, as R1.resistance
     std::map<std::string, Real> parameters;
+    std::shared_ptr<const parser::GivenValues> given{};  ///< The same for settings, sources and resistors
     std::optional<Real> temperature;  ///< In place of that of the netlist [K]
     /// Which analyses run_netlist runs: DC (the operating point and the
     /// sweep), AC and TRANSIENT

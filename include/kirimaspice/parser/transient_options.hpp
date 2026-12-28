@@ -11,6 +11,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -49,5 +50,21 @@ struct TransientWord {
     std::vector<std::string> (*words)();
 };
 extern const std::array<TransientWord, 2> kTransientWords;
+
+/// A time of the line .TRAN
+struct TransientTime {
+    using Settings = SimulationConfig::Transient;
+    std::string_view name;  ///< in lower case
+    Real Settings::*field;
+};
+
+inline constexpr std::array kTransientTimes{
+    TransientTime{"tstep", &TransientTime::Settings::initial_step},
+    TransientTime{"tmax", &TransientTime::Settings::max_step},
+    TransientTime{"tstop", &TransientTime::Settings::end_time},
+};
+
+/// @throws std::invalid_argument for settings with which no transient can run
+void check_transient_settings(const SimulationConfig::Transient& settings);
 
 }  // namespace kirimaspice::parser

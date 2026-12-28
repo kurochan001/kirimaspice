@@ -17,6 +17,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "kirimaspice/util/string_utils.hpp"
@@ -1173,6 +1174,10 @@ struct SimulationConfig {
         bool adaptive_order = true;  ///< Automatic order for adaptive steps unless METHOD was named
         bool prefer_trapezoidal = false; ///< Use TRAPEZOIDAL instead of GEAR2 for order-2 (default: false = use GEAR2/BDF2)
     } transient;
+
+    /// Times in place of those of each .TRAN line and tran command (parser::GivenValues)
+    using TransientTimes = std::vector<std::pair<Real Transient::*, Real>>;
+    TransientTimes given_times;
 
     // AC analysis settings
     struct AC {

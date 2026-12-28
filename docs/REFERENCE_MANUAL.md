@@ -65,8 +65,30 @@ says which.
 | `--wav-bits <n>` | WAV sample size: 8, 16, 24 or 32 (default 16) |
 | `--log-level <level>` | the lowest level of the messages on standard error: `error`, `warning`, `info` (default) or `debug`; another value is an error |
 | `--control stdio` | another program follows and controls the run through standard input and output: [Follow and control a run from another program](RUN_CONTROL.md). Another value is an error |
+| `--set <name>=<value>` | a value in place of the netlist's, [below](#other-values-than-in-the-netlist). May stand several times |
 
 The linear solver is KLU, the only one the program and the library have.
+
+### Other values than in the netlist
+
+`--set` gives a value for one run without a change of the file. The run is the one of a netlist with that value in its lines:
+
+```sh
+kirimaspice --set METHOD=gear2 --set TSTOP=2m --set X1.R1=4.7k deck.cir
+```
+
+| Name | Value |
+| --- | --- |
+| `METHOD`, `ERROR_EST`, `ADAPTIVE_STEP`, `MAXORD`, `TRTOL`, `CHGTOL`, `LTE_RELTOL`, `LTE_ABSTOL`, `RELTOL`, `ABSTOL`, `VNTOL`, `ITL4`, `ITL5` | as on a [`.OPTIONS`](#options) line behind those of the netlist |
+| `TSTEP`, `TSTOP`, `TMAX` | in place of the time in every `.TRAN` line and `tran` command. What follows from it changes too, such as a `TMAX` that is not given, or the times that a `PULSE` source leaves out |
+| any other name | the value of the source or resistor with that name, `X1.R1` in a subcircuit. A resistor keeps its `TC1` and `TC2` |
+
+- Case does not matter in the names, and numbers have the [suffixes](#numbers) of a netlist.
+- Every analysis has the values, also those of `.STEP`, `.TEMP`, `.MC`, `.WCASE`, `.OPTIMIZE` and `.CONTROL`. What such a line or command
+  itself sets, such as `alter` or `option`, comes later and counts.
+- A name that is given twice, a value that the setting cannot have, an element that the circuit does not have and a source with a waveform are
+  errors with exit code 2. A time without a transient analysis gives a warning.
+- These are the settings and elements that [another program can change during a run](RUN_CONTROL.md#settings-during-a-run).
 
 ## Environment variables
 

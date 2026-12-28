@@ -307,6 +307,7 @@ add_library(kirimaspice_lib STATIC
     src/parser/directives.cpp
     src/parser/element_words.cpp  # Which words of a line are its nodes and its model
     src/parser/elements.cpp
+    src/parser/given_values.cpp  # Values in place of those of the netlist (--set)
     src/parser/inspect.cpp  # The circuit as JSON for another program (docs/INSPECT.md)
     src/parser/model_alterations.cpp  # The .MODEL cards after altermod
     src/parser/netlist_text.cpp

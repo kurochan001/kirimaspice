@@ -17,6 +17,7 @@
 #include "kirimaspice/devices/igbt.hpp"
 #include "kirimaspice/devices/mesfet_defaults.hpp"
 #include <boost/graph/adjacency_list.hpp>
+#include <functional>
 #include <string>
 #include <vector>
 #include <unordered_map>
@@ -1304,6 +1305,9 @@ public:
     /// @throws std::runtime_error if circular reference detected or expansion fails
     void expand_all_subcircuits();
 
+    /// What expand_all_subcircuits does with the whole circuit at its end
+    void after_expansion(std::function<void(CircuitGraph&)> change) { after_expansion_ = std::move(change); }
+
     /// Connect a capacitor of this capacitance [F] from every node of the
     /// netlist to ground (.OPTIONS CSHUNT, as in ngspice), named
     /// cshunt#<node>; none for 0. The nodes that subcircuits add get theirs
@@ -1357,6 +1361,7 @@ private:
     std::unique_ptr<SubcircuitRegistry> subcircuits_;      ///< Subcircuit registry
     const SimulationConfig* config_;                       ///< Simulation config (for model parameter access)
     std::shared_ptr<SubcircuitLineReader> subcircuit_line_reader_;  ///< Reads subcircuit body lines
+    std::function<void(CircuitGraph&)> after_expansion_;
 
     std::shared_ptr<devices::Device> named_by(const devices::Device& device, const std::string& name) const;
 };
