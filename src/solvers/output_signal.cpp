@@ -138,8 +138,9 @@ std::shared_ptr<const ComputedWaveform> computed_waveform(const ComputedWaveform
 /// `text` with each @<device>[<value>] as v(@<device>[<value>]), so that the
 /// expression reads it as it reads the voltage of a node
 static std::string with_device_values(const std::string& text) {
-    static const std::regex value(R"(([vViI]\(\s*)?(@[^@\[\]\s(),]+\[[A-Za-z]+\])(\s*\))?)");
-    return std::regex_replace(text, value, "v($2)");
+    // v( and ) are taken together or not at all: in abs(@d1[gd]) the bracket is that of abs
+    static const std::regex value(R"(\b[vViI]\(\s*(@[^@\[\]\s(),]+\[[A-Za-z]+\])\s*\)|(@[^@\[\]\s(),]+\[[A-Za-z]+\]))");
+    return std::regex_replace(text, value, "v($1$2)");
 }
 
 WaveformExpression::WaveformExpression(const std::string& text, const circuit::CircuitGraph& circuit,

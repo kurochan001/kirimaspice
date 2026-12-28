@@ -53,6 +53,21 @@ TEST(DeviceValueSignals, TransconductanceInASweep) {
     }
 }
 
+// In a function the bracket behind the value is that of the function, however v() stands
+TEST(DeviceValueSignals, InsideAFunction) {
+    const auto parsed = read("V1 a 0 1\nR1 a b 1k\nD1 b 0 dd\n.model dd d(is=1f)\n.dc V1 1 2 1\n.print dc @d1[gd]\n");
+    const auto result = sweep(parsed);
+    const auto gd = solvers::waveform_signal(*parsed.circuit, "@d1[gd]");
+    ASSERT_TRUE(gd);
+    for (const std::string text : {"abs(@d1[gd])", "abs( @d1[gd] )", "abs(v(@d1[gd]))", "max(@d1[gd],v( @d1[gd] ))",
+                                   "(@d1[gd])", "sqrt(@d1[gd]*@d1[gd])", "abs(-@d1[gd])"}) {
+        solvers::WaveformExpression expression(text, *parsed.circuit, {}, {});
+        for (const auto& point : result.points) {
+            EXPECT_DOUBLE_EQ(expression.value_at(point), gd->value_at(point)) << text;
+        }
+    }
+}
+
 // Each point of a sweep of the temperature has the values of its own
 // temperature, though the devices go back to that of the netlist after it: a
 // diode with a current I has gd = I/(n Vt)

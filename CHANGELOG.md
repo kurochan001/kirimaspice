@@ -27,6 +27,7 @@
 - **`.MEASURE ... FIND` at a computed point gives exactly the value of that point.** Beside a much larger value a small one was lost: a diode's
   reverse current of 10 fA came out as 0 after a point with 618 A.
 - **`v(0)` can be measured:** it is 0 in `.MEASURE`, as in `.PRINT`. The measure failed with "no signal".
+- **A value of a device can stand in a function:** `par('abs(@d1[gd])')` was refused for its brackets.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the
