@@ -53,6 +53,8 @@ C1 out 0 1n
 
 ## 状態
 
+以下は既定の動作です。ステップの再試行は、ホストが明示的に有効にした場合だけ使えます。
+
 ```mermaid
 stateDiagram-v2
   [*] --> pausing: プログラムの開始
@@ -169,6 +171,79 @@ stateDiagram-v2
 | `UNKNOWN_METHOD` | そのメソッドはない |
 | `INVALID_PARAMS` | 知らないパラメーター、またはメソッドが受け付けない値 |
 | `NO_TRANSIENT` | 過渡解析の実行中でも一時停止中でもないときの `get` や `set` |
+
+## 収束しなかった過渡ステップを試し直す
+
+**v0.0.5 より後の開発版で使えます。** `kirimaspice.control/1` の任意の拡張 `retryStep/1` です。
+通常の制御、バッチ、C API、[実行結果](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/RUN_RESULT.ja.md)の形式は変えません。
+
+### 利用を申し込む
+
+1. ホストは最初の `run` または `step` を送る前に、引数なしで `hello` を送ります。開始のイベントが先に来ても受け取ります。
+   応答の `schema` が `kirimaspice.control/1` で、`result.extensions["retryStep/1"]` があれば利用できます。
+   値は `{"enabled":false,"settings":["ITL4","RELTOL","ABSTOL","VNTOL"]}` です。型は従来の `result.settings` に従います。
+   この段階では従来の `methods` のままです。項目がなければ従来どおり続けます。
+2. 利用するホストだけが `{"id":2,"method":"hello","params":{"enable":["retryStep/1"]}}` を送ります。
+   通常の応答で同じ拡張の `enabled` が `true` になり、`methods` に `retry` が加わります。これを確かめてから先に進めます。
+   `hello` 自体は実行を進めません。開始時に停止したい場合は `run` を送りません。
+3. 有効化はこのプロセスの全過渡解析で有効です。同じ申し込みは何度でも同じ結果です。引数なしの `hello` で解除されません。
+   未知の指定は `INVALID_PARAMS`、最初の `run` または `step` を受理した後での初回の申し込みは `INVALID_STATE` です。
+   有効化前の `retry` は `UNKNOWN_METHOD` です。未対応なら新しい要求を送らず、失敗時も自動で終了します。
+
+### 失敗時の一時停止
+
+対象は制御できる過渡解析で、初期点の確定後に通常の回復手段を使い切り、最後の試行が Newton 反復上限
+（`ITL4`）に達したときです。固定刻みと可変刻みの両方に適用します。途中の再計算、初期動作点、
+`.op`、`ITL5`、特異行列、数値エラー、局所打ち切り誤差や刻みの限界だけによる失敗には適用しません。
+
+```text
+< {"event":"paused","reason":"nonconvergence","analysis":"tran","plot":0,"time":9.999996185302734e-10,"points":13,"failureId":"f1","canRetry":false,"nonconvergence":{"analysis":"tran","phase":"step","time":9.999996185302734e-10,"dt":1e-15,"nodes":["a"]}}
+> {"id":4,"method":"set","params":{"failureId":"f1","settings":{"ITL4":50}}}
+< {"id":4,"result":{"state":"paused","failureId":"f1","canRetry":true,"time":9.999996185302734e-10,"points":13,"changes":[{"setting":"ITL4","old":1,"new":50}],"restart":false}}
+> {"id":5,"method":"retry","params":{"failureId":"f1"}}
+< {"id":5,"result":{"state":"running","retryOf":"f1"}}
+< {"event":"paused","reason":"step","retryOf":"f1","time":1.0000006185302733e-9,"points":14}
+```
+
+最後の行は元の幅で点が確定した場合の例です。失敗時は次のように扱います。
+
+- 失敗した試行を取り消し、確定済みの raw を書き出してから停止を知らせます。`time` は直前の確定時刻、
+  `points` は保存済みの点数で、記録開始前は 0 です。`plot` は従来と同じ条件でだけ付きます。
+  失敗した点を追加せず、既存の点も書き換えません。`until` と `count` は通常の一時停止と同じく解除します。
+- `failureId` はプロセス内で再利用しない 1〜64 文字の ASCII 英数字です。要求の `id` とは別です。
+  `status` は待機中、通常の項目と `state:"paused"`、同じ理由、識別子、`canRetry`、診断、利用できれば入力一覧を返します。
+- `nonconvergence` は実行中だけの診断です。[最終結果](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/RUN_RESULT.ja.md)の `tran`、`step` と同じ規則で
+  時刻、幅、ノードを渡します。内側の `time` は外側と同じ値です。`dt` は最後に失敗したステップの幅です。
+  可変刻みの誤差推定で試す半ステップは数えません。該当する場合は診断内に `step` と `temperature` を入れます。
+  ノードは最大 3 件で、実行中に限り候補がなければ空配列です。失敗した原因とは断定しません。
+- 任意の `files` は、解析が実際に読んだ全入力のパスと SHA-256 を実行結果と同じ配列で示します。
+  完全な一覧がない、1,000 件を超える、または配列の UTF-8 表現が 512 KiB を超える場合は全体を省きます。
+  1 行は 1 MiB までとします。省略が必要な長いノード名は途中で切らずに除きます。
+- この停止だけでは最終エラーを出さず、`completed` も `finished` も送りません。`--result` のファイルは終了時まで初期状態のままです。
+
+### 変更と再試行
+
+- `hello`、`status`、`get`、`pace`、`finish` は従来どおりです。`pause` は停止したままです。
+  この停止中だけ `run` と `step` は `INVALID_STATE` です。
+  有効化後の `status` は再試行の受理から次の停止を抜けるまで `retryOf` も返します。
+  これにより、要求の応答を待ち切れなかった場合も、再試行中か停止済みかを確認できます。
+- この停止中の `set` は `failureId` と `settings` を取ります。変更できるのは拡張が示す Newton 反復の上限と許容誤差だけです。
+  通常の値の検査と一括適用を使い、刻み、積分法、素子などを含む組は丸ごと拒否します。
+  値はすぐに `get` に反映され、この過渡解析の終わりまで有効です。`restart` は `false` です。
+  `canRetry` は直近の失敗時と現在で許可された設定に差があるときだけ `true` です。元に戻せば `false` です。
+- `retry` は `failureId` だけを取ります。`canRetry:false` なら `NO_CHANGE` です。受理すると識別子を消費し、
+  計算の前に `state:"running"` と `retryOf` を返します。この応答は収束を保証しません。
+  必須項目の欠落や形式違反は `INVALID_PARAMS`、過去または別の失敗の識別子は `STALE_FAILURE` です。
+  失敗待ち以外での識別子付き `set` や `retry` も `STALE_FAILURE` です。拒否しても状態は変わりません。
+- 最初に、直前の確定解、素子状態、積分履歴、次数、予測、乱数位置と折れ点を復元した状態から、
+  最後に失敗した試行と同じ時刻、同じ幅、同じ公式で試します。丸めた表示値から再構成しません。
+  同じ試行が再び反復上限に達したら、使い切った自動回復を最初から繰り返さず、新しい識別子で停止します。
+  収束しても誤差やスイッチの規則が要求する刻みの調整は守ります。無理に元の終点を確定しません。
+- 最初の 1 ステップが確定すると、実際の `time` と `points` で `paused`（`reason:"step"`）を 1 回送り、
+  通常の一時停止に戻ります。記録前のステップも数えます。最後の点でも、続行の `run` を待ちます。
+  再失敗時の一時停止にも、成功時と同じく `retryOf` に消費した識別子を入れます。対象外のエラーは通常どおり終了します。
+- `finish` と入力の終了は確定点まで残し、従来どおり `finished` の `reason:"request"`、終了コード 0 です。
+  出力に失敗した場合は従来のエラー処理に従います。正常終了や中止で最終結果に `nonconvergence` は残りません。
 
 ## 伸びていく波形
 

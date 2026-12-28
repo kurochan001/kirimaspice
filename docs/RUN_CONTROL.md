@@ -55,6 +55,8 @@ The `settings` of `hello` are [below](#settings-during-a-run). At each `paused`,
 
 ## States
 
+The following behavior is the default. Retrying a step requires explicit opt-in.
+
 ```mermaid
 stateDiagram-v2
   [*] --> pausing: the program starts
@@ -173,6 +175,84 @@ A request that is refused changes nothing, and the run stays as it is.
 | `UNKNOWN_METHOD` | there is no such method |
 | `INVALID_PARAMS` | an unknown parameter, or a value that the method cannot take |
 | `NO_TRANSIENT` | `get` or `set` while no transient runs or is paused |
+
+## Retrying a transient step that did not converge
+
+**Available in the development version after v0.0.5.** The optional extension `retryStep/1` to `kirimaspice.control/1`
+leaves ordinary control, batch runs, the C API and the [result format](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/RUN_RESULT.md) unchanged.
+
+### Opting in
+
+1. Before the first `run` or `step`, send `hello` without parameters. Accept startup events even before its reply.
+   Look for `schema` equal to `kirimaspice.control/1` and `result.extensions["retryStep/1"]` in the reply.
+   Its value is `{"enabled":false,"settings":["ITL4","RELTOL","ABSTOL","VNTOL"]}`. The types are in the usual
+   `result.settings`. The original `methods` list still applies. If the extension is absent, continue as before.
+2. Only a host that wants to use it sends `{"id":2,"method":"hello","params":{"enable":["retryStep/1"]}}`.
+   Check that the usual reply gives `enabled` as `true` for this extension and includes `retry` in `methods` before proceeding.
+   Neither `hello` starts a run. Omit `run` to stay paused at the start.
+3. Enabling applies to every transient in this process. Repeating it has the same effect. A plain `hello` never disables it.
+   Unknown options give `INVALID_PARAMS`. A first opt-in after accepting `run` or `step` gives `INVALID_STATE`.
+   Before opt-in, `retry` gives `UNKNOWN_METHOD`. Without support the host sends no new requests and a failure still ends the run.
+
+### Pausing on failure
+
+Pause only in a controllable transient after its initial point, when the usual means of recovery are exhausted
+and the final trial reached the Newton iteration limit (`ITL4`). Both fixed and adaptive steps qualify.
+Exclude internal retries, initial bias, `.op`, `ITL5`, singular matrices, numerical errors and failures due
+solely to local truncation error or step size limits.
+
+```text
+< {"event":"paused","reason":"nonconvergence","analysis":"tran","plot":0,"time":9.999996185302734e-10,"points":13,"failureId":"f1","canRetry":false,"nonconvergence":{"analysis":"tran","phase":"step","time":9.999996185302734e-10,"dt":1e-15,"nodes":["a"]}}
+> {"id":4,"method":"set","params":{"failureId":"f1","settings":{"ITL4":50}}}
+< {"id":4,"result":{"state":"paused","failureId":"f1","canRetry":true,"time":9.999996185302734e-10,"points":13,"changes":[{"setting":"ITL4","old":1,"new":50}],"restart":false}}
+> {"id":5,"method":"retry","params":{"failureId":"f1"}}
+< {"id":5,"result":{"state":"running","retryOf":"f1"}}
+< {"event":"paused","reason":"step","retryOf":"f1","time":1.0000006185302733e-9,"points":14}
+```
+
+The last line illustrates acceptance at the original width.
+
+- Undo the failed trial and flush the accepted raw data before announcing the pause. `time` is the last accepted
+  time and `points` the number stored, zero before recording begins. Include `plot` under the usual conditions.
+  Neither append a failed point nor rewrite an accepted one. Clear `until` and `count` as for an ordinary pause.
+- `failureId` is a string of 1 to 64 ASCII letters or digits, never reused in this process. It is separate from the request `id`.
+  During the pause, `status` returns the usual fields with `state:"paused"`, the same reason, identifier, `canRetry`,
+  diagnostic and input list when available.
+- `nonconvergence` is a live diagnostic. Use the [result](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/RUN_RESULT.md) rules for `tran`, `step`,
+  times, width and node names. Both copies of `time` agree. `dt` is the width of the last failed step.
+  Half steps used to estimate the error do not count. Include `step` and `temperature` within the diagnostic
+  where applicable. Give up to three node names. Only here may the list be empty. A name does not establish the cause.
+- Optional `files` identifies all inputs actually read, with paths and SHA-256 as in the result.
+  Omit the whole list if incomplete, longer than 1,000 entries or over 512 KiB as a UTF-8 JSON array.
+  Keep each line within 1 MiB. Omit overly long node names rather than shortening them.
+- The pause alone produces no final error, `completed` or `finished`. The file of `--result` stays in its initial form until the end.
+
+### Changing settings and retrying
+
+- `hello`, `status`, `get`, `pace` and `finish` work as before. `pause` leaves the run paused.
+  Only in this pause do `run` and `step` give `INVALID_STATE`.
+  After opt-in, `status` also gives `retryOf` from acceptance of a retry until leaving the following pause.
+  A host that timed out waiting for a reply can then tell whether the retry is running or paused.
+- In this pause `set` takes `failureId` and `settings`. Only the Newton limit and tolerances named by the extension
+  may change. Apply the usual value checks and atomicity. Refuse the whole group if it includes step size, method,
+  elements or anything else. `get` immediately reflects the changes, which last to the end of this transient.
+  `restart` is `false`. `canRetry` is true only while the allowed settings differ from those at the latest failure.
+  Reverting them makes it false.
+- `retry` takes only `failureId`. With `canRetry:false` it gives `NO_CHANGE`. On acceptance, consume the identifier
+  and return `state:"running"` and `retryOf` before computing. This answer does not establish convergence.
+  Missing or malformed fields give `INVALID_PARAMS`, an old or mismatched identifier gives `STALE_FAILURE`.
+  Outside this pause a `set` with an identifier or a `retry` also gives `STALE_FAILURE`. Refusal changes nothing.
+- Start the first trial from the restored accepted solution, device state, integration history, order,
+  predictor, random sequence position and breakpoints. Use the exact time, width and formula of the final failed trial.
+  Never reconstruct them from displayed values. If this trial again reaches the Newton limit, pause with a new
+  identifier without resetting the exhausted automatic retries. Even if it converges, respect any step adjustments
+  required by error control or switching. Never force acceptance of the original endpoint.
+- On the first accepted step, send one `paused` with `reason:"step"` and the actual `time` and `points` and return
+  to an ordinary pause. A step before recording starts counts. Even at the last point wait for `run` to continue.
+  Both a success pause and another failure pause carry the consumed identifier in `retryOf`.
+  Other errors still end the run as usual.
+- `finish` and end of input leave the accepted points intact and give `finished` with `reason:"request"` and exit 0.
+  The usual error handling applies to failed writes. Neither success nor cancellation leaves `nonconvergence` in the result.
 
 ## The waveforms while they grow
 
