@@ -1530,6 +1530,7 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
 
     if (dc_status != ConvergenceStatus::SUCCESS) {
         spdlog::error("Failed to solve DC operating point for initial conditions");
+        result.stats.unsettled_rows = std::move(dc_stats.unsettled_rows);
         result.status = dc_status;
         return false;
     }
@@ -1652,6 +1653,10 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
                     spdlog::error("Timestep {} failed (t={}, dt={:.3e}) after {} attempts: status={}{}",
                                  step_count + 1, t, dt_attempt, attempt + 1, static_cast<int>(status),
                                  describe_unsettled_nodes(solution, accepted_dt));
+                    if (status == ConvergenceStatus::MAX_ITERATIONS) {
+                        result.stats.unsettled_rows = unsettled_nodes_;
+                        result.failed_step.emplace(t, accepted_dt);
+                    }
                     result.status = status;
                     return;
                 }
@@ -1825,6 +1830,8 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
             } else if (status == ConvergenceStatus::NUMERICAL_ERROR) {
                 cause = "numerical error in linear solve: " + lin_solver_->last_error();
             } else {
+                result.stats.unsettled_rows = unsettled_nodes_;
+                result.failed_step.emplace(t, dt_attempt);
                 cause = fmt::format("Newton iteration limit (ITL4={}) reached{}", config_.transient.max_iterations,
                                     describe_unsettled_nodes(solution, dt_attempt));
             }

@@ -2560,20 +2560,38 @@ void CircuitGraph::set_node_shunt_capacitance(Real capacitance) {
     add_node_shunts();
 }
 
-void CircuitGraph::add_node_shunts() {
-    if (!(node_shunt_capacitance_ > 0.0)) return;
-    // Behind a probe of a current lies the net before it, which has its capacitor
+std::set<NodeId> CircuitGraph::behind_probes() const {
     std::set<NodeId> behind;
     for (const auto& source : voltage_sources_) {
         if (is_probe(source->name())) behind.insert(source->nodes().at(1));
     }
-    const auto is_internal = [&](const std::string& node) {
-        const auto separator = node.rfind('#');
-        return separator != std::string::npos && device_map_.contains(device_key(node.substr(0, separator)));
-    };
+    return behind;
+}
+
+bool CircuitGraph::is_internal_node(const std::string& node) const {
+    const auto separator = node.rfind('#');
+    return separator != std::string::npos && device_map_.contains(device_key(node.substr(0, separator)));
+}
+
+std::vector<std::string> CircuitGraph::netlist_nodes(const std::vector<std::uint32_t>& rows, std::size_t limit) const {
+    std::vector<std::string> names;
+    const auto behind = behind_probes();
+    for (const auto row : rows) {
+        if (names.size() == limit) break;
+        if (row >= num_nodes() - 1 || behind.contains(row + 1)) continue;
+        const auto& node = node_names_.at(row + 1);
+        if (!is_internal_node(node)) names.push_back(node);
+    }
+    return names;
+}
+
+void CircuitGraph::add_node_shunts() {
+    if (!(node_shunt_capacitance_ > 0.0)) return;
+    // Behind a probe of a current lies the net before it, which has its capacitor
+    const auto behind = behind_probes();
     for (; num_shunted_nodes_ < node_names_.size(); ++num_shunted_nodes_) {
         const std::string node = node_names_[num_shunted_nodes_];
-        if (!is_internal(node) && !behind.contains(get_node_id(node))) add_capacitor("cshunt#" + node, node, "0", node_shunt_capacitance_);
+        if (!is_internal_node(node) && !behind.contains(get_node_id(node))) add_capacitor("cshunt#" + node, node, "0", node_shunt_capacitance_);
     }
 }
 

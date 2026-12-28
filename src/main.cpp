@@ -755,6 +755,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     const auto run_op = [&](std::size_t position) {
         const auto result = result_of(order[position]);
         if (result.status != ConvergenceStatus::SUCCESS) {
+            if (files.result && result.status == ConvergenceStatus::MAX_ITERATIONS) {
+                const auto& op = std::get<solvers::RequestedAnalysis::OperatingPoint>(result.values);
+                files.result->nonconvergence("op", circuit->netlist_nodes(op.stats.unsettled_rows, 3));
+            }
             spdlog::error("DC analysis failed to converge");
             return false;
         }
@@ -989,6 +993,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
         auto computed = result_of(request);
         if (computed.status != ConvergenceStatus::SUCCESS) {
+            if (files.result && computed.status == ConvergenceStatus::MAX_ITERATIONS) {
+                const auto& tran = std::get<solvers::TransientResult>(computed.values);
+                files.result->nonconvergence("tran", circuit->netlist_nodes(tran.stats.unsettled_rows, 3), tran.failed_step);
+            }
             spdlog::error("Transient analysis failed");
             return false;
         }

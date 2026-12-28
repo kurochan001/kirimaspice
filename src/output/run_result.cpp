@@ -78,11 +78,27 @@ void RunResult::measured(const std::string& analysis, const std::vector<MeasureR
     }
 }
 
+void RunResult::nonconvergence(const std::string& analysis, const std::vector<std::string>& nodes,
+                               std::optional<std::pair<Real, Real>> failed_step) {
+    if (nodes.empty()) return;
+    Json failure = {{"analysis", analysis}, {"phase", failed_step ? "step" : "bias"}, {"nodes", nodes}};
+    if (failed_step) {
+        const auto [time, dt] = *failed_step;
+        if (!std::isfinite(time) || time < 0 || !std::isfinite(dt) || dt <= 0) return;
+        failure["time"] = time;
+        failure["dt"] = dt;
+    }
+    if (!document_->step.is_null()) failure["step"] = document_->step;
+    if (!document_->temperature.is_null()) failure["temperature"] = document_->temperature;
+    document_->json["nonconvergence"] = std::move(failure);
+}
+
 void RunResult::message(const std::string& level, const std::string& text) {
     document_->json["messages"].push_back({{"level", level}, {"text", text}});
 }
 
 void RunResult::finish(int exit_code) {
+    if (exit_code != 1) document_->json.erase("nonconvergence");
     document_->json["exitCode"] = exit_code;
     write();
 }

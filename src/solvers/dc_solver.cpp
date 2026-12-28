@@ -308,7 +308,6 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
     }
     Real dynamic_prev_residual = std::numeric_limits<Real>::infinity();
     std::uint32_t dynamic_stall_counter = 0;
-    std::vector<std::uint32_t> unsettled;  // After the last iteration
 
     // Newton-Raphson iteration
     for (std::uint32_t iter = 0; iter < config_.dc.max_iterations; ++iter) {
@@ -463,7 +462,7 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
         }
 
         if (iter + 1 == config_.dc.max_iterations) {
-            unsettled = unsettled_nodes(x_new, x_old, mna_.num_nodes, config_.dc.reltol, config_.dc.vntol);
+            stats.unsettled_rows = unsettled_nodes(x_new, x_old, mna_.num_nodes, config_.dc.reltol, config_.dc.vntol);
         }
 
         // Update for next iteration
@@ -476,7 +475,7 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
     stats.total_time_seconds = elapsed.count();
 
     std::vector<std::string> names;
-    for (const std::uint32_t row : unsettled | std::views::take(3)) names.push_back(circuit_.unknown_name(row));
+    for (const std::uint32_t row : stats.unsettled_rows | std::views::take(3)) names.push_back(circuit_.unknown_name(row));
     spdlog::warn("DC analysis failed to converge after {} iterations{}", config_.dc.max_iterations,
                  names.empty() ? "" : fmt::format("; {} changed most in the last iteration", fmt::join(names, ", ")));
 
@@ -687,10 +686,11 @@ ConvergenceStatus DCSolver::solve_by_newton(DenseVector& solution, SolverStats& 
 
     auto status = solve_standard(solution, stats);
     if (status != ConvergenceStatus::SUCCESS && config_.dc.enable_pseudo_transient) {
+        // If this aid fails we return the original Newton failure.
+        auto rows = std::move(stats.unsettled_rows);
         auto fallback = solve_with_pseudo_transient(solution, stats);
-        if (fallback == ConvergenceStatus::SUCCESS) {
-            return fallback;
-        }
+        if (fallback == ConvergenceStatus::SUCCESS) return fallback;
+        stats.unsettled_rows = std::move(rows);
     }
 
     return status;
@@ -906,6 +906,7 @@ ConvergenceStatus DCSolver::solve_with_source_stepping(DenseVector& solution, So
         std::uint32_t max_iter = (config_.dc.source_stepping_max_iterations > 0)
                                 ? config_.dc.source_stepping_max_iterations
                                 : config_.dc.max_iterations;
+        stats.unsettled_rows.clear();
         bool step_converged = false;
         for (std::uint32_t iter = 0; iter < max_iter; ++iter) {
             stats.total_iterations++;
@@ -978,7 +979,9 @@ ConvergenceStatus DCSolver::solve_with_source_stepping(DenseVector& solution, So
                 break;
             }
 
-            // Update for next iteration
+            if (iter + 1 == max_iter) {
+                stats.unsettled_rows = unsettled_nodes(x_new, x_old, mna_.num_nodes, config_.dc.reltol, config_.dc.vntol);
+            }
             x_old = x_new;
         }
 
@@ -1073,6 +1076,7 @@ ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, Solv
         std::uint32_t max_iter = (config_.dc.source_stepping_max_iterations > 0)
                                 ? config_.dc.source_stepping_max_iterations
                                 : config_.dc.max_iterations;
+        stats.unsettled_rows.clear();
         bool step_converged = false;
         for (std::uint32_t iter = 0; iter < max_iter; ++iter) {
             stats.total_iterations++;
@@ -1144,7 +1148,9 @@ ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, Solv
                 break;
             }
 
-            // Update for next iteration
+            if (iter + 1 == max_iter) {
+                stats.unsettled_rows = unsettled_nodes(x_new, x_old, mna_.num_nodes, config_.dc.reltol, config_.dc.vntol);
+            }
             x_old = x_new;
         }
 
@@ -1177,6 +1183,7 @@ ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, Solv
         stats.linear_solves += final_stats.linear_solves;
         stats.function_evals += final_stats.function_evals;
         if (final_status != ConvergenceStatus::SUCCESS) {
+            stats.unsettled_rows = std::move(final_stats.unsettled_rows);
             spdlog::warn("Gmin Stepping: the solve without the extra gmin did not converge");
             return final_status;
         }
@@ -1270,6 +1277,7 @@ ConvergenceStatus DCSolver::solve_with_pseudo_transient(DenseVector& solution, S
         stats.jacobian_evals += step.jacobian_evals;
         stats.linear_solves += step.linear_solves;
         stats.function_evals += step.function_evals;
+        stats.unsettled_rows = std::move(step.unsettled_rows);
         const bool converged = status == ConvergenceStatus::SUCCESS;
         spdlog::debug("Pseudo-transient: step {} at C/h={:.3e} S {} in {} iterations", steps, hold,
                       converged ? "converged" : "failed", step.total_iterations);

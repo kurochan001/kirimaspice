@@ -1353,6 +1353,8 @@ struct SolverStats {
     std::uint64_t linear_solves = 0;
     std::uint32_t timestep_rejects = 0;
     Real total_time_seconds = 0.0;
+    /// Voltage rows outside tolerance at the Newton limit, in decreasing order of change.
+    std::vector<std::uint32_t> unsettled_rows{};
 };
 
 /// Noise source representation

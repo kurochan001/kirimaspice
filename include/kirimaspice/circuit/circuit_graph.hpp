@@ -112,6 +112,9 @@ public:
     /// Get all node names
     std::vector<std::string> get_node_names() const;
 
+    /// Names of up to limit voltage rows, omitting device and probe internals.
+    std::vector<std::string> netlist_nodes(const std::vector<std::uint32_t>& rows, std::size_t limit) const;
+
     /// The unknowns of the modified nodal equations: the nodes other than
     /// ground, then the branch currents of get_voltage_sources() in order
     std::uint32_t num_unknowns() const;
@@ -1319,6 +1322,8 @@ private:
     /// The capacitors of set_node_shunt_capacitance for the nodes added since
     /// the last call
     void add_node_shunts();
+    std::set<NodeId> behind_probes() const;
+    bool is_internal_node(const std::string& node) const;
 
     std::vector<std::string> bridge_names_;
     /// Every device enters the circuit here. Its name must not be in use, as

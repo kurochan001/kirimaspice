@@ -69,6 +69,8 @@ struct TransientResult {
     SolverStats stats;
     ConvergenceStatus status;
     bool fourier_failed = false;  ///< A .FOUR signal failed after the transient succeeded.
+    /// Last accepted time and width of the failed trial, absent for the initial bias.
+    std::optional<std::pair<Real, Real>> failed_step{};
 };
 
 /// The Fourier analysis of each signal of .FOUR over the last period of a

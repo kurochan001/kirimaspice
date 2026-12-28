@@ -40,6 +40,10 @@ public:
     /// for those of several; and the outer source of a nested sweep
     void measured(const std::string& analysis, const std::vector<MeasureResult>& measures, const std::string& outer_source = "");
 
+    /// The final failure, including the last accepted time and trial width for a transient step.
+    void nonconvergence(const std::string& analysis, const std::vector<std::string>& nodes,
+                        std::optional<std::pair<Real, Real>> failed_step = std::nullopt);
+
     /// A message on standard error, `warning` or `error`
     void message(const std::string& level, const std::string& text);
 

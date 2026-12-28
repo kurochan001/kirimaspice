@@ -116,6 +116,11 @@ add_test(NAME cli_run_result
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_nonconvergence
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_nonconvergence.py
+        $<TARGET_FILE:kirimaspice>
+)
+
 add_test(NAME cli_control_option
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_control_option.py
         --binary $<TARGET_FILE:kirimaspice>
