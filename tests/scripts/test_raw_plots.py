@@ -1,0 +1,96 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 The kirimaspice Authors
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+"""The plots of --raw-out and --raw-binary-out hold the same: the two
+plots of a noise analysis, with the names of ngspice-47 (run 2026-12-28)."""
+import argparse
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+
+BINARY = None
+
+
+def plots(path):
+    """[(name of the plot, {variable: (quantity, values)})] of a raw file of real numbers"""
+    data, at, found = path.read_bytes(), 0, []
+    while data[at:].strip():
+        end = min(k for k in (data.find(mark, at) for mark in (b"\nBinary:\n", b"\nValues:\n")) if k >= 0)
+        head, variables = data[at:end].decode().split("\nVariables:\n")
+        fields = dict(line.split(": ", 1) for line in head.strip().splitlines())
+        names = [line.split("\t")[1:4] for line in variables.splitlines()]
+        points, width = int(fields["No. Points"]), len(names)
+        binary, at = data[end:].startswith(b"\nBinary:\n"), end + 9
+        if binary:
+            values = struct.unpack(f"={points * width}d", data[at:at + 8 * points * width])
+            at += 8 * points * width
+        else:
+            stop = data.find(b"\nTitle: ", at)
+            words = data[at:stop if stop >= 0 else len(data)].split()
+            values = [float(word) for k, word in enumerate(words) if k % (width + 1)]  # Without the numbers of the points
+            at = stop + 1 if stop >= 0 else len(data)
+        found.append((fields["Plotname"], {name: (quantity, list(values[k::width])) for k, (_, name, quantity) in enumerate(names)}))
+    return found
+
+
+class RawPlots(unittest.TestCase):
+    def both(self, deck):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "deck.cir").write_text(deck)
+            result = subprocess.run([str(BINARY), "deck.cir", "--raw-out", "a.raw", "--raw-binary-out", "b.raw"],
+                                    cwd=directory, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            return plots(directory / "a.raw"), plots(directory / "b.raw")
+
+    # Two noisy resistors into 1 nF: 4kT(R1 || R2)/(1 + (2 pi f (R1 || R2) C)^2) V^2/Hz
+    NOISE = "t\nV1 in 0 DC 0 AC 1\nR1 in b 1k\nR2 b 0 2k\nC1 b 0 1n\n.save v(b)\n.options temp=27\n"
+
+    def test_the_two_plots_of_a_noise(self):
+        for found in self.both(self.NOISE + ".op\n.noise v(b) V1 dec 2 1k 100k\n.end\n"):
+            self.assertEqual([name for name, _ in found], ["DC Operating Point", "Noise Spectral Density Curves", "Integrated Noise"])
+            self.assertEqual({k: v[0] for k, v in found[1][1].items()},
+                             {"frequency": "frequency", "onoise_spectrum": "voltage-density", "inoise_spectrum": "voltage-density"})
+            density = {name: values for name, (_, values) in found[1][1].items()}
+            self.assertEqual(len(density["frequency"]), 5)
+            together = 4 * 1.380649e-23 * 300.15 * 2000 / 3
+            for f, output, referred in zip(*density.values()):
+                gain = 2 / 3 / math.hypot(1, 2 * math.pi * f * 2000 / 3 * 1e-9)
+                expected = math.sqrt(together) / math.hypot(1, 2 * math.pi * f * 2000 / 3 * 1e-9)
+                self.assertAlmostEqual(output / expected, 1, delta=1e-5)
+                self.assertAlmostEqual(referred / (expected / gain), 1, delta=1e-5)
+            self.assertEqual({k: v[0] for k, v in found[2][1].items()}, {"v(onoise_total)": "voltage", "v(inoise_total)": "voltage"})
+            # The input-referred noise is white here
+            [total] = found[2][1]["v(inoise_total)"][1]
+            self.assertAlmostEqual(total / math.sqrt(together * 1.5**2 * 99e3), 1, delta=1e-5)
+
+    def test_the_parts_of_a_noise_and_the_plots_of_a_step(self):
+        deck = self.NOISE.replace("R1 in b 1k", "R1 in b {r}") + ".step param r list 1k 2k\n.noise v(b) V1 dec 2 1k 100k 1\n.end\n"
+        for found in self.both(deck):
+            self.assertEqual([name for name, _ in found], ["Noise Spectral Density Curves", "Integrated Noise"] * 2)
+            for _, signals in found[::2]:
+                self.assertEqual(set(signals), {"frequency", "onoise_spectrum", "inoise_spectrum", "onoise_r1", "onoise_r1_thermal",
+                                                "onoise_r2", "onoise_r2_thermal"})
+                for whole, first, second in zip(*(signals[name][1] for name in ("onoise_spectrum", "onoise_r1", "onoise_r2"))):
+                    self.assertAlmostEqual(math.hypot(first, second) / whole, 1, delta=1e-12)
+            for _, signals in found[1::2]:
+                self.assertIn("v(inoise_total_r2_thermal)", signals)
+
+    def test_a_current_source_as_the_input(self):
+        deck = "t\nI1 0 b AC 1\nR1 b 0 1k\n.noise v(b) I1 lin 1 1k 1k\n.end\n"
+        for found in self.both(deck):
+            self.assertEqual(found[0][1]["inoise_spectrum"][0], "current-density")
+            self.assertIn("i(inoise_total)", found[1][1])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", required=True)
+    args, rest = parser.parse_known_args()
+    BINARY = Path(args.binary).resolve()
+    unittest.main(argv=[sys.argv[0], *rest])

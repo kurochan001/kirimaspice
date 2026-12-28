@@ -2470,7 +2470,7 @@ function, sensitivity, transient, AC, S-parameters, distortion, noise. What each
 | AC | the table of `.PRINT AC`, then the measures of `.MEASURE AC` | — | — | — | always, named after `-o` or the netlist |
 | S-parameters | — (the results are in the [Touchstone file](#touchstone-sp)) | — | — | — | — |
 | distortion | the tables of `.PRINT DISTO` | — | — | — | — (always its own [CSV file](#distortion-csv)) |
-| noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | — | — | — | — |
+| noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | — | yes, two plots | — | — |
 
 The `PARAM` measures of several analyses come last.
 
@@ -3179,15 +3179,22 @@ and `Variables`, followed by `Values`.
 | Analysis | `Plotname` | Variables |
 | --- | --- | --- |
 | operating point | `DC Operating Point` | `v(<node>)`, then `i(<source>)` and the other [currents](#output-signals) the netlist names |
-| DC sweep | `DC Sweep` or `DC Sweep (2D)` | the swept source(s) (type `sweep`), `v(<node>)`, `i(<source>)` |
+| DC sweep | `DC Sweep` or, with two sources, `DC Sweep (2D)` | the swept source(s) (type `sweep`), `v(<node>)`, `i(<source>)` |
 | transient | `Transient Analysis` | `time`, `v(<node>)`, `i(<source>)` |
+| noise | `Noise Spectral Density Curves` | `frequency`, `onoise_spectrum`, `inoise_spectrum` |
+| | `Integrated Noise` | `v(onoise_total)` and `v(inoise_total)`, or `i(inoise_total)` for a current source as the input |
 
 The names of nodes and sources are in lower case, as ngspice-47 writes
 them (`v(out)`, `i(v1)`); a sweep variable keeps the source's name as
 written (`V1`). Ground (the node `0`) is not a variable. With `.SAVE`,
-the nodes and sources are those it names. Each analysis run appends one plot
-to the same file. Each point holds one value per variable, the first on the
+the nodes and sources are those it names. Each analysis run appends its plot
+to the same file, a noise analysis its two. Each point holds one value per variable, the first on the
 line with the point index.
+
+The plots of a noise analysis have the names and quantities (`voltage-density`) of ngspice-47 (run 2026-12-28), and with
+`<points per summary>` on the `.NOISE` line also the part of each element (`onoise_r1`, `onoise_r1_thermal`), without the kinds of
+noise that the element does not have here. `.SAVE` leaves them whole; ngspice-47 does not run the analysis when
+`.SAVE` names other signals only.
 
 ### SPICE3 raw, binary (`--raw-binary-out`)
 

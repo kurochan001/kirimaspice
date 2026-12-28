@@ -287,6 +287,18 @@ class FileTests(Case):
                                  ("started", "tran", 2, None), ("completed", "tran", 2, points[2]), ("started", "tran", 3, None),
                                  ("completed", "tran", 3, points[3]), ("started", "ac", None, None), ("completed", "ac", None, None)])
 
+    def test_the_plots_of_a_noise_analysis_are_counted(self):
+        text = netlist(RC.replace("V1 in 0", "V1 in 0 AC 1"), ".op\n.noise v(out) V1 dec 2 1k 1meg\n.noise v(out) V1 dec 5 1k 1meg")
+        printed = batch(self.other, text)
+        run = self.session(text, start=[("run", {})])
+        self.assertEqual(run.rest()[1], 0)
+        self.assertEqual(run.text(), printed)
+        self.assertEqual(plots(run.raw), plots(self.other / "x.raw"))
+        numbers = [(e["analysis"], e["plot"]) for e in run.events if e["event"] == "completed"]
+        self.assertEqual(numbers, [("op", 0), ("noise", 1), ("noise", 3)])
+        found = plots(run.raw)
+        self.assertEqual([(found[k][0], found[k][2]) for k in (1, 3)], [("Noise Spectral Density Curves", 7), ("Noise Spectral Density Curves", 16)])
+
     def test_long_results_come_in_parts(self):
         # A line longer than one part, with characters of three bytes
         word = "\u4e2d" * 30_000

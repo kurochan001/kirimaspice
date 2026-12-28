@@ -41,6 +41,11 @@ add_test(NAME cli_raw_names
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_raw_plots
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_raw_plots.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 add_test(NAME cli_analyses
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_cli_analyses.py
         --binary $<TARGET_FILE:kirimaspice>

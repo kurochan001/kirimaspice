@@ -218,6 +218,24 @@ static std::pair<std::string, std::string> raw_scale(const std::string& name) {
     return {name, own ? name : "notype"};
 }
 
+// The scale of a plot of results with names of their own, and what a raw file says of it
+static FileScale named_scale(const solvers::NamedResults& plot, const std::string& title) {
+    const bool complex = std::ranges::any_of(plot.signals, [](const auto& signal) { return signal->complex; });
+    if (plot.frequencies.empty()) return {plot.scale, {0.0}, {title, "", "", complex}};
+    const auto [name, quantity] = raw_scale(plot.scale);
+    return {plot.scale, plot.frequencies, {title, name, quantity, complex}};
+}
+
+// One of these results in a file
+static output::DataTable::Column named_column(const ComputedWaveform& result) {
+    output::DataTable::Column column{result.title, {}, {}, {}, result.quantity.empty() ? "notype" : result.quantity};
+    for (const auto& value : result.values) {
+        column.values.push_back(value.real());
+        if (result.complex) column.imaginary.push_back(value.imag());
+    }
+    return column;
+}
+
 // Why a command of the netlist may not write a file, or nothing when it may
 static std::optional<std::string> refused_file(const std::string& path, const OutputFiles& files) {
     if (const auto why = output::refused_data_file(path, files.netlist)) return why;
@@ -603,7 +621,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     // The plot that an analysis adds to the binary raw file
     const auto next_plot = [&](Kind kind) {
-        const bool has_plot = raw_binary_output_file && (kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN);
+        const bool has_plot = raw_binary_output_file && (kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::NOISE);
         return has_plot ? std::optional(raw_binary_plots) : std::nullopt;
     };
 
@@ -815,20 +833,30 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 continue;
             }
             const auto& plot = plots.at(file.part);
-            const bool complex = std::ranges::any_of(plot.signals, [](const auto& signal) { return signal->complex; });
-            const auto [scale_name, scale_quantity] = raw_scale(plot.scale);
-            FileScale scale{plot.scale, plot.frequencies, {titles.at(file.part), scale_name, scale_quantity, complex}};
-            if (plot.frequencies.empty()) scale = {plot.scale, {0.0}, {titles.at(file.part), "", "", complex}};
-            write_data_files({file}, request.waveforms, files, *circuit, saved_for(request), scale, [&](const std::string& signal) {
+            write_data_files({file}, request.waveforms, files, *circuit, saved_for(request), named_scale(plot, titles.at(file.part)),
+                             [&](const std::string& signal) {
                 const auto known = plot.find(signal);
                 if (!known) throw std::runtime_error("it is no result of the analysis");
-                output::DataTable::Column column{known->title, {}, {}, {}, known->quantity.empty() ? "notype" : known->quantity};
-                for (const auto& value : known->values) {
-                    column.values.push_back(value.real());
-                    if (known->complex) column.imaginary.push_back(value.imag());
-                }
-                return column;
+                return named_column(*known);
             });
+        }
+    };
+
+    // The plots of such results in the files of --raw-out and --raw-binary-out
+    const auto add_named_plots = [&](const AnalysisRequest& request, const solvers::RequestedAnalysis& result) {
+        if (!raw_output_file && !raw_binary_output_file) return;
+        const auto plots = solvers::named_results(*circuit, config, request, result);
+        const auto titles = solvers::plot_titles(config, control_sweeps, request);
+        for (std::size_t k = 0; k < plots.size(); ++k) {
+            const auto scale = named_scale(plots[k], titles.at(k));
+            output::DataTable table{scale.name, scale.values, {}};
+            for (const auto& name : plots[k].names()) table.columns.push_back(named_column(*plots[k].find(name)));
+            const auto add = [&](const std::string& path, bool ascii, bool append) {
+                DataFileRequest to{.form = DataFileRequest::Form::RAW, .append = append, .ascii = ascii};
+                output::write_raw_plot(path, to, "kirimaspice " + titles[k], scale.raw, table);
+            };
+            if (raw_output_file) add(*raw_output_file, true, std::exchange(raw_append_mode, true));
+            if (raw_binary_output_file) add(*raw_binary_output_file, false, raw_binary_plots++ > 0);
         }
     };
 
@@ -1104,6 +1132,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         std::cout << "inoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
                   << input_unit << "\n";
         report_named_results(request, computed);
+        add_named_plots(request, computed);
         return true;
     };
 

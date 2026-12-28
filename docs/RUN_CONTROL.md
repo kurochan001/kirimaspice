@@ -116,7 +116,8 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
 - `points` is the number of points in the results. It is 0 before the start time of `.tran`,
   while `time` goes on.
 - `plot` is the number of the plot in the binary raw file, from 0. It is there
-  only with `--raw-binary-out` and for `op`, `dc` and `tran`, which have a plot in it.
+  only with `--raw-binary-out` and for `op`, `dc`, `tran` and `noise`, which have a plot in it. A noise analysis has
+  two, the densities and behind them the totals; `plot` is the number of the first.
 
 ### Errors
 

@@ -15,6 +15,8 @@
   too, and no file was named.
 - **More errors give the line:** a missing element that an `F`, `H`, `K`, `B` or switch line names, a subcircuit that holds itself,
   and a parameter or an `{expression}` of a `.SUBCKT` body that cannot be computed.
+- **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
+  They were only printed.
 
 ## v0.0.4 — 2026-12-28
 
