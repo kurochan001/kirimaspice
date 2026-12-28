@@ -4,6 +4,7 @@
 // src/solvers/dc_solver.cpp
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/solvers/element_value.hpp"
 #include "kcl_residual.hpp"
 #include "kirimaspice/solvers/factorization_failure.hpp"
 
@@ -11,7 +12,6 @@
 #include "kirimaspice/devices/device.hpp"          // Base class for polymorphism
 #include "kirimaspice/devices/voltage_source.hpp"  // Source scaling/sweep
 #include "kirimaspice/devices/current_source.hpp"  // Source scaling
-#include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/devices/self_heating.hpp"
 #include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
@@ -1292,23 +1292,7 @@ ConvergenceStatus DCSolver::solve_with_pseudo_transient(DenseVector& solution, S
 
 // What a sweep of a .DC line steps, by its name on the line
 std::optional<DCSolver::SweptQuantity> DCSolver::swept_quantity(const std::string& name) {
-    for (const auto& device : circuit_.get_devices()) {
-        if (!util::equals_icase(device->name(), name)) continue;
-        const auto source = [](auto* swept) {
-            return SweptQuantity{[swept](Real value) { swept->set_dc_value(value); },
-                                 [swept, before = swept->dc_setting()] { swept->restore_dc_setting(before); },
-                                 -std::numeric_limits<Real>::infinity()};
-        };
-        if (auto* voltage = dynamic_cast<devices::VoltageSource*>(device.get())) return source(voltage);
-        if (auto* current = dynamic_cast<devices::CurrentSource*>(device.get())) return source(current);
-        if (auto* resistor = dynamic_cast<devices::Resistor*>(device.get())) {
-            return SweptQuantity{[resistor](Real value) { resistor->set_parameter("resistance", value); },
-                                 [resistor, before = resistor->get_parameter("resistance").value()] {
-                                     resistor->set_parameter("resistance", before);
-                                 },
-                                 0.0};
-        }
-    }
+    if (auto value = element_value(circuit_, name)) return SweptQuantity{std::move(value->set), std::move(value->restore), value->above};
     if (util::equals_icase(name, "TEMP")) {
         const auto set = [this](Real kelvin) {
             config_.temperature = kelvin;

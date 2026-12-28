@@ -10,6 +10,7 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
+#include "kirimaspice/parser/transient_options.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -30,7 +31,9 @@
 #include <optional>
 #include <set>
 #include <sstream>
+#include <type_traits>
 #include <utility>
+#include <variant>
 
 namespace kirimaspice::parser {
 
@@ -485,6 +488,33 @@ bool saves_currents(const std::string& name) {
            name == "savecurrents_bsim4";
 }
 
+// An option of kTransientNumbers. DC analyses take RELTOL, ABSTOL and VNTOL too.
+static void read_transient_number(const TransientNumber& number, const std::string& name, const std::string& value,
+                                  SimulationConfig& config) {
+    auto& tran = config.transient;
+    std::visit([&](auto field) {
+        using Value = std::remove_cvref_t<decltype(tran.*field)>;
+        if constexpr (std::is_same_v<Value, Real>) {
+            const auto v = safe_stod(value, name);
+            if (!v) return;
+            tran.*field = *v;
+            if (number.name == "reltol") config.dc.reltol = *v;
+            else if (number.name == "abstol") config.dc.abstol = *v;
+            else if (number.name == "vntol") config.dc.vntol = *v;
+        } else {
+            const auto v = safe_stoi(value, name);
+            if (!v) return;
+            if (number.name == "maxord" && (*v < 1 || *v > 6)) {
+                spdlog::warn("MAXORD={} out of range [1,6], using default", *v);
+                return;
+            }
+            if constexpr (std::is_same_v<Value, bool>) tran.*field = *v != 0;
+            else tran.*field = static_cast<std::uint32_t>(*v);
+        }
+        spdlog::debug("Set {}={}", name, value);
+    }, number.field);
+}
+
 std::vector<std::string> parse_options_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .OPTION directive (ngspice-compatible)
     // Syntax: .OPTION optname=value switch optname=value ...
@@ -521,99 +551,25 @@ std::vector<std::string> parse_options_directive(const std::vector<std::string>&
                              state.line_number, util::to_upper_copy(opt_name));
             }
         }
-        // Parse integration method
-        else if (opt_name == "method") {
-            auto& tran = state.config->transient;
-            if (opt_value == "trap" || opt_value == "trapezoidal" || opt_value == "auto") {
-                tran.method = IntegrationMethod::TRAPEZOIDAL;
-            } else if (opt_value == "euler" || opt_value == "be" || opt_value == "bdf1") {
-                tran.method = IntegrationMethod::BACKWARD_EULER;
-            } else if (opt_value == "gear" || opt_value == "gear2" || opt_value == "bdf2") {
-                tran.method = IntegrationMethod::GEAR2;
-            } else if (opt_value == "gear3" || opt_value == "bdf3") {
-                tran.method = IntegrationMethod::GEAR3;
-            } else if (opt_value == "tr_bdf2" || opt_value == "trbdf2" || opt_value == "tr-bdf2") {
-                tran.method = IntegrationMethod::TR_BDF2;
-            } else if (opt_value == "ndf2") {
-                tran.method = IntegrationMethod::NDF2;
-            } else if (opt_value.empty()) {
+        // METHOD and ERROR_EST
+        else if (const auto word = std::ranges::find(kTransientWords, opt_name == "errmethod" ? "error_est" : opt_name, &TransientWord::name);
+                 word != kTransientWords.end()) {
+            if (opt_value.empty()) {
                 warn_option_without_value(opt_name);
-                continue;
-            } else {
+            } else if (word->set(state.config->transient, opt_value)) {
+                spdlog::debug("Set {}={}", opt_name, opt_value);
+            } else if (word->name == "method") {
                 spdlog::warn("Ignoring unknown integration method: {}", opt_value);
-                continue;
-            }
-            // ADAPTIVE_STEP controls the step size independently of METHOD.
-            // A named formula opts out of automatic order even when it is
-            // the fixed-step default (trap). Last valid METHOD wins.
-            tran.adaptive_order = opt_value == "auto";
-            spdlog::debug("Set method={}", opt_value);
-        }
-        // Parse error estimation method (KirimaSpice extension)
-        else if (opt_name == "error_est" || opt_name == "errmethod") {
-            if (opt_value == "physical" || opt_value == "charge" || opt_value == "embedded") {
-                state.config->transient.error_est = ErrorEstimation::PHYSICAL;
-                spdlog::debug("Set error_est=PHYSICAL");
-            } else if (opt_value == "predictor_corrector" || opt_value == "pc" || opt_value == "dvdt") {
-                state.config->transient.error_est = ErrorEstimation::PREDICTOR_CORRECTOR;
-                spdlog::debug("Set error_est=PREDICTOR_CORRECTOR");
-            } else if (opt_value == "combined" || opt_value == "both") {
-                state.config->transient.error_est = ErrorEstimation::COMBINED;
-                spdlog::debug("Set error_est=COMBINED");
-            } else if (opt_value.empty()) {
-                warn_option_without_value(opt_name);
             } else {
                 spdlog::warn("Unknown error estimation method: {}, using default", opt_value);
             }
         }
-        // The transient's step: fixed by default, chosen by the local
-        // truncation error with ADAPTIVE_STEP=1, as a person decided on
-        // 2026-12-06 (TransientSolver::run_adaptive_timestepping)
-        else if (opt_name == "adaptive_step") {
-            if (auto v = safe_stoi(opt_value, "adaptive_step")) {
-                state.config->transient.use_adaptive_timestep = (*v != 0);
-                spdlog::debug("Set adaptive_step={}", state.config->transient.use_adaptive_timestep);
-            }
-        }
-        // Parse tolerance parameters (safe parsing)
-        else if (opt_name == "trtol") {
-            if (auto v = safe_stod(opt_value, "trtol")) {
-                state.config->transient.trtol = *v;
-                spdlog::debug("Set trtol={}", *v);
-            }
-        } else if (opt_name == "chgtol") {
-            if (auto v = safe_stod(opt_value, "chgtol")) {
-                state.config->transient.chgtol = *v;
-                spdlog::debug("Set chgtol={}", *v);
-            }
-        } else if (opt_name == "abstol") {
-            if (auto v = safe_stod(opt_value, "abstol")) {
-                state.config->transient.abstol = *v;
-                state.config->dc.abstol = *v;
-                spdlog::debug("Set abstol={}", *v);
-            }
-        } else if (opt_name == "reltol") {
-            if (auto v = safe_stod(opt_value, "reltol")) {
-                state.config->transient.reltol = *v;
-                state.config->dc.reltol = *v;
-                spdlog::debug("Set reltol={}", *v);
-            }
-        } else if (opt_name == "vntol") {
-            if (auto v = safe_stod(opt_value, "vntol")) {
-                state.config->transient.vntol = *v;
-                state.config->dc.vntol = *v;
-                spdlog::debug("Set vntol={}", *v);
-            }
-        } else if (opt_name == "lte_abstol") {
-            if (auto v = safe_stod(opt_value, "lte_abstol")) {
-                state.config->transient.lte_abstol = *v;
-                spdlog::debug("Set lte_abstol={}", *v);
-            }
-        } else if (opt_name == "lte_reltol") {
-            if (auto v = safe_stod(opt_value, "lte_reltol")) {
-                state.config->transient.lte_reltol = *v;
-                spdlog::debug("Set lte_reltol={}", *v);
-            }
+        // The tolerances, limits and switches of the transient. Its step is fixed by
+        // default, chosen by the local truncation error with ADAPTIVE_STEP=1, as a
+        // person decided on 2026-12-06 (TransientSolver::run_adaptive_timestepping)
+        else if (const auto number = std::ranges::find(kTransientNumbers, opt_name == "maxorder" ? "maxord" : opt_name, &TransientNumber::name);
+                 number != kTransientNumbers.end()) {
+            read_transient_number(*number, opt_name, opt_value, *state.config);
         }
         // Parse iteration limits (SPICE standard)
         else if (opt_name == "itl1") {
@@ -625,16 +581,6 @@ std::vector<std::string> parse_options_directive(const std::vector<std::string>&
             if (auto v = safe_stoi(opt_value, "itl2")) {
                 state.config->dc.dc_sweep_max_iterations = *v;
                 spdlog::debug("Set ITL2 (DC sweep max iterations)={}", *v);
-            }
-        } else if (opt_name == "itl4") {
-            if (auto v = safe_stoi(opt_value, "itl4")) {
-                state.config->transient.max_iterations = *v;
-                spdlog::debug("Set ITL4 (Transient max iterations)={}", *v);
-            }
-        } else if (opt_name == "itl5") {
-            if (auto v = safe_stoi(opt_value, "itl5")) {
-                state.config->transient.max_timesteps = *v;
-                spdlog::debug("Set ITL5 (Transient max timesteps)={}", *v);
             }
         } else if (opt_name == "itl6") {
             if (auto v = safe_stoi(opt_value, "itl6")) {
@@ -677,17 +623,6 @@ std::vector<std::string> parse_options_directive(const std::vector<std::string>&
                 state.config->temperature = core::celsius_to_kelvin(*v);
                 state.config->temperature_explicitly_set = true;
                 spdlog::debug("Set TEMP={}°C ({}K)", *v, state.config->temperature);
-            }
-        }
-        // Parse integration method parameters
-        else if (opt_name == "maxord" || opt_name == "maxorder") {
-            if (auto v = safe_stoi(opt_value, "maxord")) {
-                if (*v >= 1 && *v <= 6) {
-                    state.config->transient.max_order = static_cast<std::uint32_t>(*v);
-                    spdlog::debug("Set MAXORD (max BDF order)={}", *v);
-                } else {
-                    spdlog::warn("MAXORD={} out of range [1,6], using default", *v);
-                }
             }
         }
         // Parse Source Stepping parameters

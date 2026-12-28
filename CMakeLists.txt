@@ -312,6 +312,7 @@ add_library(kirimaspice_lib STATIC
     src/parser/netlist_text.cpp
     src/parser/parse_state.cpp
     src/parser/semiconductors.cpp
+    src/parser/transient_options.cpp  # METHOD, RELTOL and the other options of a transient
     src/parser/binned_models.cpp  # The card of a transistor by its size (nch.1, nch.2, ...)
     src/parser/control_alterations.cpp
 
@@ -377,6 +378,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/factorization_failure.cpp
     src/solvers/solver_factory.cpp
     src/solvers/dc_solver.cpp
+    src/solvers/element_value.cpp  # The value of a source or resistor that .DC sweeps
     src/solvers/convergence_checker.cpp
     src/solvers/linear_stamps.cpp
     src/solvers/transient_session.cpp
