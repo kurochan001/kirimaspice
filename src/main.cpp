@@ -4,6 +4,7 @@
 // src/main.cpp
 #include "kirimaspice/analysis/circuit_optimizer.hpp"
 #include "kirimaspice/analysis/netlist_run.hpp"
+#include "kirimaspice/analysis/run_control.hpp"
 #include "kirimaspice/analysis/wcase_analyzer.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/parser/control_alterations.hpp"
@@ -54,6 +55,7 @@
 #include <cstdlib>
 #include <algorithm>
 #include <charconv>
+#include <csignal>
 #include <limits>
 #include <utility>
 
@@ -538,11 +540,14 @@ struct OtherReadings {
 // asks for none. Which ones is what the parser recorded, so an analysis line
 // counts as the parser reads it: joined to its continuation lines, from
 // .INCLUDE and .LIB text, in the branch of .IF taken, never in a comment.
-// Returns the exit code. raw_append and raw_binary_append carry over from
-// run to run, so the raw files hold the plots of every run.
+// Returns the exit code. raw_append_mode and raw_binary_plots, the number of
+// plots in the binary raw file, carry over from run to run, so the raw files
+// hold the plots of every run. With `control`, another program follows the
+// analyses and can hold up a transient or end the run (solvers::RunStopped).
 static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationConfig& config,
                         const SimulationConfig::ControlSweeps& control_sweeps, const OtherReadings& others,
-                        const OutputFiles& files, bool& raw_append_mode, bool& raw_binary_append_mode) {
+                        const OutputFiles& files, bool& raw_append_mode, std::size_t& raw_binary_plots,
+                        analysis::RunControl* control) {
     parser::ControlAlterations unchanged;
     auto& edits = control_sweeps.alterations ? *control_sweeps.alterations : unchanged;
     auto* circuit = &circuit_graph;
@@ -593,7 +598,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     // already, or computed here
     const auto result_of = [&](const AnalysisRequest& request) {
         return request.result ? std::move(*request.result)
-                              : solvers::run_requested_analysis(*circuit, config, config, control_sweeps, request);
+                              : solvers::run_requested_analysis(*circuit, config, config, control_sweeps, request, control);
+    };
+
+    // The plot that an analysis adds to the binary raw file
+    const auto next_plot = [&](Kind kind) {
+        const bool has_plot = raw_binary_output_file && (kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN);
+        return has_plot ? std::optional(raw_binary_plots) : std::nullopt;
     };
 
     // The files of wrdata and write with the results of op, dc and tran
@@ -681,7 +692,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
 
         if (raw_binary_output_file) {
-            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
+            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_plots > 0);
             std::optional<std::string> nested_name;
             if (sweep.nested_sweep) {
                 nested_name = sweep.nested_sweep->source_name;
@@ -691,8 +702,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                               saved.node_names(),
                                               saved.branch_names(),
                                               sweep_result);
-            raw_binary_append_mode = true;
+            if (!sweep_result.points.empty()) ++raw_binary_plots;
         }
+        if (control) control->complete(sweep_result.points.size());
         return true;
     };
 
@@ -777,11 +789,12 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
 
         if (raw_binary_output_file) {
-            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
+            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_plots > 0);
             raw_binary_writer.write_dc(saved.node_names(), saved.nodes(point.node_voltages), saved.branch_names(),
                                        saved.branches(point.branch_currents, point.device_values));
-            raw_binary_append_mode = true;
+            ++raw_binary_plots;
         }
+        if (control) control->complete(1);
         return true;
     };
 
@@ -919,6 +932,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         const bool derived = request.derived;
         const auto signals = solvers::commands_of(requests, index, &Request::first_print, config.output.print_tran_signals, derived);
         const auto measures = solvers::commands_of(requests, index, &Request::first_measure, config.measures, derived);
+        // One that a command of the .CONTROL block has read ran with the netlist
+        const bool followed = control && !request.result;
+        if (followed) {
+            std::optional<output::RawBinaryWriter> file;
+            if (raw_binary_output_file) file.emplace(*raw_binary_output_file, raw_binary_plots > 0);
+            control->begin_transient(requests[index].sweep, next_plot(Kind::TRAN), std::move(file), saved_for(request));
+        }
         auto computed = result_of(request);
         if (computed.status != ConvergenceStatus::SUCCESS) {
             spdlog::error("Transient analysis failed");
@@ -963,9 +983,11 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
 
         if (raw_binary_output_file) {
-            output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_append_mode);
-            raw_binary_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
-            raw_binary_append_mode = true;
+            if (!followed) {  // Its plot has grown in the file
+                output::RawBinaryWriter raw_binary_writer(*raw_binary_output_file, raw_binary_plots > 0);
+                raw_binary_writer.write_transient(saved.node_names(), saved.branch_names(), file_result);
+            }
+            ++raw_binary_plots;
         }
 
         if (final_plot && wav_output_file) {
@@ -978,6 +1000,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                 wav_writer.write_transient(channels.node_names(), channels.apply(result));
             }
         }
+        if (control) control->complete(file_result.timepoints.size());
         return !file_result.fourier_failed;
     };
 
@@ -1097,6 +1120,9 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         const bool last = !others.after.contains(request.kind) &&
                           std::none_of(order.begin() + static_cast<std::ptrdiff_t>(k) + 1, order.end(),
                                        [&](const auto& later) { return later.kind == request.kind && !later.derived; });
+        const bool own = !request.derived && request.kind != Kind::SPECTRUM && request.kind != Kind::LOADED;
+        // A transient that it follows begins with more to say
+        if (control && own && (request.kind != Kind::TRAN || request.result)) control->begin(request.kind, next_plot(request.kind));
         const bool success = [&] {
             switch (request.kind) {
                 case Kind::DC: return run_dc(request);
@@ -1116,6 +1142,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return false;
         }();
         if (!success) return kExitAnalysisFailed;
+        if (control && own && request.kind != Kind::OP && request.kind != Kind::DC && request.kind != Kind::TRAN) control->complete();
         if (!request.measures.empty()) {
             const auto title = "Measurements for " + solvers::plot_title(request.kind);
             print_measures(title.c_str(), measure::command_measures(request.measures, measure_names, request.waveforms));
@@ -1297,6 +1324,8 @@ static void print_usage(std::ostream& os, const char* program) {
     os << "  --version                   Show the version and exit\n";
     os << "  --log-level <level>         Messages to show on standard error: error, warning,\n";
     os << "                              info (default) or debug\n";
+    os << "  --control stdio             Take requests from another program on standard input, and\n";
+    os << "                              write events to standard output (docs/RUN_CONTROL.md)\n";
     os << "  -o <file>                   Write SSF/CSV outputs to <file> base name\n";
     os << "  --raw-out <file>            Write Nutmeg ASCII .raw output (DC/TRAN)\n";
     os << "  --raw-binary-out <file>     Write SPICE3 binary .raw output (DC/TRAN)\n";
@@ -1367,122 +1396,16 @@ static int run_inspect(int argc, char* argv[]) {
     }
 }
 
-int main(int argc, char* argv[]) {
-    {
-        auto logger = std::make_shared<spdlog::logger>("kirimaspice",
-                                                       std::make_shared<StderrAfterStdout>());
-        logger->set_pattern("kirimaspice: %l: %v");
-        spdlog::set_default_logger(logger);
-    }
-    spdlog::set_level(spdlog::level::info);
-
-    for (int i = 1; i < argc; ++i) {
-        if (is_help_argument(argv[i])) {
-            print_usage(std::cout, argv[0]);
-            return 0;
-        }
-    }
-
-    for (int i = 1; i < argc; ++i) {
-        if (std::string(argv[i]) == "--version") {
-            std::cout << "kirimaspice " << KIRIMASPICE_VERSION << "\n";
-            return 0;
-        }
-    }
-
-    // Only as the first word: a netlist of that name is ./inspect
-    if (argc > 1 && std::string(argv[1]) == "inspect") return run_inspect(argc, argv);
-
-    std::string netlist_file;
-    std::optional<std::string> output_file;
-    std::optional<std::string> raw_output_file;
-    std::optional<std::string> raw_binary_output_file;
-    std::optional<std::string> wav_output_file;
-    std::uint32_t wav_sample_rate = 44100;
-    std::uint16_t wav_bits_per_sample = 16;
+// Runs a netlist with the files of `asked`, which has none for AC and .DISTO
+// yet: their names follow from the others. Returns the exit code.
+static int run_netlist(const OutputFiles& asked, analysis::RunControl* control) {
+    const auto& netlist_file = asked.netlist;
+    const auto& output_file = asked.ssf;
+    const auto& raw_output_file = asked.raw;
+    const auto& raw_binary_output_file = asked.raw_binary;
+    const auto& wav_output_file = asked.wav;
     bool raw_append_mode = false;
-    bool raw_binary_append_mode = false;
-
-    // Parse command-line arguments: options anywhere, each taking its value
-    // as "<option> <value>" or "<option>=<value>", and one netlist. An
-    // option the program does not know, or one without its value, is an
-    // error, not ignored
-    static const std::set<std::string> kValueOptions = {
-        "-o", "--raw-out", "--raw-binary-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
-        "--log-level"};
-    try {
-        for (int i = 1; i < argc; ++i) {
-            const std::string arg = argv[i];
-            if (arg.empty() || arg[0] != '-' || arg == "-") {
-                if (!netlist_file.empty()) {
-                    throw std::invalid_argument("more than one netlist: " + netlist_file + " and " + arg);
-                }
-                netlist_file = arg;
-                continue;
-            }
-            std::string name = arg;
-            std::optional<std::string> value;
-            if (const auto eq = arg.find('='); arg.rfind("--", 0) == 0 && eq != std::string::npos) {
-                name = arg.substr(0, eq);
-                value = arg.substr(eq + 1);
-            }
-            if (!kValueOptions.count(name)) {
-                throw std::invalid_argument("unknown option " + arg + " (see --help)");
-            }
-            if (!value) {
-                if (i + 1 >= argc) {
-                    throw std::invalid_argument(name + " requires a value");
-                }
-                value = argv[++i];
-            }
-            if (value->empty()) {
-                throw std::invalid_argument(name + " requires a value");
-            }
-            if (name == "--log-level") {
-                set_log_level(*value);
-            } else if (name == "-o") {
-                output_file = *value;
-            } else if (name == "--raw-out") {
-                raw_output_file = *value;
-            } else if (name == "--raw-binary-out") {
-                raw_binary_output_file = *value;
-            } else if (name == "--wav-out") {
-                wav_output_file = *value;
-            } else if (name == "--wav-sample-rate") {
-                wav_sample_rate = read_positive_integer_option(*value, name);
-            } else if (name == "--wav-bits") {
-                const auto bits = read_positive_integer_option(*value, name);
-                if (bits != 8 && bits != 16 && bits != 24 && bits != 32) {
-                    throw std::invalid_argument("--wav-bits must be 8, 16, 24, or 32");
-                }
-                wav_bits_per_sample = static_cast<std::uint16_t>(bits);
-            }
-        }
-        if (netlist_file.empty()) {
-            throw std::invalid_argument("no netlist given");
-        }
-    } catch (const std::exception& e) {
-        spdlog::error("Invalid command-line option: {}", e.what());
-        spdlog::info("Usage: {} [options] <netlist.cir>; see --help", argv[0]);
-        return kExitInputError;
-    }
-
-    spdlog::info("kirimaspice v{} - SPICE circuit simulator", KIRIMASPICE_VERSION);
-
-    spdlog::info("Loading netlist: {}", netlist_file);
-    if (output_file) {
-        spdlog::info("SSF output file: {}", *output_file);
-    }
-    if (raw_output_file) {
-        spdlog::info("RAW ASCII output file: {}", *raw_output_file);
-    }
-    if (raw_binary_output_file) {
-        spdlog::info("RAW Binary output file: {}", *raw_binary_output_file);
-    }
-    if (wav_output_file) {
-        spdlog::info("WAV output file: {} ({} Hz, {} bits)", *wav_output_file,
-                     wav_sample_rate, wav_bits_per_sample);
-    }
+    std::size_t raw_binary_plots = 0;
 
     // Whether the analyses have started: an exception before is an error of
     // the input (2), one while an analysis runs an internal error (3)
@@ -1653,7 +1576,7 @@ int main(int argc, char* argv[]) {
                     const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
                     const OutputFiles files{netlist_file, with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, suffix,
                                             raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
-                                            wav_sample_rate, wav_bits_per_sample, begun_files};
+                                            asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files};
                     // Values that read TEMPER belong to the first temperature
                     NetlistReading again;
                     if (temperature && *temperature != config.temperature && config.read_at_temperature) {
@@ -1662,7 +1585,7 @@ int main(int argc, char* argv[]) {
                     }
                     const int code = run_analyses(again.circuit ? *again.circuit : *circuit, run_config,
                                                   again.config ? again.config->control_sweeps : control_sweeps,
-                                                  others[reading], files, raw_append_mode, raw_binary_append_mode);
+                                                  others[reading], files, raw_append_mode, raw_binary_plots, control);
                     if (code != 0) {
                         return code;
                     }
@@ -1702,6 +1625,8 @@ int main(int argc, char* argv[]) {
     } catch (const devices::DeviceEvaluationError& e) {
         spdlog::error("Error: {}", e.what());
         return kExitAnalysisFailed;
+    } catch (const solvers::RunStopped&) {
+        throw;  // for run_controlled
     } catch (const std::exception& e) {
         if (analysing) {
             spdlog::error("Internal error: {}", e.what());
@@ -1713,4 +1638,155 @@ int main(int argc, char* argv[]) {
         spdlog::error("Internal error: an exception of an unknown type");
         return kExitInternalError;
     }
+}
+
+// The same for another program that follows and controls the run. Standard
+// output has the lines for it, and what the run prints is in them.
+static int run_controlled(const OutputFiles& asked) {
+#ifdef SIGPIPE
+    std::signal(SIGPIPE, SIG_IGN);  // When it has gone, the points go to their file all the same
+#endif
+    std::unique_ptr<analysis::RunControl> control;
+    try {
+        control = std::make_unique<analysis::RunControl>(0, 1);
+    } catch (const std::exception& e) {
+        spdlog::error("Error: {}", e.what());
+        return kExitInputError;
+    }
+    auto* const standard_output = std::cout.rdbuf(control->text());
+    int code = 0;
+    bool stopped = false;
+    try {
+        code = run_netlist(asked, control.get());
+    } catch (const solvers::RunStopped&) {
+        spdlog::info("The run was stopped by request");
+        stopped = true;
+    }
+    if (!control->finish(stopped, code) && code == 0) code = kExitInputError;
+    std::cout.rdbuf(standard_output);
+    return code;
+}
+
+int main(int argc, char* argv[]) {
+    {
+        auto logger = std::make_shared<spdlog::logger>("kirimaspice",
+                                                       std::make_shared<StderrAfterStdout>());
+        logger->set_pattern("kirimaspice: %l: %v");
+        spdlog::set_default_logger(logger);
+    }
+    spdlog::set_level(spdlog::level::info);
+
+    for (int i = 1; i < argc; ++i) {
+        if (is_help_argument(argv[i])) {
+            print_usage(std::cout, argv[0]);
+            return 0;
+        }
+    }
+
+    for (int i = 1; i < argc; ++i) {
+        if (std::string(argv[i]) == "--version") {
+            std::cout << "kirimaspice " << KIRIMASPICE_VERSION << "\n";
+            return 0;
+        }
+    }
+
+    // Only as the first word: a netlist of that name is ./inspect
+    if (argc > 1 && std::string(argv[1]) == "inspect") return run_inspect(argc, argv);
+
+    std::string netlist_file;
+    std::optional<std::string> output_file;
+    std::optional<std::string> raw_output_file;
+    std::optional<std::string> raw_binary_output_file;
+    std::optional<std::string> wav_output_file;
+    std::uint32_t wav_sample_rate = 44100;
+    std::uint16_t wav_bits_per_sample = 16;
+    bool controlled = false;
+
+    // Parse command-line arguments: options anywhere, each taking its value
+    // as "<option> <value>" or "<option>=<value>", and one netlist. An
+    // option the program does not know, or one without its value, is an
+    // error, not ignored
+    static const std::set<std::string> kValueOptions = {
+        "-o", "--raw-out", "--raw-binary-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
+        "--log-level", "--control"};
+    try {
+        for (int i = 1; i < argc; ++i) {
+            const std::string arg = argv[i];
+            if (arg.empty() || arg[0] != '-' || arg == "-") {
+                if (!netlist_file.empty()) {
+                    throw std::invalid_argument("more than one netlist: " + netlist_file + " and " + arg);
+                }
+                netlist_file = arg;
+                continue;
+            }
+            std::string name = arg;
+            std::optional<std::string> value;
+            if (const auto eq = arg.find('='); arg.rfind("--", 0) == 0 && eq != std::string::npos) {
+                name = arg.substr(0, eq);
+                value = arg.substr(eq + 1);
+            }
+            if (!kValueOptions.count(name)) {
+                throw std::invalid_argument("unknown option " + arg + " (see --help)");
+            }
+            if (!value) {
+                if (i + 1 >= argc) {
+                    throw std::invalid_argument(name + " requires a value");
+                }
+                value = argv[++i];
+            }
+            if (value->empty()) {
+                throw std::invalid_argument(name + " requires a value");
+            }
+            if (name == "--log-level") {
+                set_log_level(*value);
+            } else if (name == "--control") {
+                if (*value != "stdio") throw std::invalid_argument("--control must be stdio");
+                controlled = true;
+            } else if (name == "-o") {
+                output_file = *value;
+            } else if (name == "--raw-out") {
+                raw_output_file = *value;
+            } else if (name == "--raw-binary-out") {
+                raw_binary_output_file = *value;
+            } else if (name == "--wav-out") {
+                wav_output_file = *value;
+            } else if (name == "--wav-sample-rate") {
+                wav_sample_rate = read_positive_integer_option(*value, name);
+            } else if (name == "--wav-bits") {
+                const auto bits = read_positive_integer_option(*value, name);
+                if (bits != 8 && bits != 16 && bits != 24 && bits != 32) {
+                    throw std::invalid_argument("--wav-bits must be 8, 16, 24, or 32");
+                }
+                wav_bits_per_sample = static_cast<std::uint16_t>(bits);
+            }
+        }
+        if (netlist_file.empty()) {
+            throw std::invalid_argument("no netlist given");
+        }
+    } catch (const std::exception& e) {
+        spdlog::error("Invalid command-line option: {}", e.what());
+        spdlog::info("Usage: {} [options] <netlist.cir>; see --help", argv[0]);
+        return kExitInputError;
+    }
+
+    spdlog::info("kirimaspice v{} - SPICE circuit simulator", KIRIMASPICE_VERSION);
+
+    spdlog::info("Loading netlist: {}", netlist_file);
+    if (output_file) {
+        spdlog::info("SSF output file: {}", *output_file);
+    }
+    if (raw_output_file) {
+        spdlog::info("RAW ASCII output file: {}", *raw_output_file);
+    }
+    if (raw_binary_output_file) {
+        spdlog::info("RAW Binary output file: {}", *raw_binary_output_file);
+    }
+    if (wav_output_file) {
+        spdlog::info("WAV output file: {} ({} Hz, {} bits)", *wav_output_file,
+                     wav_sample_rate, wav_bits_per_sample);
+    }
+
+    const OutputFiles files{.netlist = netlist_file, .ssf = output_file, .raw = raw_output_file, .raw_binary = raw_binary_output_file,
+                            .wav = wav_output_file, .wav_sample_rate = wav_sample_rate, .wav_bits_per_sample = wav_bits_per_sample};
+    return controlled ? run_controlled(files) : run_netlist(files, nullptr);
 }

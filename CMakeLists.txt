@@ -403,6 +403,7 @@ add_library(kirimaspice_lib STATIC
     # Analysis
     src/analysis/random_distribution.cpp  # Monte Carlo distributions
     src/analysis/monte_carlo_executor.cpp  # Monte Carlo executor
+    src/analysis/run_control.cpp  # A run that another program follows and controls (docs/RUN_CONTROL.md)
     src/analysis/netlist_run.cpp  # One run of a netlist, and Monte Carlo of it
     src/analysis/wcase_analyzer.cpp  # Worst-case analyzer
     src/analysis/circuit_optimizer.cpp  # Circuit optimizer

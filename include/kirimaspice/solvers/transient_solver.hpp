@@ -30,6 +30,23 @@ struct TimePoint {
     DenseVector device_values{};  ///< Those that the outputs name (CircuitGraph::device_values)
 };
 
+/// Follows a transient point by point, for a program that shows or controls it
+/// while it runs. The solver waits for each call and keeps its state meanwhile,
+/// so a run has the same points with and without a monitor.
+class TransientMonitor {
+public:
+    virtual ~TransientMonitor() = default;
+
+    /// The initial point, and then the point of each accepted step.
+    /// @param kept Whether the results have the point: not before TSTART
+    /// @throws RunStopped to end the run here
+    virtual void accepted(const TimePoint& point, bool kept) = 0;
+};
+
+/// Thrown by a TransientMonitor. No std::exception: nothing has failed, and no
+/// handler of errors on the way may take it for one.
+struct RunStopped {};
+
 /// Transient analysis results
 struct TransientResult {
     std::vector<TimePoint> timepoints;
@@ -85,7 +102,7 @@ public:
     TransientSolver& operator=(TransientSolver&&) = delete;
 
     /// Run transient analysis from t_start to t_stop
-    TransientResult solve(Real t_start, Real t_stop, Real timestep);
+    TransientResult solve(Real t_start, Real t_stop, Real timestep, TransientMonitor* monitor = nullptr);
 
     /// Run transient temperature sweep
     /// @param t_start Start time [s]
@@ -160,6 +177,11 @@ private:
     // Solution history for predictor-corrector error estimation
     std::vector<DenseVector> solution_history_;  ///< History of last 3 solutions for extrapolation
     std::vector<DenseVector> charge_history_;    ///< device_charges at the same points (adaptive steps)
+
+    TransientMonitor* monitor_ = nullptr;  ///< Of the run in progress
+    Real kept_from_ = 0.0;                 ///< Its results hold the points from here on
+    /// Hand the point just accepted to the monitor, once the solver is ready for the next step
+    void tell_monitor(const TransientResult& result) const;
 
     // Current simulation time (for time-varying sources)
     Real current_time_ = 0.0;  ///< Current simulation time in transient analysis

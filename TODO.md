@@ -384,6 +384,8 @@ commit.
   ([format](docs/INSPECT.md)).
 - [x] **`inspect --stdin`** (S): the text of an editor that has not saved it, the models of each circuit and
   the ends of the elements, for editing a netlist in its schematic, K7 of the same plan.
+- [x] **`--control=stdio`** (M): another program pauses a transient, goes on and ends it, and reads the binary raw file
+  while it grows, for live waveforms in kirimasim-vscode, K2 and K3 of the same plan ([protocol](docs/RUN_CONTROL.md)).
 - [x] **Messages with the file and its own line** (S) for the lines of included files
   ([rules](docs/REFERENCE_MANUAL.md#lines)).
 - [ ] **SSF** (M): a written specification, a scale for small values,

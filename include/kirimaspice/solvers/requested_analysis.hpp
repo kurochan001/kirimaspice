@@ -49,9 +49,11 @@ const T& one_of(const std::vector<T>& earlier, const T& last, std::size_t index)
 /// devices of the circuit have the settings of the request already. It prints
 /// nothing: .FOUR is run_fourier_analyses.
 /// @param asked,sweeps whose lists hold the request, by AnalysisRequest::Kind
+/// @param monitor follows the points of a transient
 /// @throws std::invalid_argument for the kinds SPECTRUM and LOADED, which only a command gives
 RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config, const SimulationConfig& asked,
-                                         const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request);
+                                         const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request,
+                                         TransientMonitor* monitor = nullptr);
 
 /// What an analysis is called in a raw file and by $curplotname, as in
 /// ngspice-47 (run 2026-12-27). `derived`: that of linearize

@@ -97,6 +97,7 @@ Parts that several places share:
 | `solvers/named_results` | the results of noise, `.TF`, `.PZ`, `.SENS`, `.SP`, `.DISTO` and of a file as signals with names, for the commands (`NamedResults`) |
 | `output/raw_plot_reader` | the plots of a raw file, for the command `load` (`read_raw_plots`) |
 | `measure/analysis_measures` | the measures of an analysis, for its output and for the commands of a `.control` block |
+| `analysis/run_control` | another program that follows and controls a run ([protocol](RUN_CONTROL.md)) |
 
 ## A run of the program
 
@@ -105,7 +106,7 @@ Parts that several places share:
 1. Installs a logger that writes messages to standard error as
    `kirimaspice: <level>: <text>` after standard output is flushed
    (`StderrAfterStdout`), and reads the options (`-o`, `--raw-out`,
-   `--raw-binary-out`, `--wav-*`, `--log-level`, `--version`, `--help`).
+   `--raw-binary-out`, `--wav-*`, `--log-level`, `--control`, `--version`, `--help`).
    An unknown option, a missing value or a second netlist is an error
    with exit code 2. The exit codes are kirimasim's: 0 finished, 1 an
    analysis failed, 2 an error of the command line or the input (an
@@ -167,6 +168,12 @@ names of a run carry its temperature (`out_27C.ssf`, `out_ac_27C.csv`);
 under `.STEP param` they carry the parameter and its value
 (`out_rv_1000.ssf`). A `.FOUR` line is evaluated inside the transient
 solver, and the command `fourier` with the result that the transient left; both call `FourierAnalyzer`.
+
+With `--control=stdio`, `analysis::RunControl` speaks [the protocol](RUN_CONTROL.md) with another program. It is the
+`solvers::TransientMonitor` of the transients: `TransientSolver` hands it each accepted point once it is ready for the next
+step, and waits until the call returns. So a pause is a call that takes longer, all on one thread, and the end of a run
+is an exception out of it (`solvers::RunStopped`). `RunControl` writes the points into the plot of the binary raw file
+(`output::GrowingRawPlot`) as they come. `std::cout` goes through it too, so results are printed with `std::cout` and never with `stdout`.
 
 ## Parser
 

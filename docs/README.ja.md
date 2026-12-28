@@ -27,6 +27,7 @@
 | ネットリストの中で解析を繰り返し、結果を使って計算するには？ | [ユーザーマニュアル：結果を使って計算する](USER_MANUAL.ja.md#結果を使って計算する) | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う) |
 | 波形の高調波やスペクトルを求めるには？ | [FAQ](FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める) |
 | ほかのプログラムからネットリストの回路を読むには？ | [回路を JSON で出す](INSPECT.ja.md) | |
+| ほかのプログラムから過渡解析を一時停止し、途中の波形を描くには？ | [実行を追い、制御する](RUN_CONTROL.ja.md) | |
 | Python から動かすには？ | [ユーザーマニュアル：Python のツール](USER_MANUAL.ja.md#python-のツールを使う) | |
 | コードはどう組み立てられている？ | [設計](ARCHITECTURE.ja.md) | |
 | コードを変え、テストし、push するには？ | [開発](DEVELOPMENT.ja.md) | [CONTRIBUTING](../CONTRIBUTING.ja.md)、[CLAUDE.md](../CLAUDE.ja.md) |
@@ -48,6 +49,7 @@
 - [デジタル・アナログ混在シミュレーション](MIXED_SIGNAL.ja.md)：kirimasim の SystemVerilog の信号と
   SPICE の節点のつなぎ方と、M1〜M5 の結果。
 - [ネットリストの回路を JSON で出す](INSPECT.ja.md)：回路図を描くプログラムのための、`kirimaspice inspect` の出力。
+- [ほかのプログラムから実行を追い、制御する](RUN_CONTROL.ja.md)：一時停止と、伸びていく波形のための `--control=stdio`。
 - [ngspice からの移行](PORTING.ja.md)：同じ点、コマンドの対応、ネットリストの確認項目。
 - [FAQ](FAQ.ja.md) と[用語集](GLOSSARY.ja.md)：よくある質問と、文書で使う用語。
 - [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md)：間違っていることや足りないことと、それぞれを測ったコミット。

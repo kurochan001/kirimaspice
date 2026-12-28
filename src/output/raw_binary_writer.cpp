@@ -9,7 +9,9 @@
 
 #include <fmt/format.h>
 #include <iomanip>
+#include <limits>
 #include <spdlog/spdlog.h>
+#include <sstream>
 
 namespace kirimaspice::output {
 
@@ -84,7 +86,7 @@ static std::vector<std::string> align_branch_names(const std::vector<std::string
 }
 
 void RawBinaryWriter::write_variables(
-    std::ofstream& out,
+    std::ostream& out,
     const std::vector<std::pair<std::string, std::string>>& vars) const {
     out << "Variables:\n";
     for (std::size_t i = 0; i < vars.size(); ++i) {
@@ -92,11 +94,11 @@ void RawBinaryWriter::write_variables(
     }
 }
 
-void RawBinaryWriter::write_header(std::ofstream& out,
+void RawBinaryWriter::write_header(std::ostream& out,
                                    const std::string& plotname,
                                    const std::string& flags,
                                    std::size_t num_vars,
-                                   std::size_t num_points,
+                                   const std::string& num_points,
                                    const std::string& title_suffix) const {
     out << "Title: kirimaspice " << (title_suffix.empty() ? plotname : title_suffix) << "\n";
     out << "Date: " << raw_file_date() << "\n";
@@ -106,7 +108,7 @@ void RawBinaryWriter::write_header(std::ofstream& out,
     out << "No. Points: " << num_points << "\n";
 }
 
-void RawBinaryWriter::write_binary_marker(std::ofstream& out) const {
+void RawBinaryWriter::write_binary_marker(std::ostream& out) const {
     out << "Binary:\n";
 }
 
@@ -156,7 +158,7 @@ void RawBinaryWriter::write_dc(const std::vector<std::string>& node_names,
         vars.emplace_back(signal.name, signal.quantity);
     }
 
-    write_header(out, "DC Operating Point", "real", vars.size(), 1);
+    write_header(out, "DC Operating Point", "real", vars.size(), "1");
     write_variables(out, vars);
     write_binary_marker(out);
 
@@ -205,7 +207,7 @@ void RawBinaryWriter::write_dc_sweep(const std::string& sweep_name,
         vars.emplace_back(signal.name, signal.quantity);
     }
 
-    write_header(out, "DC Sweep", "real", vars.size(), num_points, "DC Sweep Analysis");
+    write_header(out, "DC Sweep", "real", vars.size(), std::to_string(num_points), "DC Sweep Analysis");
     write_variables(out, vars);
     write_binary_marker(out);
 
@@ -214,6 +216,20 @@ void RawBinaryWriter::write_dc_sweep(const std::string& sweep_name,
 
     spdlog::info("Wrote DC sweep to RAW Binary file: {} ({} points, {} variables)",
                  filepath_, num_points, vars.size());
+}
+
+RawBinaryWriter::Variables RawBinaryWriter::transient_variables(const std::vector<std::string>& node_names,
+                                                                const std::vector<std::string>& branch_names,
+                                                                const solvers::TimePoint& first) const {
+    Variables vars{{"time", "time"}};
+    for (const auto& node : align_node_names(node_names, first.node_voltages.size())) {
+        vars.emplace_back(voltage_signal(node), "voltage");
+    }
+    for (const auto& branch : align_branch_names(branch_names, first.branch_currents.size())) {
+        const auto signal = branch_signal(branch);
+        vars.emplace_back(signal.name, signal.quantity);
+    }
+    return vars;
 }
 
 void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names,
@@ -227,34 +243,58 @@ void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names
         return;
     }
 
-    const auto& first_tp = result.timepoints.front();
-    const auto aligned_nodes = align_node_names(node_names, first_tp.node_voltages.size());
-    const auto aligned_branches = align_branch_names(branch_names, first_tp.branch_currents.size());
-
-    std::vector<std::pair<std::string, std::string>> vars;
-    vars.reserve(1 + aligned_nodes.size() + aligned_branches.size());
-
-    // First variable: time
-    vars.emplace_back("time", "time");
-
-    for (const auto& node : aligned_nodes) {
-        vars.emplace_back(voltage_signal(node), "voltage");
-    }
-
-    for (const auto& branch : aligned_branches) {
-        const auto signal = branch_signal(branch);
-        vars.emplace_back(signal.name, signal.quantity);
-    }
-
-    write_header(out, "Transient Analysis", "real", vars.size(), num_points);
+    const auto vars = transient_variables(node_names, branch_names, result.timepoints.front());
+    write_header(out, "Transient Analysis", "real", vars.size(), std::to_string(num_points));
     write_variables(out, vars);
     write_binary_marker(out);
 
-    write_points(out, result.timepoints, &solvers::TimePoint::time, aligned_nodes.size(), aligned_branches.size());
+    const auto& first = result.timepoints.front();
+    write_points(out, result.timepoints, &solvers::TimePoint::time, first.node_voltages.size(), first.branch_currents.size());
     close_output(out, filepath_);
 
     spdlog::info("Wrote transient analysis to RAW Binary file: {} ({} points, {} variables)",
                  filepath_, num_points, vars.size());
+}
+
+GrowingRawPlot RawBinaryWriter::begin_transient(const std::vector<std::string>& node_names,
+                                                const std::vector<std::string>& branch_names,
+                                                const solvers::TimePoint& first) {
+    // Room for the digits of any number, as ngspice leaves behind it
+    const std::string none = fmt::format("{:<{}}", 0, std::numeric_limits<std::size_t>::digits10 + 1);
+    std::ostringstream header;
+    const auto vars = transient_variables(node_names, branch_names, first);
+    write_header(header, "Transient Analysis", "real", vars.size(), none);
+    const auto number_at = header.str().size() - none.size() - 1;
+    write_variables(header, vars);
+    write_binary_marker(header);
+    open_stream();  // Makes the file, or empties it unless the plot is added
+    return {filepath_, header.str(), number_at, first.node_voltages.size(), first.branch_currents.size()};
+}
+
+GrowingRawPlot::GrowingRawPlot(const std::string& filepath, const std::string& header, std::size_t number_at,
+                               std::size_t nodes, std::size_t branches)
+    : filepath_(filepath), file_(filepath, std::ios::in | std::ios::out | std::ios::binary | std::ios::ate),
+      nodes_(nodes), branches_(branches) {
+    number_at_ = file_.tellp() + static_cast<std::streamoff>(number_at);
+    file_ << header;
+    if (!file_.flush()) throw OutputFileError("Failed to write output file: " + filepath_);
+}
+
+void GrowingRawPlot::add(const solvers::TimePoint& point) {
+    collected_.push_back(point.time);
+    for_each_value(point, nodes_, branches_, [this](Real value) { collected_.push_back(value); });
+    ++points_;
+}
+
+void GrowingRawPlot::flush() {
+    if (collected_.empty()) return;
+    file_.seekp(0, std::ios::end);
+    file_.write(reinterpret_cast<const char*>(collected_.data()), static_cast<std::streamsize>(collected_.size() * sizeof(Real)));
+    collected_.clear();
+    file_.flush();  // The number counts only points that the file has
+    file_.seekp(number_at_);
+    file_ << points_;
+    if (!file_.flush()) throw OutputFileError("Failed to write output file: " + filepath_);
 }
 
 } // namespace kirimaspice::output

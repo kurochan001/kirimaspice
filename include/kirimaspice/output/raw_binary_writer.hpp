@@ -4,6 +4,7 @@
 #pragma once
 
 #include <fstream>
+#include <iosfwd>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,6 +13,30 @@
 #include "kirimaspice/solvers/transient_solver.hpp"
 
 namespace kirimaspice::output {
+
+/// The plot of a transient that is still running, at the end of a binary raw
+/// file. The file can be read at any time, also after the program was killed:
+/// its header has the number of the points that the last flush has written.
+class GrowingRawPlot {
+public:
+    /// Collects a point, whose voltages and currents are those of the variables
+    void add(const solvers::TimePoint& point);
+    /// Writes the points collected so far and then their number
+    void flush();
+    std::size_t points() const { return points_; }
+
+private:
+    friend class RawBinaryWriter;
+    GrowingRawPlot(const std::string& filepath, const std::string& header, std::size_t number_at,
+                   std::size_t nodes, std::size_t branches);
+
+    std::string filepath_;
+    std::fstream file_;
+    std::fstream::pos_type number_at_;  ///< Of the number in the header, which has room for any other
+    std::size_t nodes_, branches_;
+    std::size_t points_ = 0;
+    std::vector<Real> collected_;
+};
 
 /**
  * @brief SPICE3 RAW Binary format writer
@@ -67,6 +92,12 @@ public:
                          const std::vector<std::string>& branch_names,
                          const solvers::TransientResult& result);
 
+    /// The same plot for a transient that is still running, without a point yet
+    /// @param first its first point, for the number of its values
+    GrowingRawPlot begin_transient(const std::vector<std::string>& node_names,
+                                   const std::vector<std::string>& branch_names,
+                                   const solvers::TimePoint& first);
+
 private:
     static constexpr int OUTPUT_PRECISION = 12;
 
@@ -74,17 +105,23 @@ private:
     std::vector<std::string> align_node_names(const std::vector<std::string>& node_names,
                                               std::size_t expected) const;
 
-    void write_variables(std::ofstream& out,
+    /// The time, the voltages and the currents of a transient
+    using Variables = std::vector<std::pair<std::string, std::string>>;
+    Variables transient_variables(const std::vector<std::string>& node_names,
+                                  const std::vector<std::string>& branch_names,
+                                  const solvers::TimePoint& first) const;
+
+    void write_variables(std::ostream& out,
                          const std::vector<std::pair<std::string, std::string>>& vars) const;
 
-    void write_header(std::ofstream& out,
+    void write_header(std::ostream& out,
                       const std::string& plotname,
                       const std::string& flags,
                       std::size_t num_vars,
-                      std::size_t num_points,
+                      const std::string& num_points,
                       const std::string& title_suffix = "") const;
 
-    void write_binary_marker(std::ofstream& out) const;
+    void write_binary_marker(std::ostream& out) const;
 
     void write_binary_values(std::ofstream& out,
                              const std::vector<Real>& values) const;

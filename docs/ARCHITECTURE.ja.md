@@ -89,6 +89,7 @@ flowchart LR
 | `solvers/named_results` | 雑音、`.TF`、`.PZ`、`.SENS`、`.SP`、`.DISTO` の結果とファイルの中の結果を、名前の付いた信号として、コマンドに渡す（`NamedResults`） |
 | `output/raw_plot_reader` | raw ファイルの中のプロット。コマンド `load` に使う（`read_raw_plots`） |
 | `measure/analysis_measures` | 解析の測定。出力にも、`.control` ブロックのコマンドにも使う |
+| `analysis/run_control` | 実行を追い、制御するほかのプログラムとのやり取り（[プロトコル](RUN_CONTROL.ja.md)） |
 
 ## プログラムの 1 回の実行
 
@@ -96,7 +97,7 @@ flowchart LR
 
 1. メッセージを、標準出力を書き出した後に `kirimaspice: <レベル>: <本文>` の形で標準エラーに書く
    ロガー（`StderrAfterStdout`）を設定し、オプション（`-o`、`--raw-out`、`--raw-binary-out`、
-   `--wav-*`、`--log-level`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
+   `--wav-*`、`--log-level`、`--control`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
    2 つ目のネットリストは、終了コード 2 のエラーです。終了コードは kirimasim と同じで、0 は終了、1 は解析の
    失敗、2 はコマンドラインか入力の誤り（書けない出力ファイル、`output::OutputFileError` を含む）、3 は
    内部の誤りです。最初の語が `inspect` なら、残りは `parser::inspect_netlist` の仕事です。
@@ -143,6 +144,12 @@ flowchart LR
 SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`out_27C.ssf`、`out_ac_27C.csv`）。`.STEP param` の
 もとでは、パラメータの名前と値が付きます（`out_rv_1000.ssf`）。`.FOUR` の行は、過渡解析のソルバーの中で
 評価し、コマンド `fourier` は、過渡解析が残した結果を使います。どちらも `FourierAnalyzer` を呼びます。
+
+`--control=stdio` のときは、`analysis::RunControl` がほかのプログラムと[プロトコル](RUN_CONTROL.ja.md)でやり取りします。
+これは過渡解析の `solvers::TransientMonitor` です。`TransientSolver` は、受け入れた点を、次のステップの準備ができてから渡し、
+呼び出しが戻るまで待ちます。ですから一時停止は、長くかかる呼び出しにすぎず、すべてが 1 つのスレッドで動きます。実行を途中で
+終えるときは、そこから例外 `solvers::RunStopped` を投げます。点は、来るたびに `RunControl` がバイナリの raw ファイルのプロット
+（`output::GrowingRawPlot`）に書きます。`std::cout` もここを通るので、結果の表示には `stdout` ではなく、必ず `std::cout` を使います。
 
 ## パーサー
 

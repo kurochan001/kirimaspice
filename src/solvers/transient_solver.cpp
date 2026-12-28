@@ -129,15 +129,19 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit, const Sim
 
 TransientSolver::~TransientSolver() = default;
 
-TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep) {
+TransientResult TransientSolver::solve(Real t_start, Real t_stop, Real timestep, TransientMonitor* monitor) {
     auto start_time = std::chrono::high_resolution_clock::now();
 
     // After the transient, however it ends, the devices are outside one
     // again: sources take their DC values (Device::set_time)
     struct OutsideTransientOnExit {
         TransientSolver& solver;
-        ~OutsideTransientOnExit() { solver.set_device_time(std::nullopt); }
+        ~OutsideTransientOnExit() {
+            solver.set_device_time(std::nullopt);
+            solver.monitor_ = nullptr;
+        }
     } outside_on_exit{*this};
+    monitor_ = monitor;
 
     spdlog::info("Starting transient analysis: t=[{}, {}], dt={}", t_start, t_stop, timestep);
     auto result = begin_run(timestep, t_stop);
@@ -1454,6 +1458,12 @@ bool TransientSolver::initialize_dc_mode(TransientResult& result, Real t_start,
     return true;
 }
 
+void TransientSolver::tell_monitor(const TransientResult& result) const {
+    if (!monitor_) return;
+    const auto& point = result.timepoints.back();
+    monitor_->accepted(point, point.time >= kept_from_);
+}
+
 void TransientSolver::set_device_time(std::optional<Real> time) {
     for (auto* device : moving_) {
         device->set_time(time);
@@ -1578,6 +1588,7 @@ void TransientSolver::run_adaptive_timestepping(TransientResult& result, DenseVe
                     spdlog::debug("Completed {} timesteps (t={}, rejects={})",
                                  step_count, t, result.stats.timestep_rejects);
                 }
+                tell_monitor(result);
                 break; // exit attempt loop
             } else {
                 // Rejected based on LTE: continue with updated dt_attempt (=next_dt)
@@ -1598,6 +1609,7 @@ void TransientSolver::run_fixed_timestepping(TransientResult& result, DenseVecto
         const Real end = arrival_before(t, t_stop, dt);
         fixed_step(result, solution, t, end, dt, step_count, end);
         if (result.status != ConvergenceStatus::SUCCESS) return;
+        tell_monitor(result);
     }
 }
 
@@ -1820,6 +1832,7 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
     current_time_ = 0.0;
     std::uint32_t step_count = 0;
     const Real t_first = std::min(std::max(t_start, 0.0), t_stop);
+    kept_from_ = t_first;
     // Determine timestep strategy
     bool use_adaptive = config_.transient.use_adaptive_timestep;
     Real dt = use_adaptive ? std::min(config_.transient.initial_step, config_.transient.max_step)
@@ -1827,6 +1840,8 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
 
     spdlog::info("Time-stepping: {} (dt={})",
                  use_adaptive ? "adaptive" : "fixed", dt);
+
+    tell_monitor(result);
 
     // Run appropriate timestepping loop
     for (const SegmentEnd& segment_end : segment_ends(t_first, t_stop, timestep)) {
@@ -1844,7 +1859,7 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
 
     if (t_first > 0.0) {
         std::erase_if(result.timepoints,
-                      [t_first](const TimePoint& tp) { return tp.time < t_first; });
+                      [this](const TimePoint& tp) { return tp.time < kept_from_; });
     }
     return true;
 }

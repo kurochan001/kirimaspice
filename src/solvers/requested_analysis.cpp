@@ -34,7 +34,7 @@ static RequestedAnalysis run_operating_point(circuit::CircuitGraph& circuit, con
 }
 
 static RequestedAnalysis run_transient(circuit::CircuitGraph& circuit, const SimulationConfig& config,
-                                       const SimulationConfig::Transient& sweep) {
+                                       const SimulationConfig::Transient& sweep, TransientMonitor* monitor) {
     // A new solver resets the device histories and computes the initial
     // operating point according to this request's UIC flag
     SimulationConfig own = config;
@@ -43,7 +43,7 @@ static RequestedAnalysis run_transient(circuit::CircuitGraph& circuit, const Sim
     own.fourier.enabled = false;
     const Real step = std::min(sweep.initial_step, sweep.max_step);
     spdlog::info("Running transient analysis: {} to {} s (step: {} s)", sweep.start_time, sweep.end_time, step);
-    auto result = TransientSolver(circuit, own).solve(sweep.start_time, sweep.end_time, step);
+    auto result = TransientSolver(circuit, own).solve(sweep.start_time, sweep.end_time, step, monitor);
     const auto status = result.status;
     if (status == ConvergenceStatus::SUCCESS) {
         spdlog::info("Transient analysis completed: {} timepoints", result.timepoints.size());
@@ -110,7 +110,8 @@ std::vector<std::string> plot_titles(const SimulationConfig& asked, const Simula
 }
 
 RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const SimulationConfig& config, const SimulationConfig& asked,
-                                         const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request) {
+                                         const SimulationConfig::ControlSweeps& sweeps, const AnalysisRequest& request,
+                                         TransientMonitor* monitor) {
     using Kind = AnalysisRequest::Kind;
     switch (request.kind) {
         case Kind::OP:
@@ -122,7 +123,7 @@ RequestedAnalysis run_requested_analysis(circuit::CircuitGraph& circuit, const S
             return {status, std::move(result)};
         }
         case Kind::TRAN:
-            return run_transient(circuit, config, sweeps.tran[request.index].sweep);
+            return run_transient(circuit, config, sweeps.tran[request.index].sweep, monitor);
         case Kind::AC: {
             spdlog::info("Running AC analysis...");
             auto result = ACSolver(circuit, config).solve_sweep(sweeps.ac[request.index].sweep);

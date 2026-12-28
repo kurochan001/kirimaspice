@@ -64,6 +64,7 @@ says which.
 | `--wav-sample-rate <Hz>` | WAV sample rate (default 44100) |
 | `--wav-bits <n>` | WAV sample size: 8, 16, 24 or 32 (default 16) |
 | `--log-level <level>` | the lowest level of the messages on standard error: `error`, `warning`, `info` (default) or `debug`; another value is an error |
+| `--control stdio` | another program follows and controls the run through standard input and output: [Follow and control a run from another program](RUN_CONTROL.md). Another value is an error |
 
 The linear solver is KLU, the only one the program and the library have.
 
@@ -3196,6 +3197,8 @@ DC sweep the binary file's title is `kirimaspice DC Sweep Analysis`. For a
 two-source DC sweep it also differs in its plot name, `DC Sweep`, and in
 having one sweep variable, named `<src>-<src2>`, holding the value of
 `<src>`.
+
+With [`--control`](RUN_CONTROL.md#the-waveforms-while-they-grow), the plot of a transient grows in the file while it runs.
 
 ngspice-47 loads both raw files: on 2026-11-14 its `load` command read a
 transient plot of 502 points written by kirimaspice, ASCII and binary,
