@@ -26,6 +26,7 @@
 #include "kirimaspice/solvers/temperature_utils.hpp"
 
 #include <fmt/format.h>
+#include <fmt/ostream.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -33,6 +34,7 @@
 #include <bit>
 #include <cmath>
 #include <initializer_list>
+#include <iostream>
 #include <limits>
 #include <map>
 #include <numbers>
@@ -860,55 +862,55 @@ PoleZeroResult PoleZeroSolver::analyze(const circuit::CircuitGraph& circuit,
 
 void PoleZeroSolver::print_result(const PoleZeroResult& result) {
     if (!result.success) {
-        fmt::print("\nPole-Zero analysis failed: {}\n", result.error_message);
+        fmt::print(std::cout, "\nPole-Zero analysis failed: {}\n", result.error_message);
         return;
     }
 
-    fmt::print("\n");
-    fmt::print("Pole-Zero Analysis Results\n");
-    fmt::print("===========================\n");
-    fmt::print("Transfer Function: {}\n", result.transfer_function);
-    fmt::print("DC Gain: {:.6e}\n", result.dc_gain);
-    fmt::print("\n");
+    fmt::print(std::cout, "\n");
+    fmt::print(std::cout, "Pole-Zero Analysis Results\n");
+    fmt::print(std::cout, "===========================\n");
+    fmt::print(std::cout, "Transfer Function: {}\n", result.transfer_function);
+    fmt::print(std::cout, "DC Gain: {:.6e}\n", result.dc_gain);
+    fmt::print(std::cout, "\n");
 
     // Print poles
     if (!result.poles.empty()) {
-        fmt::print("Poles (s-plane):\n");
-        fmt::print("{:>5} {:>15} {:>15} {:>15} {:>12}\n",
+        fmt::print(std::cout, "Poles (s-plane):\n");
+        fmt::print(std::cout, "{:>5} {:>15} {:>15} {:>15} {:>12}\n",
                    "No.", "Real (σ)", "Imag (jω)", "Frequency (Hz)", "Damping (ζ)");
-        fmt::print("{:->5} {:->15} {:->15} {:->15} {:->12}\n",
+        fmt::print(std::cout, "{:->5} {:->15} {:->15} {:->15} {:->12}\n",
                    "", "", "", "", "");
 
         for (size_t i = 0; i < result.poles.size(); ++i) {
             const auto& pole = result.poles[i];
-            fmt::print("{:5d} {:15.6e} {:15.6e} {:15.6e} {:12.6f}\n",
+            fmt::print(std::cout, "{:5d} {:15.6e} {:15.6e} {:15.6e} {:12.6f}\n",
                       i + 1,
                       pole.value.real(),
                       pole.value.imag(),
                       pole.frequency_hz,
                       pole.damping_ratio);
         }
-        fmt::print("\n");
+        fmt::print(std::cout, "\n");
     }
 
     // Print zeros
     if (!result.zeros.empty()) {
-        fmt::print("Zeros (s-plane):\n");
-        fmt::print("{:>5} {:>15} {:>15} {:>15} {:>12}\n",
+        fmt::print(std::cout, "Zeros (s-plane):\n");
+        fmt::print(std::cout, "{:>5} {:>15} {:>15} {:>15} {:>12}\n",
                    "No.", "Real (σ)", "Imag (jω)", "Frequency (Hz)", "Damping (ζ)");
-        fmt::print("{:->5} {:->15} {:->15} {:->15} {:->12}\n",
+        fmt::print(std::cout, "{:->5} {:->15} {:->15} {:->15} {:->12}\n",
                    "", "", "", "", "");
 
         for (size_t i = 0; i < result.zeros.size(); ++i) {
             const auto& zero = result.zeros[i];
-            fmt::print("{:5d} {:15.6e} {:15.6e} {:15.6e} {:12.6f}\n",
+            fmt::print(std::cout, "{:5d} {:15.6e} {:15.6e} {:15.6e} {:12.6f}\n",
                       i + 1,
                       zero.value.real(),
                       zero.value.imag(),
                       zero.frequency_hz,
                       zero.damping_ratio);
         }
-        fmt::print("\n");
+        fmt::print(std::cout, "\n");
     }
 }
 

@@ -5,11 +5,13 @@
 #include "kirimaspice/solvers/fourier_analyzer.hpp"
 
 #include <fmt/format.h>
+#include <fmt/ostream.h>
 #include <spdlog/spdlog.h>
 
 #include <cmath>
 #include <numbers>
 #include <algorithm>
+#include <iostream>
 
 namespace kirimaspice {
 
@@ -144,7 +146,7 @@ std::string FourierAnalyzer::table_of(const FourierResult& result) {
 }
 
 void FourierAnalyzer::print_result(const FourierResult& result) {
-    fmt::print("{}", table_of(result));
+    fmt::print(std::cout, "{}", table_of(result));
 }
 
 Real FourierAnalyzer::compute_dc_component(const std::vector<Real>& time,

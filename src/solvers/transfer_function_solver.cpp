@@ -5,9 +5,11 @@
 #include "kirimaspice/solvers/transfer_function_solver.hpp"
 
 #include <fmt/format.h>
+#include <fmt/ostream.h>
 #include <spdlog/spdlog.h>
 
 #include <cmath>
+#include <iostream>
 #include <optional>
 
 #include "kirimaspice/devices/current_source.hpp"
@@ -159,16 +161,16 @@ TransferFunctionResult TransferFunctionSolver::analyze() {
 
 void TransferFunctionSolver::print_result(const TransferFunctionResult& result) {
     if (!result.success) {
-        fmt::print("\nTransfer function analysis FAILED\n");
+        fmt::print(std::cout, "\nTransfer function analysis FAILED\n");
         return;
     }
-    fmt::print("\nTransfer Function Analysis Results\n");
-    fmt::print("===================================\n");
-    fmt::print("Output: {}\n", result.output_signal);
-    fmt::print("Input:  {}\n\n", result.input_source);
-    fmt::print("Transfer Gain:     {:.6e}\n", result.transfer_gain);
-    fmt::print("Input Resistance:  {:.6e} Ω\n", result.input_resistance);
-    fmt::print("Output Resistance: {:.6e} Ω\n\n", result.output_resistance);
+    fmt::print(std::cout, "\nTransfer Function Analysis Results\n");
+    fmt::print(std::cout, "===================================\n");
+    fmt::print(std::cout, "Output: {}\n", result.output_signal);
+    fmt::print(std::cout, "Input:  {}\n\n", result.input_source);
+    fmt::print(std::cout, "Transfer Gain:     {:.6e}\n", result.transfer_gain);
+    fmt::print(std::cout, "Input Resistance:  {:.6e} Ω\n", result.input_resistance);
+    fmt::print(std::cout, "Output Resistance: {:.6e} Ω\n\n", result.output_resistance);
 }
 
 } // namespace kirimaspice
