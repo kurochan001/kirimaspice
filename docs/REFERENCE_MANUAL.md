@@ -3397,7 +3397,9 @@ run,v(<node>),i(<source>),<measure>,...
 ```
 
 The columns are those of the table that the program prints. A measure of a nested
-sweep has one column for each value of the outer source, `gain (V2 = 3)`. A
+sweep has one column for each value of the outer source, `gain (V2 = 3)`, with as many
+digits as tell the values apart. A name that measures of several analyses have gets the
+analysis, `gain (DC)` and `gain (TRAN)`, and one given twice in an analysis a number, `gain #2`. A
 field is empty where a run or its measure failed.
 
 ### WAV (`--wav-out`)

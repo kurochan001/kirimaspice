@@ -18,8 +18,10 @@
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/util/string_utils.hpp"
+#include "kirimaspice/util/units.hpp"
 
 #include <fmt/format.h>
+#include <fmt/ranges.h>
 
 #include <algorithm>
 #include <cmath>
@@ -339,15 +341,38 @@ NetlistRunResult run_netlist(const NetlistRunRequest& request) {
     if (request.analyses.contains(SimMode::DC) && (config.op_requested || config.asks_for_no_analysis())) {
         attempt([&] { add_operating_point(run, circuit, config, analyses.operating_point()); });
     }
+    // The measures by names that differ: with the analysis where several of those asked for
+    // have one of the name, and with a number where even that leaves two
+    const auto asked_for = [&](const MeasureConfig& line) {
+        const auto needed = line.combined ? measure::analyses_needed(config.measures, line) : std::set{line.analysis_type};
+        return std::ranges::all_of(needed, [&](SimMode mode) { return request.analyses.contains(mode); });
+    };
+    std::map<std::string, std::set<std::string>> kinds;
+    for (const auto& line : config.measures) {
+        if (asked_for(line)) kinds[util::to_upper_copy(line.name)].insert(line.combined ? "PARAM" : name_of(line.analysis_type));
+    }
+    const auto add_measure = [&](const MeasureResult& m, const std::string& kind, const std::string& outer) {
+        std::vector<std::string> marks;
+        if (kinds[util::to_upper_copy(m.name)].size() > 1) marks.push_back(kind);
+        if (!outer.empty()) marks.push_back(outer);
+        const auto name = marks.empty() ? m.name : fmt::format("{} ({})", m.name, fmt::join(marks, "; "));
+        auto own = name;
+        for (int k = 2; std::ranges::contains(run.names, own); ++k) own = fmt::format("{} #{}", name, k);
+        run.names.push_back(std::move(own));
+        run.values.push_back(m.success ? m.value : kNone);
+    };
     for (const auto mode : {SimMode::DC, SimMode::TRANSIENT, SimMode::AC}) {
         if (!request.analyses.contains(mode) || !analyses.has_measured(mode)) continue;
         attempt([&] {
-            for (const auto& m : analyses.measures(mode)) {
-                run.names.push_back(m.outer_sweep_value
-                                        ? fmt::format("{} ({} = {:.6g})", m.name,
-                                                      config.dc_sweep.nested_sweep->source_name, *m.outer_sweep_value)
-                                        : m.name);
-                run.values.push_back(m.success ? m.value : kNone);
+            const auto& measures = analyses.measures(mode);
+            std::vector<Real> outer;
+            for (const auto& m : measures) {
+                if (m.outer_sweep_value) outer.push_back(*m.outer_sweep_value);
+            }
+            const auto labels = util::distinct_labels(outer);
+            for (const auto& m : measures) {
+                add_measure(m, name_of(mode), m.outer_sweep_value ? fmt::format("{} = {}", config.dc_sweep.nested_sweep->source_name,
+                                                                                labels.at(*m.outer_sweep_value)) : "");
             }
         });
     }
@@ -357,10 +382,7 @@ NetlistRunResult run_netlist(const NetlistRunRequest& request) {
             const auto line = std::ranges::find_if(config.measures, [&](const auto& c) {
                 return c.combined && c.name == m.name;
             });
-            const auto needed = measure::analyses_needed(config.measures, *line);
-            if (!std::ranges::all_of(needed, [&](SimMode mode) { return request.analyses.contains(mode); })) continue;
-            run.names.push_back(m.name);
-            run.values.push_back(m.success ? m.value : kNone);
+            if (asked_for(*line)) add_measure(m, "PARAM", "");
         }
     });
     return run;

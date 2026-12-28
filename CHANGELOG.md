@@ -40,6 +40,8 @@
 - **`destroy` forgets the numbers of `let` too.** After `let a=7`, `destroy op1` and another `op`, `a` stayed 7 for a circuit with a node `a`.
 - **`.WCASE TRAN top ...` takes the measure `top` of the transient** when a `.MEASURE DC` has that name too. It took the first line of the name.
   Where the analysis does not tell them apart, that is an error.
+- **`.MC` has a column for each measure.** Measures of one name in two analyses shared a column, as did values of an outer sweep that are equal
+  in six digits, and only the last one stayed. They are now `high (DC)`, `high (TRAN)` and `high (V2 = 1.000001)`.
 - **The raw files hold the results of `.NOISE`:** the densities over the frequency and the totals, with the names of ngspice.
   They were only printed.
 - **The binary raw file of a DC sweep over two sources has both swept values,** as the ASCII file has. It had one variable `V1-V2` with the

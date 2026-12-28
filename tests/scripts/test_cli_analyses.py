@@ -2350,6 +2350,26 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn(message, result.stderr)
 
+    def test_monte_carlo_has_a_column_for_each_measure(self):
+        # The same name in two analyses, close values of an outer sweep, and twice in one analysis
+        deck = "t\nV1 a 0 1\nV2 b 0 1\nR1 a b {unif(1k,0.01)}\n"
+        sweep = ".dc V1 0 2 1 V2 list 1.000001 1.000002\n"
+        for lines, analyses, expected in (
+                (".dc V1 0 2 1\n.tran 1u 2u\n.meas dc high max v(a)\n.meas tran high max v(a)\n", "dc tran",
+                 {"high (DC)": 2, "high (TRAN)": 1}),
+                (".dc V1 0 2 1\n.tran 1u 2u\n.meas dc high max v(a)\n.meas tran high max v(a)\n", "dc", {"high": 2}),
+                (f"{sweep}.meas dc high max v(b)\n", "dc", {"high (V2 = 1.000001)": 1.000001, "high (V2 = 1.000002)": 1.000002}),
+                (f"{sweep}.tran 1u 2u\n.meas dc high max v(b)\n.meas tran high max v(a)\n", "dc tran",
+                 {"high (DC; V2 = 1.000001)": 1.000001, "high (DC; V2 = 1.000002)": 1.000002, "high (TRAN)": 1}),
+                (".dc V1 0 2 1\n.meas dc high max v(a)\n.meas dc high min v(a)\n", "dc", {"high": 2, "high #2": 0})):
+            with self.subTest(lines=lines, analyses=analyses):
+                _, table, columns = self.monte_carlo(f"{deck}{lines}.mc 2 {analyses} seed=1\n.end\n")
+                self.assertEqual(set(table), set(expected))
+                for name, value in expected.items():
+                    self.assertEqual(len(columns[name]), 2)
+                    for run in columns[name]:
+                        self.assertAlmostEqual(run, value, delta=1e-9)
+
     def test_wcase_of_a_measure_of_two_analyses(self):
         # The rise time ln(9) tau times the corner 1 / (2 pi tau) is the same
         # for every R and C

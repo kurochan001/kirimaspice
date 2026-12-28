@@ -484,14 +484,19 @@ static void print_measures(const char* title, const std::vector<MeasureResult>& 
     }
     std::cout << "\n=== " << title << " ===\n";
     std::optional<Real> group;
+    std::vector<Real> outer;
+    for (const auto& m : measures) {
+        if (m.outer_sweep_value) outer.push_back(*m.outer_sweep_value);
+    }
+    const auto labels = util::distinct_labels(outer);
     for (const auto& m : measures) {
         std::string where;
         if (m.outer_sweep_value) {
             if (!group || *group != *m.outer_sweep_value) {
                 group = m.outer_sweep_value;
-                std::cout << outer_source << " = " << *group << ":\n";
+                std::cout << outer_source << " = " << labels.at(*group) << ":\n";
             }
-            where = fmt::format(" for {} = {}", outer_source, *group);
+            where = fmt::format(" for {} = {}", outer_source, labels.at(*group));
         }
         if (!m.success) {
             std::cout << m.name << " failed: " << m.error_message << "\n";

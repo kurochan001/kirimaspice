@@ -10,10 +10,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <stdexcept>
+#include <vector>
 
 namespace kirimaspice::util {
 
@@ -63,6 +66,24 @@ inline std::optional<std::string> with_decimal_point(std::string_view text) {
     out += factor;
     out += text.substr(unit);
     return out;
+}
+
+// Labels for the values of a sweep: six digits, as the tables have them, or as many as tell
+// different values apart, 1.000001 and 1.000002
+inline std::map<Real, std::string> distinct_labels(const std::vector<Real>& values) {
+    std::map<Real, std::string> labels;
+    for (const Real value : values) labels[value];
+    for (int digits = 6; digits <= 17; ++digits) {
+        std::set<std::string> different;
+        for (auto& [value, label] : labels) {
+            char buffer[40];
+            std::snprintf(buffer, sizeof buffer, "%.*g", digits, value);
+            label = buffer;
+            different.insert(label);
+        }
+        if (different.size() == labels.size()) break;
+    }
+    return labels;
 }
 
 // Whether the whole text is a number as a circuit has it: behind the digits at most a
