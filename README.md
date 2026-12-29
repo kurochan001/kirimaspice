@@ -45,6 +45,7 @@ point at a time.
 | check that your elements and analyses are there | [What it handles](#what-it-handles) |
 | learn from small circuits with known answers | [Examples](examples/README.md) |
 | choose a transistor model and see what its parameters do | [Device models in pictures](docs/DEVICE_MODELS.md) |
+| check plans for Verilog-A models | [OSDI development plan](docs/notes/verilog-a-osdi-plan.md) (not implemented) |
 | choose between it and another simulator | [Compared with other SPICE simulators](#compared-with-other-spice-simulators) |
 | bring a netlist from ngspice | [Moving from ngspice](docs/PORTING.md) |
 | solve a problem with a run | [FAQ](docs/FAQ.md), [Troubleshoot](docs/USER_MANUAL.md#troubleshoot) |
@@ -198,7 +199,7 @@ Both can miss a peak between the sampled values. If a netlist contains a
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | Levels 1 and 3, BSIM3v3.3, BSIM4 4.8.3 | Levels 1–6 and 9, BSIM3, BSIM4, BSIMSOI, HiSIM2, HiSIM_HV | Most of Spice3's models, the BSIM family, PSP | Levels 1–3, BSIM3, BSIM4, BSIMSOI, EKV (IV guide) | MOS3 and BSIM3 (user examples) | Levels 1–6, with BSIM1 and BSIM2 | Levels 1–3 |
 | FinFET | Simplified model (`LEVEL=12`) | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
-| Verilog-A models | No | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
+| Verilog-A models | No ([OSDI plan](docs/notes/verilog-a-osdi-plan.md)) | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS (`LEVEL=18`) | VDMOS, IGBT | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
 | Device self-heating (examples) | Diodes and VDMOS with [`THERMAL`](docs/REFERENCE_MANUAL.md#self-heating-of-power-devices) | Diodes, VDMOS, VBIC | MEXTRAM (`LEVEL=505`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Modified Gummel–Poon, VBIC | Not confirmed | Gummel–Poon | Modified Gummel–Poon |

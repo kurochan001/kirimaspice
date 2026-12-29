@@ -1,0 +1,128 @@
+# Development plan for Verilog-A models through OSDI
+
+[日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
+
+**Proposal · 2026-12-29 · Not implemented**
+The English version takes precedence if the two versions differ.
+kirimaspice cannot yet read Verilog-A source or load compiled `.osdi` files.
+The names, supported versions and build settings below are proposals.
+Track progress separately from the [existing development plan](status-plan.md).
+
+The first goal is to replace one resistor in the [voltage divider](../../examples/test_simple_divider.sp)
+with a resistor written in Verilog-A and obtain the same 1.65 V.
+An external compiler such as OpenVAF would compile the model in advance.
+kirimaspice would load the shared library at run time through the Open Source Device Interface (OSDI).
+Users could then try new models without rebuilding kirimaspice.
+
+## 1. Module boundary
+
+Give `modules/osdi/` its own CMake target, `kirimaspice_osdi`.
+The dependency runs one way. The simulator's `OsdiDevice` calls the module.
+Building a compiler, processing Verilog-AMS and changing how the simulators synchronize time
+are outside the scope of this plan.
+
+```mermaid
+flowchart TD
+    VA["Verilog-A source"] --> CC["External compiler"]
+    CC --> LIB[".osdi for the target platform"]
+    subgraph CORE["Extractable module · modules/osdi"]
+        LOAD["Check version and register models"] --> EVAL["Evaluate each device"]
+    end
+    LIB --> LOAD
+    subgraph HOST["kirimaspice"]
+        NET["Netlist and circuit"] --> DEV["OsdiDevice"]
+        DEV --> MNA["Assemble matrix and right-hand side"]
+        BUILT["Built-in devices"] --> MNA
+        MNA --> SOLVE["Newton iteration and KLU"]
+        SOLVE --> STEP["Accept or reject step"]
+        STEP --> DEV
+    end
+    DEV -->|"Terminal voltages, time, trial state"| EVAL
+    EVAL -->|"Currents, charges, partial derivatives, status flags"| DEV
+```
+
+The arrows show data flow. The module uses its own types throughout, including for return values.
+
+| Proposed location | Responsibilities | Independent checks |
+| --- | --- | --- |
+| `include/` and `src/` under `modules/osdi/` | Library lifetime, ABI for each version, descriptors, parameters, models and instances, evaluation and diagnostics | Check terminals, units, currents, charges and partial derivatives without solving a circuit |
+| `modules/osdi/tests/` | Original minimal models, error cases and a small external program using only the public headers | Build and test without the simulator source or KLU |
+| Simulator's `src/parser/`, `src/circuit/` and `src/devices/osdi_device.cpp` | Model selection, node allocation, integration with [Device](../../include/kirimaspice/devices/device.hpp), stamping and history | Mix models with built-in devices, use subcircuits, change the temperature and repeat analyses |
+| Simulator's `src/solvers/` and `tests/` | Integration coefficients, convergence tests, error estimates, step acceptance and session rollback | Compare with analytic solutions, built-in devices and a recorded version of ngspice |
+
+Use model and instance handles, terminal and parameter metadata, arrays indexed by device-local numbers,
+evaluation settings and diagnostics in the public API.
+Hide raw OSDI structures and function pointers into shared libraries inside the module.
+The module must have no dependencies on simulator headers, `CircuitGraph`, `MNASystem`, KLU or the logger.
+Keep the library loaded while any model or instance exists. Give each session its own trial state and evaluation workspace.
+Serialize evaluations of the same library until it has been verified for concurrent use.
+
+## 2. Milestones and acceptance criteria
+
+Work has yet to start on any milestone. At each stage, record the target versions, test environment,
+results and remaining limitations before updating the support table.
+
+| Milestone | Work | Acceptance tests |
+| --- | --- | --- |
+| M0 Standalone build | Support standalone and in-tree builds. Default `KIRIMASPICE_WITH_OSDI` to `OFF` | Build the module alone and the simulator with the option off and on in separate builds. With the option off, pass existing regression tests without an external model compiler or model files |
+| M1 Loading | Choose one target ABI, open a library and enumerate models, terminals and parameters | Identify multiple valid models. Distinguish unsupported versions, missing required symbols and name collisions. Leave no registrations from a failed load |
+| M2 Standalone evaluation | Write original resistor, capacitor and diode models. Set temperature, model parameters and instance parameters | Compare resistor current and slope, capacitor charge and slope, and the diode I–V curve with their equations. Alternate evaluations of two instances and check for interference |
+| M3 Operating point and DC | Select models from the netlist. Map internal nodes, ground and collapsed nodes to the simulator | A 3.3 V divider with two 1 kΩ resistors gives 1.65 V and a branch current of 1.65 mA in magnitude. Check current direction and convergence in a diode DC sweep |
+| M4 AC | Evaluate the partial derivatives of current and charge at the operating point and assemble the small-signal matrix | Compare the slope of the DC curve with the low-frequency gain. Add a point at the cutoff frequency (about 159.155 Hz) of the [RC low-pass filter](../../examples/rc_lowpass_ac.sp) and check for approximately −3.01 dB gain and −45° phase |
+| M5 Transient analysis | Solve the [RC charging circuit](../../examples/rc_step.sp) first with fixed-step backward Euler. Extend to the trapezoidal rule, BDF2, BDF3, NDF2, TR-BDF2 and adaptive steps | Compare each method with the built-in capacitor. Check the error when halving the step, breakpoints, retries after rejection and the intermediate point of the two-stage method |
+| M6 Mixed-signal simulation and reproducibility | Include model state in [transient session](../MIXED_SIGNAL.md) checkpoints | With the same inputs and steps, compare uninterrupted execution with a replay after rolling back across several accepted points. Times, voltages and currents must match. Run two sessions independently |
+| M7 Practical models and noise | Choose one model such as BSIM-CMG after checking its terms of use and parameters. Evaluate each analysis separately, including a separate assessment of noise | Compare with ngspice using the same model and conditions. For noise, first compare the resistor's thermal noise density with its formula. Document supported noise sources, frequency range and remaining gaps |
+
+M3 completes the first working example. M4 and M5 can proceed in parallel after M3.
+M6 depends on state restoration in M5. DC comparisons for M7 can start at M3.
+Record separate pass or fail results for AC, transient and noise analyses.
+
+## 3. Implementation constraints
+
+- **Loading** — Treat `.osdi` files as native code. Open only trusted files that the user explicitly selects.
+  Report an error and stop if a request needs OSDI in a disabled build or names an unavailable model.
+  Reading a netlist alone must never trigger a search, download, compilation or load.
+  Code can execute as soon as a library opens. The ABI check establishes compatibility only.
+- **Versions and setup** — Start with sections 2–4 of the [OSDI 0.3 public draft](https://openvaf.github.io/osdi/osdi_v0p3.pdf).
+  Version 0.5 changes how descriptor sizes are handled, as described by
+  [OpenVAF-Reloaded](https://github.com/OpenVAF/OpenVAF-Reloaded).
+  In M1, check the version and required symbols in the actual compiler output and confirm the format
+  before reading descriptors. Compatibility across versions is unconfirmed.
+  Test each version with a library containing multiple descriptors.
+- **Circuit connections** — Set the temperature and parameters before mapping device-local indices to matrix rows
+  and columns. If node collapse changes during a sweep, rebuild the mapping or stop with an explanation
+  if the change is unsupported. Discard stale write locations after reallocating the matrix.
+- **Evaluation and convergence** — Use the same model evaluation for every analysis.
+  Under section 6.6 of the 0.3 draft, an iteration with `LIM` set cannot converge.
+  Abort the analysis on `FATAL`. Let the simulator handle `FINISH` and `STOP` only at convergence.
+  Never substitute zero for an unsupported analysis.
+- **Charge and history** — For the approach in sections 3.11 and 3.14 of the 0.3 draft, use the simulator's
+  [integration method](../TRANSIENT_ANALYSIS.md) to compute the time derivative of charge.
+  Include its contribution exactly once on the right-hand side. Use the same stage coefficients in the Jacobian.
+  Keep the previous Newton iterate, internal model state and accepted charge history separate.
+  Keep the TR-BDF2 intermediate point out of the endpoint history. On rejection, discard only the trial data.
+
+## 4. Verification records and criteria for a separate repository
+
+Follow the [development process](../DEVELOPMENT.md) and [AI policy](../spec/AI_POLICY.md).
+First decide on the compiler and target ABI, how users authorize libraries, the netlist syntax and the tolerances for each test.
+Base the implementation on public specifications and observed behavior. Keep external compiler source and other projects’ tests out of the implementation.
+This proposal leaves dependencies, existing expected values and CI settings unchanged.
+
+- On Linux x86-64 and macOS arm64, record the compiler, ABI, model, parameters, analysis conditions
+  and reference tool version. Check compilation and loading separately.
+  Distinguish tests that have yet to run from unsupported cases and failures. Operation on both platforms is unconfirmed.
+- Set absolute and relative tolerances in advance for voltage, current and charge in their respective units.
+  Compare transient waveforms at the same observation times. Record the maximum error and its time,
+  the first point outside tolerance and the number of rejected steps.
+  Check redistribution terms for external models and parameters.
+- Add cases to the existing tests for [small-signal consistency](../../tests/unit/test_small_signal_consistency.cpp),
+  [state restoration](../../tests/unit/test_device_state_restore.cpp) and
+  [sessions](../../tests/unit/test_transient_session.cpp). Keep standalone module tests independent of the simulator's test environment.
+
+**Criteria for extraction** — From M0 onward, copy only `modules/osdi/` to an empty directory and build and unit-test it there.
+After M6, when a second consumer such as a standalone model checker needs the module, also link the simulator
+against an external package. Define the versioning and compatibility policy for the public API.
+Once both the bundled and external packages pass the same integration tests, decide whether to move the module,
+its unit tests and its API documentation to a separate repository.
+Keep `OsdiDevice`, integration methods and circuit comparison tests in kirimaspice.
