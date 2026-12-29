@@ -19,8 +19,8 @@ kirimaspice は、開発初期のオープンソースの SPICE 回路シミュ�
 Linux または macOS でソースからビルドできます。
 設計判断に結果を使う前に、[既知の問題](KNOWN_ISSUES.ja.md)を確認してください。
 
-**開発版の出力変更**　SSF 出力は削除しました。波形は `--raw-binary-out waves.raw` で保存します。
-`-o` は CSV と Touchstone の基底名を指定します。[移行手順](docs/notes/ssf-migration.ja.md)
+**開発版 `main` の出力**　波形は `--raw-binary-out waves.raw` で保存します。
+`-o` は CSV と Touchstone の基底名を指定します。
 
 **開発版 `main` で追加した機能**　過渡解析で Newton 反復が上限に達し、自動復旧も尽きたときに、
 制御側のプログラムで設定を変え、[同じステップを試し直せます](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す)。
@@ -118,15 +118,16 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 ## ほかの SPICE シミュレータとの比較
 
-無料で使える SPICE シミュレータを比べます。kirimaspice の列は、版を明記した箇所以外は [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) が対象です。
-「未確認」はこの節の出典で確認できなかった項目です。非対応という意味ではありません。
+無料で使える SPICE シミュレータを比べます。kirimaspice の列は [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) が対象です。
+ほかの列は節末の資料に基づき、旧版のマニュアルを使った箇所は出典に示しました。
+「未確認」は資料で確認できなかった項目で、非対応という意味ではありません。同じ指令名やモデル名でも、既定値や結果が異なることがあります。
 
 | 必要なもの | まず見るもの | 理由 |
 | --- | --- | --- |
-| 回路図エディタと波形の画面 | LTspice、QSPICE | どちらも組み込まれている。kirimaspice と ngspice はテキストのネットリストを読む |
+| 回路図エディタと波形の画面 | LTspice、QSPICE | どちらも回路図エディタと波形ビューアを内蔵。ngspice では KiCad や Qucs-S で回路図を描ける |
 | デバイスモデルの多い、成熟したオープンソースのシミュレータ | ngspice | BSIM3、BSIM4、SOI、HiSIM のモデルがあり、OSDI で Verilog-A も使える |
 | 計算機クラスタでの非常に大きな回路 | Xyce | MPI の並列計算機向けに作られている |
-| SystemVerilog シミュレータと SPICE を同じ時間軸で動かす | kirimaspice と [kirimasim](https://github.com/kurochan001/kirimasim) | C のインターフェースとブリッジをそのために作った。ngspice と Xyce にもそれぞれの方法がある（下の表） |
+| SystemVerilog シミュレータと SPICE を同じ時間軸で動かす | kirimaspice と [kirimasim](https://github.com/kurochan001/kirimasim) | [kirimasim-ams](https://github.com/kurochan001/kirimasim-ams) が VPI で接続し、kirimasim が両方の波形を 1 つの FST ファイルに書く |
 | SPICE が回路を解く手順を追う | kirimaspice | [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)で、ネットリストから波形の 1 点までをたどれる |
 | 今日の設計判断に使う結果 | すでに検証してあるシミュレータ | kirimaspice は初期段階。[既知の問題](KNOWN_ISSUES.ja.md)を参照 |
 
@@ -135,15 +136,15 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 開発元 | The kirimaspice Authors | ngspice の開発者 | Sandia National Laboratories | Analog Devices（当初は Linear Technology） | Qorvo | UC Berkeley | UC Berkeley |
-| 開始 | 2026 年 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1989 年 | 1975 年 |
-| 最新のリリース | [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) | 47（2026 年 8 月） | 7.10（2025 年） | 26.1.1（Windows x64）、26.0.2（macOS） | 未確認 | 3f5（1993 年） | 2G6（1983 年） |
-| 開発 | 継続中（初期段階） | 継続中 | 継続中 | 継続中 | 継続中 | 3f5 の後のリリースはない | 終了。2G6 が FORTRAN 版の最後 |
+| 開始 | 2026 年 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1985 年（3A1） | 1975 年 |
+| 確認した配布版 | [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) | 47（2026 年 8 月） | 7.10（2025 年） | 26.2.1（Windows x64、macOS）、26.0.2（Windows 11 ARM64） | 未確認 | 3f5 | 2G6（1983 年） |
+| 開発 | 継続中（初期段階） | 継続中 | 継続中 | 継続中 | 継続中 | 過去の配布版 | 終了。2G6 が FORTRAN 版の最後 |
 | 言語 | C++23 | C | C++ | 未確認 | 未確認 | C | FORTRAN |
 | ライセンス | Apache-2.0 WITH LLVM-exception | 修正 BSD（一部のファイルは異なる） | GPL-3.0-or-later | フリーウェア（ソース非公開） | フリーウェア（ソース非公開）。商用利用も無料 | BSD（現在） | パブリックドメイン |
-| OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX ワークステーション | 未確認 |
+| OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX、MS-DOS | UNIX、VMS |
 | 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
-| デジタル・アナログ混在 | kirimasim と、C API と VPI プラグインでつなぐ | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | Python か VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
-| テスト | [v0.0.5](#現状) は Ubuntu で 2,553 件合格、1 件スキップ | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
+| デジタル・アナログ混在 | kirimasim と VPI・固定刻みの C API で連携。`A` ブリッジにはホストが必要 | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | `U` デジタル素子。外部とは Python や VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
+| 公開されたテスト結果・テスト一式 | [v0.0.5](#現状) は Ubuntu で 2,553 件合格、1 件スキップ | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 未確認 | 未確認 | 未確認 | 未確認 |
 | ソースからのビルド | CMake と Ninja | `configure` と `make` | CMake（Autotools は 7.10 で非推奨） | ソースなし（インストーラ） | ソースなし（インストーラ） | 未確認 | 未確認 |
 | 主な用途 | kirimasim とのデジタル・アナログ混在。ソルバーを順に追う文書 | 汎用。KiCad や Qucs-S の裏で動く | 並列計算機（MPI）での大規模な回路 | Analog Devices のモデルを使うアナログ回路 | 電源回路とアナログ回路 | ngspice の土台 | SPICE を広く使われるものにした版 |
 
@@ -152,25 +153,26 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 動作点 | あり | あり | あり | あり | あり | あり | あり |
-| DC スイープ | あり（入れ子は 2 つまで）。電源、抵抗、温度、パラメーター | あり（温度も振れる） | あり | あり（3 電源まで） | あり | あり（入れ子は 2 電源まで） | あり |
+| DC スイープ | あり（入れ子は 2 つまで）。電源、抵抗、温度、パラメーター | 電源、抵抗、温度。2 重まで | 複数の電源、多くの素子パラメータ、温度 | あり（3 電源まで） | あり | あり（入れ子は 2 電源まで） | 電源を 2 重まで |
 | 過渡解析 | あり | あり | あり | あり | あり | あり | あり |
+| 初期条件 | [`.IC`、`UIC`](docs/TRANSIENT_ANALYSIS.ja.md#初期条件)、動作点の初期推定には `.NODESET` | `.IC`、`UIC`、`.NODESET` | `.IC`、`UIC` または `NOOP`、`.NODESET` | `.IC`、`UIC`、`.NODESET` | `.IC`、`UIC` | `.IC`、`UIC`、`.NODESET` | `.IC`、`UIC`、`.NODESET` |
 | 小信号 AC | あり | あり | あり | あり | あり | あり | あり |
-| 周波数ごとの雑音 | あり | あり | あり | あり | 未確認 | あり | あり |
-| 時間領域の雑音 | `TRNOISE` と `TRRANDOM` の電源 | `TRNOISE` と `TRRANDOM` の電源 | 未確認 | 未確認 | あり（線形回路） | 未確認 | 未確認 |
+| 周波数ごとの雑音 | `.NOISE`（素子の雑音） | `.NOISE`（Sparse 1.3 使用時） | あり | あり | `.NOISE` | あり | あり |
+| 過渡解析での雑音・乱数の与え方 | 明示的に指定した電源のみ（`TRNOISE`、`TRRANDOM`） | `TRNOISE` と `TRRANDOM` の電源 | 未確認 | 未確認 | あり（線形回路） | 未確認 | 未確認 |
 | 伝達関数（`.TF`） | あり | あり | 未確認 | あり | 未確認 | あり | あり |
-| 感度（`.SENS`） | DC と AC | DC と AC | あり | 未確認 | 未確認 | DC と AC | DC |
-| 極と零点（`.PZ`） | あり | あり | 未確認 | 未確認 | 未確認 | あり | 未確認 |
+| 感度（`.SENS`） | DC と AC | DC と AC | DC、AC、過渡 | 未確認 | 未確認 | DC と AC | DC |
+| 極と零点（`.PZ`） | あり（伝送線路を除く） | あり（伝送線路を除く） | 未確認 | 未確認 | 未確認 | あり（伝送線路を除く） | 未確認 |
 | 小信号のひずみ（`.DISTO`） | あり | あり | 未確認 | 未確認 | 未確認 | あり | あり |
-| 過渡解析の高調波とスペクトル | `.FOUR`。`.control` ブロックの [`fourier` と `fft`](docs/FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | `.FOUR`。`.control` スクリプトの `fourier` と `fft` | `.FOUR`、`.FFT` | `.FOUR` | 波形の FFT | `.FOUR` | `.FOUR` |
-| S パラメータ（`.SP`） | あり。Touchstone のファイル | `.SP` | `.LIN` | `.NET`（回路網パラメータ） | 未確認 | 未確認 | 未確認 |
-| 周期定常解析 | なし | `.PSS`（実験的） | ハーモニックバランス | 未確認 | 未確認 | 未確認 | 未確認 |
-| パラメータのスイープ | `.STEP PARAM`（1 行だけ）、`.DC PARAM`、`.control` の繰り返し | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | あり | 未確認 | 未確認 |
-| 温度のスイープ | `.TEMP` に複数の値、`.DC TEMP` | `.DC TEMP` | `.STEP TEMP` | `.TEMP` | あり | 未確認 | `.TEMP` |
-| モンテカルロ | [`.MC`](docs/FAQ.ja.md#モンテカルロ解析はどうすればできますか) | `.control` のスクリプトで繰り返す | `.SAMPLING` | `.STEP` と `mc()` | あり | 未確認 | 未確認 |
-| 乱数シード | `.MC … SEED=n`（正の整数）、乱数電源は `.OPTIONS SEED`、`.control` 内は `setseed` | `setseed` | サンプリングの `SEED`。コマンドラインの `-randseed` が優先 | 未確認 | 未確認 | 未確認 | 未確認 |
-| ワーストケース解析 | [`.WCASE`](docs/REFERENCE_MANUAL.ja.md#ワーストケースと最適化) で下限・公称値・上限の全組み合わせを調べる（最大 10 変数） | `.control` の多重ループで列挙 | `.STEP DATA=` に組み合わせの表を指定 | `.STEP` とユーザー定義関数 | 未確認 | 未確認 | 未確認 |
+| 過渡解析の高調波とスペクトル | `.FOUR`。`.control` ブロックの [`fourier` と `fft`](docs/FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | `.FOUR`。`.control` スクリプトの `fourier` と `fft` | `.FOUR`、`.FFT` | `.FOUR` とビューアの FFT | `.FOUR` とビューアの FFT | `.FOUR` と対話コマンド `fourier` | `.FOUR` |
+| S パラメータ解析 | `.SP`（雑音パラメータは計算しない） | `.SP`（雑音解析も指定可） | `.LIN` | `.NET` | `.NET` | 未確認 | 未確認 |
+| 周期定常解析 | なし | `.PSS`（自励回路向けの実験的なシューティング法） | ハーモニックバランス（`.HB`） | 未確認 | 未確認 | 未確認 | 未確認 |
+| パラメータのスイープ | `.STEP PARAM`（1 行だけ）、`.DC PARAM`、`.control` の繰り返し | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | `.STEP` | ループ内で `alter` | 未確認 |
+| 温度のスイープ | `.TEMP` に複数の値、`.DC TEMP` | `.DC TEMP` | `.STEP TEMP`、`.DC TEMP` | `.TEMP`、`.STEP TEMP` | あり | 未確認 | `.TEMP` |
+| モンテカルロ | [`.MC`](docs/FAQ.ja.md#モンテカルロ解析はどうすればできますか) | `.control` のスクリプトで繰り返す | `.SAMPLING` | `.STEP` と `mc()` | `.STEP` と `Random()` または `Gauss()` | 未確認 | 未確認 |
+| 乱数シード | `.MC … SEED=n`（正の整数）、乱数電源は `.OPTIONS SEED`、`.control` 内は `setseed` | `setseed` | サンプリングの `SEED`。コマンドラインの `-randseed` が優先 | モンテカルロの乱数列を再現可能。時計でシードを更新する設定もある | `.OPTION SEED=n` または `SEEDCLOCK` | 未確認 | 未確認 |
+| ワーストケース解析 | [`.WCASE`](docs/REFERENCE_MANUAL.ja.md#ワーストケースと最適化) で下限・公称値・上限の全組み合わせを調べる（最大 10 変数） | `.control` の多重ループで列挙 | `.STEP DATA=` に組み合わせの表を指定 | `.STEP` とユーザー定義関数 | `.STEP` とユーザー定義関数 | 未確認 | 未確認 |
 | パラメータの最適化 | [`.OPTIMIZE`](docs/REFERENCE_MANUAL.ja.md#ワーストケースと最適化) で範囲内の最小値・最大値・目標値を局所探索 | ASCO などの外部ツール | `.MEASURE … ERROR` で外部の最適化に使う誤差を求める | 未確認 | 未確認 | 未確認 | 未確認 |
-| 測定 | DC スイープ・過渡・AC の `.MEASURE`、`.MEAS` | `.MEAS` | DC・過渡・AC・雑音の `.MEASURE` | `.MEAS` | `.MEAS` | 未確認 | 未確認 |
+| 測定 | DC スイープ・過渡・AC の `.MEASURE`。`meas` コマンドでは SP も可 | `.MEAS` | DC・過渡・AC・雑音・FFT の `.MEASURE` | AC・DC・OP・過渡・TF・雑音の `.MEAS` | `.MEAS` | 未確認 | 未確認 |
 
 2 素子の公差を調べる場合、`.WCASE` は 3 × 3 の 9 通り、出典の LTspice の例と同じ方法なら四隅と公称値の 5 通りです。
 どちらも調べた点の間にあるピークを見逃すことがあります。kirimaspice では、`.control` ブロックがあると
@@ -180,28 +182,36 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| MOSFET | レベル 1 と 3、BSIM3v3.3、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | 未確認 | 未確認 | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
+| MOSFET | レベル 1 と 3、BSIM3v3.3、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | レベル 1〜3、BSIM3、BSIM4、BSIMSOI、EKV（IV の資料） | MOS3、BSIM3（利用例） | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
 | FinFET | 簡略なモデル（`LEVEL=12`） | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
 | Verilog-A のモデル | なし | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
-| パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS | VDMOS | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
+| パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS（`LEVEL=18`） | VDMOS、IGBT | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
 | 素子の自己発熱（例） | ダイオードと VDMOS の [`THERMAL`](docs/REFERENCE_MANUAL.ja.md#パワー素子の自己発熱) | ダイオード、VDMOS、VBIC | MEXTRAM（`LEVEL=505`） | 未確認 | 未確認 | 未確認 | 未確認 |
-| バイポーラ | Gummel–Poon | Gummel–Poon、VBIC、HICUM | Spice3 のモデル、VBIC、HICUM、FBH | 未確認 | 未確認 | Gummel–Poon | あり |
-| JFET と MESFET | 両方（`J` はレベル 1 と 2、`Z` は Statz） | 両方 | Spice3 のモデルの大部分 | MESFET。JFET は未確認 | JFET。MESFET は未確認 | 両方 | JFET |
-| 伝送線路 | 無損失 `T`、有損失 `O` | `T`、`O`、`Y`、結合線路 `P`、RC 線路 `U` | `T`、`O` | `T`、`O`、RC 線路 `U` | 未確認 | `T`、`O`、RC 線路 `U` | あり |
-| スイッチ | [`S`、`W`](docs/FAQ.ja.md#スイッチはどう書けばよいですか) | `S`、`W` | 未確認 | `S`、`W` | 未確認 | `SW`、`CSW` モデル | 未確認 |
-| ビヘイビア電源 | `B`、`E`・`F`・`G`・`H` の `POLY` | `B`、`POLY` | ユーザー定義の関数を使える式 | 未確認 | C++ と Verilog のブロック | 未確認 | 未確認 |
+| バイポーラ | Gummel–Poon | Gummel–Poon、VBIC、HICUM | Spice3 のモデル、VBIC、HICUM、FBH | 修正 Gummel–Poon、VBIC | 未確認 | Gummel–Poon | 修正 Gummel–Poon |
+| JFET と MESFET | 両方（`J` はレベル 1 と 2、`Z` は Statz） | 両方 | 両方 | 両方 | JFET。MESFET は未確認 | 両方 | JFET |
+| 伝送線路 | 無損失 `T`、有損失 `O` | `T`、`O`、`Y`、結合線路 `P`、RC 線路 `U` | `T`、`O`（小信号 AC では集中定数の `YTRANSLINE` で近似） | `T`、`O`、RC 線路 `U` | 未確認 | `T`、`O`、RC 線路 `U` | 無損失 `T` |
+| スイッチ | [`S`、`W`](docs/FAQ.ja.md#スイッチはどう書けばよいですか) | `S`、`W` | `S`、`W`、式で制御する `S` | `S`、`W` | 電圧制御スイッチ | `SW`、`CSW` モデル | 未確認 |
+| ビヘイビア電源と多項式電源 | `B`、`E`・`F`・`G`・`H` の `POLY` | `B`、XSPICE による `POLY` | `B`、`POLY` | `B` | `B` | `B` | `E`・`F`・`G`・`H` の `POLY` |
 
-Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（1993 年と 1983 年）より新しいものです。
+**モデルを移植するときは、`LEVEL` がどのモデルを選ぶか確認してください。**
+たとえば MOSFET の `LEVEL=10` は kirimaspice では SiC MOSFET、ngspice 47 では B4SOI です。
+波形を比べる前に[モデルとパラメータ](docs/REFERENCE_MANUAL.ja.md#モデル)を照合してください。
 
 ### 数値計算
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| 積分法 | 後退オイラー、台形則、BDF2、BDF3、NDF2、TR-BDF2 | 台形則、Gear（6 次まで） | 可変次数の台形則（既定）、Gear | 修正台形則（既定）、台形則、Gear | 台形則、Gear | 台形則、Gear | 未確認 |
-| 時間刻み | 既定は固定。`ADAPTIVE_STEP=1` で打ち切り誤差から選ぶ | プログラムが選ぶ | 既定は局所打ち切り誤差。`ERROPTION=1` でニュートン反復回数を使う | 未確認 | 誤差から選ぶ | 未確認 | 未確認 |
-| 線形ソルバー | KLU | Sparse 1.3（既定）、KLU | KLU、KSparse、SuperLU、AztecOO、Belos、ShyLU | 独自の疎行列ソルバー（Normal と Alternate） | 未確認 | Sparse 1.3 | 未確認 |
-| ニュートン法で動作点が求まらないとき | Gmin ステッピング、ソースステッピング、疑似過渡を自動で試す | Gmin ステッピング、ソースステッピングを自動で試す | Gmin と電源のステッピング、MOSFET の連続法、疑似過渡解析 | 未確認 | 未確認 | 未確認 | 未確認 |
-| 並列処理 | OpenMP で AC と `.DISTO` の周波数点、`.MC` の各回、`.WCASE` の各条件、一部のベクトル演算を並列化 | OpenMP：BSIM3、BSIM4、SOI のモデル。GPU 向けの CUSPICE | MPI | 未確認 | 未確認 | 未確認 | 未確認 |
+| 積分法 | 台形則（固定刻みの既定）、後退オイラー、BDF2、BDF3、NDF2、TR-BDF2 | 台形則（既定）、後退オイラー、Gear（2〜6 次） | 後退オイラーと台形則の自動切替（既定）、2 次 Gear | 台形則（26 の既定）、修正台形則、Gear | 台形則（既定）、後退オイラー、Gear | 台形則（既定）、Gear | 台形則（既定）、Gear（2〜6 次） |
+| 時間刻み | 既定は固定刻み。折れ点や再試行では短縮。`ADAPTIVE_STEP=1` で局所打ち切り誤差を使う | 可変。上限は `TMAX` | 既定は局所打ち切り誤差。`ERROPTION=1` でニュートン反復回数を使う | 可変。上限は `dTmax` | 誤差から選ぶ | 可変。上限は `TMAX` | 既定は打ち切り誤差。2 次までなら `LVLTIM=1` で反復回数を使える |
+| `.TRAN TSTEP TSTOP …` の `TSTEP` | [固定刻みの間隔または可変刻みの初期値](docs/TRANSIENT_ANALYSIS.ja.md#時間とコマンドライン) | 刻みの目安。`TMAX` の既定値にも影響 | 初期刻みの計算に使用 | 初期刻みの目安（IV の資料） | Berkeley 形式では無視。第 4 引数 `MAXSTEP` が上限 | 印字間隔または刻みの目安 | 印字間隔または刻みの目安 |
+| 線形ソルバー | KLU | Sparse 1.3（既定）、KLU（`.NOISE` は対象外） | KLU、KSparse、AztecOO、Belos、オプションで SuperLU と ShyLU | 独自の疎行列ソルバー（Normal と Alternate） | 未確認 | Sparse 1.3 | 未確認 |
+| 動作点の収束を助ける方法 | Gmin ステッピング、ソースステッピング、疑似過渡を順に自動で試す | Gmin と電源のステッピング、`optran` も選択可 | Gmin と電源のステッピング、MOSFET の連続法、疑似過渡解析 | Gmin と電源のステッピング、減衰付き疑似過渡解析 | Gmin と電源のステッピング、疑似過渡解析 | 未確認 | ソースステッピング |
+| 並列処理 | OpenMP で AC と `.DISTO` の周波数点、`.MC` の各回、`.WCASE` の各条件、一部のベクトル演算を並列化 | BSIM3、BSIM4、B4SOI の一部の版で OpenMP | MPI（KLU、KSparse、SuperLU の線形ソルバーは直列） | CPU のマルチスレッド（`.OPTIONS THREADS=n`） | 未確認 | 未確認 | 未確認 |
+
+たとえば kirimaspice で `.tran 1u 10m 0 100u` と書くと、既定では 1 µs 刻みです。
+`ADAPTIVE_STEP=1` では初期刻みが 1 µs、上限が 100 µs です。
+可変刻みの `METHOD=auto` は既定で後退オイラーと BDF2 を使い、`MAXORD=3` なら BDF3 も選べます。
+[素子モデルの一部の項](docs/TRANSIENT_ANALYSIS.ja.md#デバイスモデルの制約)は独自の積分法を使います。
 
 速度は比べていません。[どのくらい速いですか？](docs/FAQ.ja.md#どのくらい速いですか)を参照してください。
 
@@ -209,16 +219,27 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
 
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| ほかのプログラムのネットリスト | 方言が違うところは ngspice に合わせる。[LTspice の書き方も多くを読む](docs/PORTING.ja.md#ltspice-用のネットリスト)。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM が HSPICE と PSPICE のネットリストを変換 | 未確認 | SPICE のネットリストと他社のモデル | SPICE2 | — |
-| 出力ファイル | SPICE3 raw（ASCII、バイナリ）、WAV、CSV（AC、`.DISTO`、`.MC`）、テキストの表、Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
-| 波形を見る | 画面はない。[Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)が matplotlib で描く | 組み込みのプロット | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
+| ネットリスト・モデルの取り込み | 方言が違うところは ngspice に合わせる。[LTspice の書き方も多くを読む](docs/PORTING.ja.md#ltspice-用のネットリスト)。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM で PSpice、HSPICE と Spectre の一部を変換 | 他社の `.MODEL`、`.SUBCKT` ファイル | SPICE のネットリストと他社のモデル | SPICE2 | — |
+| 出力ファイル | SPICE3 raw（ASCII、バイナリ）、WAV、CSV（AC、`.DISTO`、`.MC`）、テキストの表 | raw、テキストの表、WAV | `.prn` のテキスト、CSV、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | `.qraw`、等間隔の時刻で書き出し | raw（ASCII、バイナリ） | 印字したリスト |
+| Touchstone の書き出し | `.SP` で `.sNp`（基準インピーダンスが共通なら v1、異なる場合は v2.0） | `wrs2p`（2 ポート、v1） | `.LIN`（v1 または v2） | 未確認 | 未確認 | 未確認 | 未確認 |
+| 波形を見る | 画面はない。[Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)が matplotlib で描く | 組み込みのプロット、matplotlib を使う `pyplot` | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
+| 出力信号の選択 | raw に保存する信号は `.SAVE` で指定。`.PROBE` で電流を追加 | `.SAVE`、`.PROBE` | `.PRINT`（`.SAVE` は動作点の保存） | `.SAVE` | `.SAVE` | `.SAVE` | `.PRINT`、`.PLOT` |
 | 回路図を描く | なし | KiCad、Qucs-S、XSCHEM と組み合わせる | gEDA、Qucs-S と組み合わせる | 組み込みのエディタ | 組み込みのエディタ | 未確認 | なし |
 | 自動化 | Python のツール、`.control` の一部、[標準入出力による制御](docs/RUN_CONTROL.ja.md) | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
+| 過渡解析の再開 | 同じプロセスで[一時停止・再開](docs/RUN_CONTROL.ja.md)。[API セッション](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う)内で確定・巻き戻し | `snsave` と `snload` でファイルに保存・復元（XSPICE 素子と多項式電源を除く） | `.OPTIONS RESTART` のチェックポイントファイル | `.SAVESTATE` と `.LOADSTATE` のファイル（24.1 以降） | 未確認 | 中断後に `resume` | 未確認 |
 
 <details>
-<summary>出典（概要は 2026-12-06、詳細は 2026-12-20、追記分は 2026-12-27 に確認）</summary>
+<summary>出典（比較表を 2026-12-29 に更新）</summary>
 
 - kirimaspice：[現状](#現状)、[KNOWN_ISSUES のプラットフォーム](KNOWN_ISSUES.ja.md#プラットフォーム)、[デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)、[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)、[ライブラリにあるほかの解析](docs/ARCHITECTURE.ja.md#ライブラリにあるほかの解析)
+- kirimaspice の [v0.0.5 リファレンス](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/REFERENCE_MANUAL.ja.md)（指令、モデル、出力形式）と[過渡解析](docs/TRANSIENT_ANALYSIS.ja.md)
+- 2026-12-29 に確認した資料
+  - ngspice の[リリース 47](https://ngspice.sourceforge.io/news.html)（WAV、`pyplot`）と[マニュアル 47](https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf) の 1.2、4〜5、7.6、11〜13 節（解析、電源、モデル、ソルバー、OpenMP、状態保存、`wrs2p`）
+  - Xyce の [Reference Guide 7.10](https://xyce.sandia.gov/download/2068/?tmstv=1754510749) の 2.1〜2.3、5.1、6.2 節（解析、再開、出力、素子、積分法、AC の制限）と [XDM 2.7](https://xyce.sandia.gov/files/xyce/XDM_User_Guide_2.7.pdf) の 1、6 章（ネットリスト変換）
+  - Analog Devices の[早見表](https://www.analog.com/media/en/news-marketing-collateral/solutions-bulletins-brochures/ltspice-keyboard-shortcuts.pdf) 2〜4 ページ（指令、素子、ソルバーの既定値）、[積分法の変更](https://ez.analog.com/design-tools-and-calculators/ltspice/f/q-a/602383/different-results-with-modified-trap-in-26-0-1)、[時間刻み](https://ez.analog.com/design-tools-and-calculators/ltspice/f/q-a/604125/is-it-possible-to-force-a-fixed-internal-time-step-in-ltspice-transient-simulation/599802)、[スレッド](https://ez.analog.com/design-tools-and-calculators/ltspice/f/q-a/592257/option-to-limit-the-maximum-number-of-threads)、[乱数シード](https://www.analog.com/en/resources/technical-articles/random-numbers-in-ltspice.html)、[他社モデル](https://www.analog.com/en/resources/technical-articles/ltspice-how-to-import-third-party-models.html)
+  - Qorvo Tech Forum の開発者回答と利用例 — [MOSFET モデル](https://forum.qorvo.com/t/defining-mos-with-attributes-or-model-setting-level/20379)、 [`.NOISE` とスイッチ](https://forum.qorvo.com/t/noise-analysis-vcsw-issue/16207)、[`.NET`](https://forum.qorvo.com/t/net-network-parameters-simulation-with-touchstone-s2p-file/24862)、[`.FOUR`](https://forum.qorvo.com/t/fourier-component/16045)、[`B` 電源](https://forum.qorvo.com/t/behavioral-impedances-r-l-and-c/15098)、[`.qraw`](https://forum.qorvo.com/t/file-extensions-used-by-qspice/14296)、[`.SAVE`](https://forum.qorvo.com/t/is-there-a-way-to-save-internal-node-voltages-of-an-hierarchical-entry/22263)、
+  [`.TRAN`](https://forum.qorvo.com/t/data-points-sample-rate/15346)、[初期条件](https://forum.qorvo.com/t/initial-conditions-not-working/14331)、[積分法](https://forum.qorvo.com/t/solvers-in-qspice/22610)、[収束](https://forum.qorvo.com/t/pseudo-transient-analysis/22323)、[公差解析](https://forum.qorvo.com/t/monte-carlo-and-worst-case-analysis/14200)、[乱数シード](https://forum.qorvo.com/t/alternate-version-of-monte-carlo-schematic-capture/25111)
+  - Berkeley の[リリース履歴（UCB/ERL M90/112、付録 A）](https://digicoll.lib.berkeley.edu/nanna/record/137677/files/ERL-90-112.pdf?registerDownload=1&version=1&withMetadata=0&withWatermark=0#page=116)、[配布版](https://ptolemy.berkeley.edu/projects/embedded/pubs/downloads/spice/)、[Spice3 の OS](https://ptolemy.berkeley.edu/projects/embedded/pubs/downloads/spice/spice.html)。SPICE2G の手引きの[素子](https://www.eecg.utoronto.ca/~ali/spice/part2.html)、[制御文](https://www.eecg.utoronto.ca/~ali/spice/part4.html)、[付録 B](https://www.eecg.utoronto.ca/~ali/spice/appendices.html)
 - 2026-12-27 に追加で確認した資料
   - ngspice の[制御言語の解説 9 節](https://ngspice.sourceforge.io/ngspice-control-language-tutorial.html)（多重ループ）、[マニュアル 46](https://ngspice.sourceforge.io/docs/ngspice-46-manual.pdf)（`TRRANDOM`、`setseed`、自己発熱）、[マニュアル 44](https://ngspice.sourceforge.io/docs/ngspice-44-manual.pdf)（ASCO）
   - Xyce の [Reference Guide 7.9](https://xyce.sandia.gov/files/xyce/Xyce_Reference_Guide_7.9.pdf)（`.STEP DATA`、`.MEASURE`、`TIMEINT`、サンプリングのシード、MEXTRAM）
@@ -241,13 +262,13 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
   [デジタル・アナログ混在のアプリケーションノート](https://xyce.sandia.gov/files/xyce/AppNote-MixedSignal.pdf)、
   [リリース 7.5 のファイル](https://xyce.sandia.gov/?p=1391)（回帰テスト一式）、
   [GitHub](https://github.com/Xyce/Xyce)（バージョン 3 以降）
-- LTspice：[analog.com/ltspice](https://www.analog.com/ltspice)（版、OS、回路図と波形ビューア、モデル）、
+- LTspice：[analog.com/ltspice](https://www.analog.com/en/resources/design-tools-and-calculators/ltspice-simulator.html)（版、OS、回路図と波形ビューア、モデル）、
   [コマンドとショートカットの一覧](https://www.analog.com/en/resources/technical-articles/ltspice-keyboard-shortcuts.html)（解析、`.STEP`、`.MEAS`、`.NET`、WAV、バッチモード、ソルバー）、
   [SPICE Differentiation](https://www.analog.com/cn/resources/technical-articles/spice-differentiation.html)（積分法、疎行列ソルバー）、
-  [LTspice IV のユーザーガイド](https://www.ee.columbia.edu/~dvallancourt/LTspiceIV/LTspice_User_Guide.pdf)（VDMOS、MESFET、伝送線路、スイッチ。古い版）、
+  [LTspice IV のユーザーガイド](https://www.ee.columbia.edu/~dvallancourt/LTspiceIV/LTspice_User_Guide.pdf)（旧版。97、127〜156 ページと伝送線路・スイッチの項）、
   [Wikipedia: LTspice](https://en.wikipedia.org/wiki/LTspice)（1999 年、Linear Technology、フリーウェア）、
   [An Introduction to Using Logic Gates in LTspice](https://www.allaboutcircuits.com/technical-articles/an-introduction-to-using-logic-gates-in-ltspice/)
-- QSPICE：[Qorvo: QSPICE](https://qorvo.com/design-hub/design-tools/interactive/qspice)（商用利用も無料、OS）、
+- QSPICE：[Qorvo: QSPICE](https://www.qorvo.com/design-hub/calculators-simulation/qspice)（商用利用も無料、OS）、
   [Qorvo のプレスリリース（2023-07-25）](https://www.qorvo.com/about/news-events/news-releases/2023/qorvo-qspice-revolutionizes-circuit-simulation-for-power-and-analog-designers)、
   [Qorvo のニュース（2025 年）](https://www.qorvo.com/newsroom/news/2025/qorvo-adds-modeling-capabilities-to-award-winning-qspice-circuit-simulation-software)、
   [QSPICE: A Mission to Get SPICE Right](https://www.powersystemsdesign.com/articles/qspice-a-mission-to-get-spice-right/22/22315)（積分法、モンテカルロ、FFT、時間領域の雑音、SiC と GaN、コマンドライン）、
@@ -257,8 +278,8 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
   [Hackster.io](https://www.hackster.io/news/qorvo-s-qspice-is-a-free-next-generation-mixed-mode-spice-simulation-tool-bd3222ea0e77)（回路図エディタ、プロット）、
   [Hackaday](https://hackaday.com/2023/08/25/qspice-picks-up-where-ltspice-left-us)（Verilog と C++）
 - Spice3 と SPICE2：[Wikipedia: SPICE](https://en.wikipedia.org/wiki/SPICE)、
-  [Spice3f のマニュアル](https://www.ee.iitm.ac.in/~ravia/ee540/spice3.manual.pdf)（4.4.3 節まで読んだ）、
-  [SPICE3 の実装の手引き UCB/ERL M89/44](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1989/ERL-89-46.pdf)（SPICE2 の入力）、
+  [Spice3f のマニュアル](https://intra.ece.ucr.edu/~rlake/EE135/SPICE/BerkeleySpice/doc.pdf)（1.1.4、3.2.3、4、5 節。解析、電源、オプション、対話コマンド）、
+  [SPICE3 Version 3C1 User’s Guide、UCB/ERL M89/46](https://www2.eecs.berkeley.edu/Pubs/TechRpts/1989/Archive/ERL-89-46.pdf)（SPICE2 の入力）、
   [SPICE 2G のユーザーガイド](https://www.eecg.utoronto.ca/~ali/spice/part1.html)（解析と素子）。Spice3 の Sparse 1.3 は ngspice のマニュアル 1.1.2 による
 
 </details>
