@@ -51,7 +51,7 @@ Linux または macOS でソースからビルドできます。
 
 ![開発分野別の完了・残り件数と、検証済みのデジタル・アナログ混在シミュレーションのマイルストーン M1〜M5。](docs/figures/development-progress.ja.svg)
 
-上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [残り6件の完了計画案（2026-12-29）](docs/notes/status-plan.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
+上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [今後の開発計画](#今後の開発計画) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
 2026-12-29 に、開発版 `60f1a7ae` は macOS で CTest 全 2,555 件に合格しました。
 Ubuntu の通常の CI では ngspice を入れないため、ngspice を直接実行する比較テスト 1 件をスキップします。
@@ -72,6 +72,22 @@ Ubuntu の通常の CI では ngspice を入れないため、ngspice を直接�
 C++ API と C API では、呼び出し側が固定ステップの過渡解析を進め、計算点を確定し、確定した点に戻せます。
 kirimasim と組み合わせたデジタル・アナログ混在シミュレーションで、実数値による電圧源の駆動、双方向 GPIO、アナログとデジタルの波形の同一 FST への記録を検証しました。
 [組み込み手順](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) · [接続例・タイミング図・検証結果](docs/MIXED_SIGNAL.ja.md)
+
+## 今後の開発計画
+
+既存の解析結果に影響する課題を優先します。以下は[進捗図に残る6件](docs/notes/status-plan.ja.md)に、
+別に管理する [Verilog-A モデルの OSDI 対応](docs/notes/verilog-a-osdi-plan.ja.md)の2段階（5、8）を加えた着手順の案です。
+
+| 順 | 開発項目 | 目標 |
+| ---: | --- | --- |
+| 1 | [既定の時間刻み](docs/notes/status-plan.ja.md#step) | 固定刻みを既定のままにする方針を確認し、文書とテストを照合する。 |
+| 2 | [SCR・TRIAC の動作点](docs/notes/status-plan.ja.md#devices) | 保持電流を下回るときのモデル式と、ラッチ状態を確定する条件を決める。 |
+| 3 | [過渡解析の性能](docs/notes/status-plan.ja.md#performance) | BSIM3・BSIM4 の電荷計算で重複する処理をまとめ、速度と精度を比較する。 |
+| 4 | [大きなファイルの分割](docs/notes/status-plan.ja.md#files) | `circuit_graph.cpp` と `directives.cpp` から機能ごとに分け、解析結果が変わらないことを確認する。 |
+| 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | M0〜M3 でコンパイル済みの Verilog-A モデルを読み込み、分圧回路の 1.65 V とダイオードの DC 掃引を検証する。 |
+| 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | 周期が既知の外部駆動回路で、1周期の始点と終点の状態が一致する解を求める。 |
+| 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | 波形の保存精度と部分読み出しを検討し、出力形式に加えるか決める。 |
+| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | M4〜M7 で AC・過渡解析、混在解析での状態復元、実用モデルとノイズを検証する。 |
 
 ## 扱えるもの
 
@@ -120,6 +136,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 ## ほかの SPICE シミュレータとの比較
 
 無料で使える SPICE シミュレータを比べます。kirimaspice の列は [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) が対象です。
+「対応予定」は[今後の開発計画](#今後の開発計画)に含まれ、v0.0.5 では使えない機能です。
 ほかの列は節末の資料に基づき、旧版のマニュアルを使った箇所は出典に示しました。
 「未確認」は資料で確認できなかった項目で、非対応という意味ではありません。同じ指令名やモデル名でも、既定値や結果が異なることがあります。
 
@@ -166,7 +183,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 小信号のひずみ（`.DISTO`） | あり | あり | 未確認 | 未確認 | 未確認 | あり | あり |
 | 過渡解析の高調波とスペクトル | `.FOUR`。`.control` ブロックの [`fourier` と `fft`](docs/FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | `.FOUR`。`.control` スクリプトの `fourier` と `fft` | `.FOUR`、`.FFT` | `.FOUR` とビューアの FFT | `.FOUR` とビューアの FFT | `.FOUR` と対話コマンド `fourier` | `.FOUR` |
 | S パラメータ解析 | `.SP`（雑音パラメータは計算しない） | `.SP`（雑音解析も指定可） | `.LIN` | `.NET` | `.NET` | 未確認 | 未確認 |
-| 周期定常解析 | なし | `.PSS`（自励回路向けの実験的なシューティング法） | ハーモニックバランス（`.HB`） | 未確認 | 未確認 | 未確認 | 未確認 |
+| 周期定常解析（PSS） | 未対応（[周期が既知の外部駆動回路から対応予定](docs/notes/status-plan.ja.md#pss)） | `.PSS`（自励回路向けの実験的なシューティング法） | ハーモニックバランス（`.HB`） | 未確認 | 未確認 | 未確認 | 未確認 |
 | パラメータのスイープ | `.STEP PARAM`（1 行だけ）、`.DC PARAM`、`.control` の繰り返し | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | `.STEP` | ループ内で `alter` | 未確認 |
 | 温度のスイープ | `.TEMP` に複数の値、`.DC TEMP` | `.DC TEMP` | `.STEP TEMP`、`.DC TEMP` | `.TEMP`、`.STEP TEMP` | あり | 未確認 | `.TEMP` |
 | モンテカルロ | [`.MC`](docs/FAQ.ja.md#モンテカルロ解析はどうすればできますか) | `.control` のスクリプトで繰り返す | `.SAMPLING` | `.STEP` と `mc()` | `.STEP` と `Random()` または `Gauss()` | 未確認 | 未確認 |
@@ -185,7 +202,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | レベル 1 と 3、BSIM3v3.3、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | レベル 1〜3、BSIM3、BSIM4、BSIMSOI、EKV（IV の資料） | MOS3、BSIM3（利用例） | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
 | FinFET | 簡略なモデル（`LEVEL=12`） | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
-| Verilog-A のモデル | 未対応（[OSDI 対応計画](docs/notes/verilog-a-osdi-plan.ja.md)） | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
+| Verilog-A のモデル | 未対応（[OSDI 経由で対応予定](docs/notes/verilog-a-osdi-plan.ja.md)） | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
 | パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS（`LEVEL=18`） | VDMOS、IGBT | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
 | 素子の自己発熱（例） | ダイオードと VDMOS の [`THERMAL`](docs/REFERENCE_MANUAL.ja.md#パワー素子の自己発熱) | ダイオード、VDMOS、VBIC | MEXTRAM（`LEVEL=505`） | 未確認 | 未確認 | 未確認 | 未確認 |
 | バイポーラ | Gummel–Poon | Gummel–Poon、VBIC、HICUM | Spice3 のモデル、VBIC、HICUM、FBH | 修正 Gummel–Poon、VBIC | 未確認 | Gummel–Poon | 修正 Gummel–Poon |
@@ -223,11 +240,17 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | ネットリスト・モデルの取り込み | 方言が違うところは ngspice に合わせる。[LTspice の書き方も多くを読む](docs/PORTING.ja.md#ltspice-用のネットリスト)。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM で PSpice、HSPICE と Spectre の一部を変換 | 他社の `.MODEL`、`.SUBCKT` ファイル | SPICE のネットリストと他社のモデル | SPICE2 | — |
 | 出力ファイル | SPICE3 raw（ASCII、バイナリ）、WAV、CSV（AC、`.DISTO`、`.MC`）、テキストの表 | raw、テキストの表、WAV | `.prn` のテキスト、CSV、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | `.qraw`、等間隔の時刻で書き出し | raw（ASCII、バイナリ） | 印字したリスト |
 | Touchstone の書き出し | `.SP` で `.sNp`（基準インピーダンスが共通なら v1、異なる場合は v2.0） | `wrs2p`（2 ポート、v1） | `.LIN`（v1 または v2） | 未確認 | 未確認 | 未確認 | 未確認 |
-| 波形を見る | 画面はない。[Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)が matplotlib で描く | 組み込みのプロット、matplotlib を使う `pyplot` | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
+| 波形を見る | [Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)で描画。VS Code では回路図と波形を相互参照 | 組み込みのプロット、matplotlib を使う `pyplot` | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
 | 出力信号の選択 | raw に保存する信号は `.SAVE` で指定。`.PROBE` で電流を追加 | `.SAVE`、`.PROBE` | `.PRINT`（`.SAVE` は動作点の保存） | `.SAVE` | `.SAVE` | `.SAVE` | `.PRINT`、`.PLOT` |
-| 回路図を描く | なし | KiCad、Qucs-S、XSCHEM と組み合わせる | gEDA、Qucs-S と組み合わせる | 組み込みのエディタ | 組み込みのエディタ | 未確認 | なし |
+| 回路図の作成・編集 | kirimasim-vscode 開発版でネットリストから回路図を自動生成し、図から元のネットリストを編集 | KiCad、Qucs-S、XSCHEM と組み合わせる | gEDA、Qucs-S と組み合わせる | 組み込みのエディタ | 組み込みのエディタ | 未確認 | なし |
+| VS Code 連携の例 | [kirimasim-vscode 開発版](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.ja.md#kirimaspice-の対応バージョン)で実行、過渡解析の一時停止・設定変更・再開 | [DSpice](https://marketplace.visualstudio.com/items?itemName=DSpice-VSCode.dspice-circuit-simulator) で回路図作成、実行、波形表示 | 未確認 | [LTspice for VSCode](https://marketplace.visualstudio.com/items?itemName=whyfz399.vscode-ltspice) でネットリストを色分け | 未確認 | 未確認 | 未確認 |
 | 自動化 | Python のツール、`.control` の一部、[標準入出力による制御](docs/RUN_CONTROL.ja.md) | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
 | 過渡解析の再開 | 同じプロセスで[一時停止・再開](docs/RUN_CONTROL.ja.md)。[API セッション](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う)内で確定・巻き戻し | `snsave` と `snload` でファイルに保存・復元（XSPICE 素子と多項式電源を除く） | `.OPTIONS RESTART` のチェックポイントファイル | `.SAVESTATE` と `.LOADSTATE` のファイル（24.1 以降） | 未確認 | 中断後に `resume` | 未確認 |
+
+**VS Code で使う場合**　kirimaspice v0.0.5 と、[kirimasim-vscode の `main` からビルドした拡張機能](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.ja.md#インストール)を組み合わせます。
+公開済みの拡張機能 v0.1.0 には SPICE 機能がありません。
+本体の [`kirimaspice inspect`](docs/INSPECT.ja.md) が回路の接続を JSON で出力し、拡張機能が回路図を描きます。
+解析後は[回路図に電圧と電流を表示](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.ja.md#回路図に値を表示するs5)できます。
 
 <details>
 <summary>出典（比較表を 2026-12-29 に更新）</summary>

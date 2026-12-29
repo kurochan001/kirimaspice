@@ -55,7 +55,7 @@ point at a time.
 
 ![Development checklist by area and the five verified mixed-signal milestones.](docs/figures/development-progress.svg)
 
-Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Plan for the six open tasks (2026-12-29)](docs/notes/status-plan.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
+Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Development roadmap](#development-roadmap) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
 On 2026-12-29, `60f1a7ae` passed all 2,555 CTest tests on macOS.
 Regular Ubuntu CI skips the one test that runs ngspice because those jobs omit ngspice.
@@ -79,6 +79,23 @@ point or roll back to it. Mixed-signal runs with kirimasim verified
 real-valued voltage drives, bidirectional GPIO and analog and digital
 signals in one FST file.
 [Embedding guide](docs/USER_MANUAL.md#embed-a-transient-session) · [Mixed-signal connections, timing and results](docs/MIXED_SIGNAL.md)
+
+## Development roadmap
+
+Issues affecting existing simulation results come first. The proposed order combines
+[the six open tasks in the status chart](docs/notes/status-plan.md) with two stages of
+[Verilog-A support through OSDI](docs/notes/verilog-a-osdi-plan.md), tracked separately at steps 5 and 8.
+
+| Order | Task | Goal |
+| ---: | --- | --- |
+| 1 | [Default time step](docs/notes/status-plan.md#step) | Confirm whether to keep fixed steps as the default and check the documentation against the tests. |
+| 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Decide which equations apply below the holding current and when to commit the latch state. |
+| 3 | [Transient performance](docs/notes/status-plan.md#performance) | Compare speed and accuracy before and after reducing repeated work in BSIM3 and BSIM4 charge calculations. |
+| 4 | [Split large files](docs/notes/status-plan.md#files) | Split `circuit_graph.cpp` and `directives.cpp` by responsibility first and check that results stay the same. |
+| 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | In M0–M3, load compiled Verilog-A models, reproduce 1.65 V in a voltage divider and verify a diode DC sweep. |
+| 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | Find a state that repeats after one period in a driven circuit with a known period. |
+| 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | Evaluate waveform precision and partial reads before deciding whether to add HDF5 as an output format. |
+| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | In M4–M7, verify AC and transient analyses, mixed-signal rollback, practical models and noise. |
 
 ## What it handles
 
@@ -132,6 +149,7 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 
 These tables compare SPICE simulators that are free to use. The kirimaspice
 column describes [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5).
+Features marked “planned” are on the [development roadmap](#development-roadmap) and are unavailable in v0.0.5.
 The other columns summarize the sources below, including older manuals where noted.
 "Not confirmed" means support is unknown. A shared directive or
 model name does not guarantee the same defaults or results.
@@ -179,7 +197,7 @@ model name does not guarantee the same defaults or results.
 | Small-signal distortion (`.DISTO`) | Yes | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Yes |
 | Harmonics and spectrum of a transient | `.FOUR`; [`fourier` and `fft`](docs/FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) in a `.control` block | `.FOUR`; `fourier` and `fft` in a `.control` script | `.FOUR`, `.FFT` | `.FOUR` and viewer FFT | `.FOUR` and viewer FFT | `.FOUR` and interactive `fourier` | `.FOUR` |
 | S-parameter analysis | `.SP` (no noise parameters) | `.SP` with optional noise analysis | `.LIN` | `.NET` | `.NET` | Not confirmed | Not confirmed |
-| Periodic steady state | No | `.PSS` (experimental shooting method for autonomous circuits) | Harmonic balance (`.HB`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| Periodic steady state (PSS) | No ([planned first for driven circuits with a known period](docs/notes/status-plan.md#pss)) | `.PSS` (experimental shooting method for autonomous circuits) | Harmonic balance (`.HB`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Parameter sweep | `.STEP PARAM`, one line; `.DC PARAM`; loop in a `.control` block | Loop in a `.control` script | `.STEP` | `.STEP` | `.STEP` | `alter` in a loop | Not confirmed |
 | Temperature sweep | `.TEMP` with a list, `.DC TEMP` | `.DC TEMP` | `.STEP TEMP`, `.DC TEMP` | `.TEMP`, `.STEP TEMP` | Yes | Not confirmed | `.TEMP` |
 | Monte Carlo | [`.MC`](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis) | Loop in a `.control` script | `.SAMPLING` | `.STEP` with `mc()` | `.STEP` with `Random()` or `Gauss()` | Not confirmed | Not confirmed |
@@ -199,7 +217,7 @@ Both can miss a peak between the sampled values. If a netlist contains a
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | Levels 1 and 3, BSIM3v3.3, BSIM4 4.8.3 | Levels 1–6 and 9, BSIM3, BSIM4, BSIMSOI, HiSIM2, HiSIM_HV | Most of Spice3's models, the BSIM family, PSP | Levels 1–3, BSIM3, BSIM4, BSIMSOI, EKV (IV guide) | MOS3 and BSIM3 (user examples) | Levels 1–6, with BSIM1 and BSIM2 | Levels 1–3 |
 | FinFET | Simplified model (`LEVEL=12`) | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
-| Verilog-A models | No ([OSDI plan](docs/notes/verilog-a-osdi-plan.md)) | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
+| Verilog-A models | No ([planned via OSDI](docs/notes/verilog-a-osdi-plan.md)) | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS (`LEVEL=18`) | VDMOS, IGBT | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
 | Device self-heating (examples) | Diodes and VDMOS with [`THERMAL`](docs/REFERENCE_MANUAL.md#self-heating-of-power-devices) | Diodes, VDMOS, VBIC | MEXTRAM (`LEVEL=505`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Modified Gummel–Poon, VBIC | Not confirmed | Gummel–Poon | Modified Gummel–Poon |
@@ -239,11 +257,17 @@ These tables do not compare speed. See [How fast is it?](docs/FAQ.md#how-fast-is
 | Netlist and model import | Follows ngspice where dialects differ; reads [many forms of LTspice](docs/PORTING.md#netlists-written-for-ltspice); others not confirmed | Modes for PSPICE, LTspice and HSPICE | XDM translates PSpice, HSPICE and a subset of Spectre | Third-party `.MODEL` and `.SUBCKT` files | SPICE netlists and other makers' models | SPICE2 | — |
 | Output files | SPICE3 raw (ASCII, binary), WAV, CSV (AC, `.DISTO`, `.MC`), text tables | Raw, text tables, WAV | `.prn` text, CSV, raw (ASCII, binary) | Raw (binary, ASCII), WAV | `.qraw`, export at equal time steps | Raw (ASCII, binary) | Printed listing |
 | Touchstone export | `.SP` writes `.sNp` (v1 for a common Z0, v2.0 for differing Z0) | `wrs2p` (two ports, v1) | `.LIN` (v1 or v2) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
-| Viewing a waveform | No window; the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) plot with matplotlib | Built-in plots, `pyplot` with matplotlib | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
+| Viewing a waveform | Plot with the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) or follow signals between waveforms and the schematic in VS Code | Built-in plots, `pyplot` with matplotlib | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
 | Signal selection | `.SAVE` for raw files, `.PROBE` for extra currents | `.SAVE`, `.PROBE` | `.PRINT` (`.SAVE` writes bias conditions) | `.SAVE` | `.SAVE` | `.SAVE` | `.PRINT`, `.PLOT` |
-| Drawing a schematic | No | With KiCad, Qucs-S or XSCHEM | With gEDA or Qucs-S | Built-in editor | Built-in editor | Not confirmed | No |
+| Creating and editing schematics | The development build of kirimasim-vscode generates a schematic from the netlist and lets you edit the netlist from the diagram | With KiCad, Qucs-S or XSCHEM | With gEDA or Qucs-S | Built-in editor | Built-in editor | Not confirmed | No |
+| VS Code integration examples | [kirimasim-vscode development build](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.md#spice-versions) runs netlists and lets you pause a transient, change settings and resume | [DSpice](https://marketplace.visualstudio.com/items?itemName=DSpice-VSCode.dspice-circuit-simulator) for schematic entry, simulation and waveform viewing | Not confirmed | [LTspice for VSCode](https://marketplace.visualstudio.com/items?itemName=whyfz399.vscode-ltspice) for netlist syntax highlighting | Not confirmed | Not confirmed | Not confirmed |
 | Automation | Python tools, a subset of `.control` commands, [control over stdio](docs/RUN_CONTROL.md) | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
 | Resuming a transient | [Pause and resume](docs/RUN_CONTROL.md) in the same process, [commit and rollback](docs/USER_MANUAL.md#embed-a-transient-session) in a live API session | `snsave` and `snload` snapshots (exclude XSPICE devices and polynomial sources) | `.OPTIONS RESTART` checkpoint files | `.SAVESTATE` and `.LOADSTATE` files (24.1+) | Not confirmed | `resume` after interruption | Not confirmed |
+
+**Using VS Code** · Use kirimaspice v0.0.5 with [kirimasim-vscode built from `main`](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.md#installing).
+The published v0.1.0 extension predates SPICE support.
+[`kirimaspice inspect`](docs/INSPECT.md) writes circuit connections as JSON. The extension draws the schematic
+and can [show voltages and currents on it](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.md#values-on-the-schematic-s5) after a run.
 
 <details>
 <summary>Sources (comparison updated 2026-12-29)</summary>
