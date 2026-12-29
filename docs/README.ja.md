@@ -81,6 +81,8 @@
 [notes/](notes/) の文書と検証改善計画は計画と提案で、それぞれに状態が書いてあります。人が
 承認するまで、どれも決定事項ではありません。
 
+- [残り5件の完了計画案（2026-12-29）](notes/status-plan.ja.md)に、着手順、測定結果、判断事項、完了条件をまとめています。
+- [SSF からの移行](notes/ssf-migration.ja.md)と [HDF5 出力仕様案](notes/hdf5-output.ja.md)（未実装）。
 - [デジタル・アナログ混在シミュレーションの開発計画](notes/mixed-signal-cosim-plan.ja.md)には、当初の設計案、M1〜M5 の完了条件と実装結果があります。
 - [2026-12-07 のハンドオフ](notes/claude-code-handoff-2026-12-07.ja.md)：kirimasim シリーズのレビューがここに残したこと。
 - [検証改善計画](VALIDATION_PLAN.ja.md)：既存の実装の検証を進める優先順位と、その完了条件（草案）。

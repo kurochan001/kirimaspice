@@ -62,11 +62,11 @@ def overview(out, ja):
             t("What goes into kirimaspice and what comes out", "kirimaspice への入力と、得られる出力"),
             t("A netlist file holds the circuit, the models and the analysis lines. The program kirimaspice parses it, "
               "builds the circuit, and solves the equations with Newton's method and KLU. Results go to standard "
-              "output, a SPICE3 raw file, an AC CSV file, an SSF file and a WAV file. Separately, a host program "
+              "output, a SPICE3 raw file, an AC CSV file and a WAV file. Separately, a host program "
               "such as a SystemVerilog simulator drives a fixed-step transient session through the C interface of "
               "the shared library kirimaspice_c, and the host writes the waveform file.",
               "ネットリストには回路、モデル、解析の行がある。プログラム kirimaspice はそれを読み、回路を組み立て、"
-              "ニュートン法と KLU で方程式を解く。結果は標準出力、SPICE3 の raw ファイル、AC の CSV、SSF、WAV に出る。"
+              "ニュートン法と KLU で方程式を解く。結果は標準出力、SPICE3 の raw ファイル、AC の CSV、WAV に出る。"
               "これとは別に、SystemVerilog シミュレータなどのホストは、共有ライブラリ kirimaspice_c の C の"
               "インターフェースで固定ステップの過渡解析のセッションを動かし、波形ファイルはホストが書く。"))
     marker(s, "arrow", AXIS)
@@ -94,7 +94,7 @@ def overview(out, ja):
     rows = [(t("standard output", "標準出力"), t("tables, .MEASURE", "値、表、.MEASURE")),
             ("--raw-out", t("SPICE3 raw file", "SPICE3 raw の波形")),
             ("<name>_ac.csv", t("every AC run", "AC 解析で必ず")),
-            ("-o", t("SSF waveform", "SSF の波形")),
+            ("-o", t("CSV file base", "CSV 等の基底名")),
             ("--wav-out", t("transient as audio", "過渡解析を音声で"))]
     for i, (name, what) in enumerate(rows):
         y = 98 + 30 * i

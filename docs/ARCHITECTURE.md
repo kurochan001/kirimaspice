@@ -74,7 +74,7 @@ the second half of `core/device_utils.hpp` is in
 | `solvers` | DC, transient, AC and the other analyses; `ConvergenceChecker`; the linear-solver interface and KLU |
 | `analysis` | Monte Carlo, worst case, optimization with NLopt, BSIM4 parameter extraction |
 | `measure` | `MeasureEngine` for `.MEASURE`-style measurements |
-| `output` | SPICE3 raw (ASCII and binary, and the plots of the command `write`), SSF, CSV of AC, `.DISTO` and `.MC`, the text tables of `wrdata`, Touchstone, WAV |
+| `output` | SPICE3 raw (ASCII and binary, and the plots of the command `write`), CSV of AC, `.DISTO` and `.MC`, the text tables of `wrdata`, Touchstone, WAV |
 | `core` | types (`SimulationConfig`, `IntegrationMethod`), matrices (`SparseMatrix`, `MNASystem`), constants, device helpers, derivatives (`Dual`) |
 | `util` | headers only: string helpers, the constants, `.FUNC` functions and names of expressions, scale factors (`units.hpp`) and source syntax, and `MemoryPool` |
 
@@ -150,11 +150,11 @@ Parts that several places share:
 | Netlist has | Runs | Standard output | Files |
 | --- | --- | --- | --- |
 | a complete `.DC` | DC sweep, then the measures of `.MEASURE DC` | a summary, then the table of `.PRINT DC`, then the measures | raw (ASCII, binary) |
-| `.OP`, or no analysis line | operating point | `V(...)` and `I(...)` | SSF, raw (ASCII, binary) |
+| `.OP`, or no analysis line | operating point | `V(...)` and `I(...)` | raw (ASCII, binary) |
 | `.PZ` | poles and zeros | the DC transfer gain and the requested roots | none |
 | `.TF` | transfer function | the gain, and the input and output resistances | none |
 | `.SENS` | sensitivity | for each output a table: each parameter's value, the sensitivity and the normalized sensitivity | none |
-| a complete `.TRAN` | transient, then `.FOUR` for each of its signals and the measures of `.MEASURE TRAN` | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures | SSF, raw (ASCII, binary), WAV |
+| a complete `.TRAN` | transient, then `.FOUR` for each of its signals and the measures of `.MEASURE TRAN` | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures | raw (ASCII, binary), WAV |
 | `.AC` | AC, then the measures of `.MEASURE AC` | the table of `.PRINT AC`, then the measures | always `<base>_ac.csv` |
 | `.SP` | S-parameters | none | always `<base>.s<N>p` for N ports (Touchstone) |
 | `.MC` | after all others: the operating point, the DC sweep, the transient and AC again and again (`analysis::run_monte_carlo`) | the statistics of their results | always `<base>_mc.csv` |
@@ -162,12 +162,11 @@ Parts that several places share:
 | `.DISTO` | distortion | the tables of `.PRINT DISTO` | always `<base>_disto.csv` |
 | `.NOISE` | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | none |
 
-When more than one analysis writes a raw file, each appends a plot to it;
-the SSF file is rewritten by each. Under a `.TEMP` list of several values
-the raw files hold the plots of every run, and the SSF, WAV, CSV and Touchstone
-names of a run carry its temperature (`out_27C.ssf`, `out_ac_27C.csv`);
+When more than one analysis writes a raw file, each appends a plot to it. Under a `.TEMP` list of several values
+the raw files hold the plots of every run, and the WAV, CSV and Touchstone
+names of a run carry its temperature (`out_27C.wav`, `out_ac_27C.csv`);
 under `.STEP param` they carry the parameter and its value
-(`out_rv_1000.ssf`). A `.FOUR` line is evaluated inside the transient
+(`out_rv_1000.wav`). A `.FOUR` line is evaluated inside the transient
 solver, and the command `fourier` with the result that the transient left; both call `FourierAnalyzer`.
 
 With `--control=stdio`, `analysis::RunControl` speaks [the protocol](RUN_CONTROL.md) with another program. It is the

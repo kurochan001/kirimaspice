@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="452" viewBox="0 0 880 452" role="img" aria-labelledby="title desc">
   <title id="title">kirimaspice への入力と、得られる出力</title>
-  <desc id="desc">ネットリストには回路、モデル、解析の行がある。プログラム kirimaspice はそれを読み、回路を組み立て、ニュートン法と KLU で方程式を解く。結果は標準出力、SPICE3 の raw ファイル、AC の CSV、SSF、WAV に出る。これとは別に、SystemVerilog シミュレータなどのホストは、共有ライブラリ kirimaspice_c の C のインターフェースで固定ステップの過渡解析のセッションを動かし、波形ファイルはホストが書く。</desc>
+  <desc id="desc">ネットリストには回路、モデル、解析の行がある。プログラム kirimaspice はそれを読み、回路を組み立て、ニュートン法と KLU で方程式を解く。結果は標準出力、SPICE3 の raw ファイル、AC の CSV、WAV に出る。これとは別に、SystemVerilog シミュレータなどのホストは、共有ライブラリ kirimaspice_c の C のインターフェースで固定ステップの過渡解析のセッションを動かし、波形ファイルはホストが書く。</desc>
   <rect width="880" height="452" rx="8" fill="#fff"/>
   <g font-family="sans-serif" font-size="13" fill="#192d3b">
     <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#233848"/></marker></defs>
@@ -40,7 +40,7 @@
     <text x="630" y="158" font-size="12.5" font-weight="bold">&lt;name&gt;_ac.csv</text>
     <text x="740" y="158" font-size="12">AC 解析で必ず</text>
     <text x="630" y="188" font-size="12.5" font-weight="bold">-o</text>
-    <text x="740" y="188" font-size="12">SSF の波形</text>
+    <text x="740" y="188" font-size="12">CSV 等の基底名</text>
     <text x="630" y="218" font-size="12.5" font-weight="bold">--wav-out</text>
     <text x="740" y="218" font-size="12">過渡解析を音声で</text>
     <line x1="20" y1="262" x2="860" y2="262" stroke="#dde4e8" stroke-width="1"/>

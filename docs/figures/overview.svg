@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="452" viewBox="0 0 880 452" role="img" aria-labelledby="title desc">
   <title id="title">What goes into kirimaspice and what comes out</title>
-  <desc id="desc">A netlist file holds the circuit, the models and the analysis lines. The program kirimaspice parses it, builds the circuit, and solves the equations with Newton's method and KLU. Results go to standard output, a SPICE3 raw file, an AC CSV file, an SSF file and a WAV file. Separately, a host program such as a SystemVerilog simulator drives a fixed-step transient session through the C interface of the shared library kirimaspice_c, and the host writes the waveform file.</desc>
+  <desc id="desc">A netlist file holds the circuit, the models and the analysis lines. The program kirimaspice parses it, builds the circuit, and solves the equations with Newton's method and KLU. Results go to standard output, a SPICE3 raw file, an AC CSV file and a WAV file. Separately, a host program such as a SystemVerilog simulator drives a fixed-step transient session through the C interface of the shared library kirimaspice_c, and the host writes the waveform file.</desc>
   <rect width="880" height="452" rx="8" fill="#fff"/>
   <g font-family="sans-serif" font-size="13" fill="#192d3b">
     <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#233848"/></marker></defs>
@@ -40,7 +40,7 @@
     <text x="630" y="158" font-size="12.5" font-weight="bold">&lt;name&gt;_ac.csv</text>
     <text x="740" y="158" font-size="12">every AC run</text>
     <text x="630" y="188" font-size="12.5" font-weight="bold">-o</text>
-    <text x="740" y="188" font-size="12">SSF waveform</text>
+    <text x="740" y="188" font-size="12">CSV file base</text>
     <text x="630" y="218" font-size="12.5" font-weight="bold">--wav-out</text>
     <text x="740" y="218" font-size="12">transient as audio</text>
     <line x1="20" y1="262" x2="860" y2="262" stroke="#dde4e8" stroke-width="1"/>

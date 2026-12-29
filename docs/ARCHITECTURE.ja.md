@@ -67,7 +67,7 @@ flowchart LR
 | `solvers` | DC、過渡、AC とほかの解析。`ConvergenceChecker`。線形ソルバーのインターフェースと KLU |
 | `analysis` | モンテカルロ、ワーストケース、NLopt による最適化、BSIM4 のパラメータ抽出 |
 | `measure` | `.MEASURE` 風の測定をする `MeasureEngine` |
-| `output` | SPICE3 raw（ASCII とバイナリ、コマンド `write` のプロット）、SSF、AC と `.DISTO` と `.MC` の CSV、`wrdata` のテキストの表、Touchstone、WAV |
+| `output` | SPICE3 raw（ASCII とバイナリ、コマンド `write` のプロット）、AC と `.DISTO` と `.MC` の CSV、`wrdata` のテキストの表、Touchstone、WAV |
 | `core` | 型（`SimulationConfig`、`IntegrationMethod`）、行列（`SparseMatrix`、`MNASystem`）、定数、デバイスの補助、導関数（`Dual`） |
 | `util` | ヘッダーだけ。文字列の補助、式の定数と `.FUNC` の関数と名前、倍率（`units.hpp`）、電源の書式、`MemoryPool` |
 
@@ -128,11 +128,11 @@ flowchart LR
 | ネットリストにあるもの | 実行するもの | 標準出力 | ファイル |
 | --- | --- | --- | --- |
 | 完全な `.DC` | DC スイープ。続いて `.MEASURE DC` の測定 | 要約、続いて `.PRINT DC` の表、続いて測定 | raw（ASCII、バイナリ） |
-| `.OP`、または解析の行がない | 動作点 | `V(...)` と `I(...)` | SSF、raw（ASCII、バイナリ） |
+| `.OP`、または解析の行がない | 動作点 | `V(...)` と `I(...)` | raw（ASCII、バイナリ） |
 | `.PZ` | 極と零点 | 直流の伝達利得と、指定した根 | なし |
 | `.TF` | 伝達関数 | 利得と、入力と出力の抵抗 | なし |
 | `.SENS` | 感度 | 出力ごとの表。パラメーターごとに、値、感度、正規化した感度 | なし |
-| 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに。続いて `.MEASURE TRAN` の測定 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて測定 | SSF、raw（ASCII、バイナリ）、WAV |
+| 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに。続いて `.MEASURE TRAN` の測定 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて測定 | raw（ASCII、バイナリ）、WAV |
 | `.AC` | AC。続いて `.MEASURE AC` の測定 | `.PRINT AC` の表、続いて測定 | 必ず `<base>_ac.csv` |
 | `.SP` | S パラメータ | なし | N ポートなら必ず `<base>.s<N>p`（Touchstone） |
 | `.MC` | ほかのすべての後に、動作点、DC スイープ、過渡解析、AC を繰り返す（`analysis::run_monte_carlo`） | 結果の統計 | 必ず `<base>_mc.csv` |
@@ -140,10 +140,9 @@ flowchart LR
 | `.DISTO` | ひずみ | `.PRINT DISTO` の表 | 必ず `<base>_disto.csv` |
 | `.NOISE` | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | なし |
 
-複数の解析が raw ファイルを書くと、それぞれがプロットを後ろに足します。SSF ファイルは、それぞれが
-書き直します。`.TEMP` に複数の値を並べると、raw ファイルにはすべての実行のプロットが入り、各実行の
-SSF、WAV、CSV、Touchstone の名前には、その温度が付きます（`out_27C.ssf`、`out_ac_27C.csv`）。`.STEP param` の
-もとでは、パラメータの名前と値が付きます（`out_rv_1000.ssf`）。`.FOUR` の行は、過渡解析のソルバーの中で
+複数の解析が raw ファイルを書くと、それぞれがプロットを後ろに足します。`.TEMP` に複数の値を並べると、raw ファイルにはすべての実行のプロットが入り、各実行の
+WAV、CSV、Touchstone の名前には、その温度が付きます（`out_27C.wav`、`out_ac_27C.csv`）。`.STEP param` の
+もとでは、パラメータの名前と値が付きます（`out_rv_1000.wav`）。`.FOUR` の行は、過渡解析のソルバーの中で
 評価し、コマンド `fourier` は、過渡解析が残した結果を使います。どちらも `FourierAnalyzer` を呼びます。
 
 `--control=stdio` のときは、`analysis::RunControl` がほかのプログラムと[プロトコル](RUN_CONTROL.ja.md)でやり取りします。

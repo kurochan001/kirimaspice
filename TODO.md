@@ -73,7 +73,7 @@ Small items with a direct effect on netlists written for ngspice.
 - [x] **`S` and `Y` with a model not defined before them** (S): an error,
   as for the other elements; `.MODEL` has no SCR or TRIAC type.
 - [x] **`.PRINT DC` and `.PRINT AC`**, as tables on standard output.
-- [x] **`.SAVE`**, for the raw and SSF files (`output::SavedSignals`).
+- [x] **`.SAVE`**, for the raw files (`output::SavedSignals`).
 - [x] **`.STEP`**, one run of every analysis per value, as the `.TEMP` runs
   are; the first `.STEP` line only.
 - [x] **`.TF`**, through the small-signal circuit at omega = 0, with voltage
@@ -395,9 +395,9 @@ commit.
 - [x] **Retry a failed transient step** after changing Newton settings with [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) on main (SPICE-10, T50).
 - [x] **Messages with the file and its own line** (S) for the lines of included files
   ([rules](docs/REFERENCE_MANUAL.md#lines)).
-- [ ] **SSF** (M): a written specification, a scale for small values,
-  exact block times, the version, and a file for DC sweeps
-  ([command line and output](KNOWN_ISSUES.md#command-line-and-output)).
+- [ ] **HDF5 output** (M). Decide on the [proposal](docs/notes/hdf5-output.md).
+  If adopted, verify double precision, multiple plots and partial reads.
+  [SSF removal](docs/notes/ssf-migration.md) is independent.
 - [x] **Table files with `wrdata`** (S), in the form of ngspice-47 (`output::write_data_table`)
   ([form](docs/REFERENCE_MANUAL.md#table-files-wrdata)).
 - [x] **Options from the commands `option` and `set`** (S), until a `reset`

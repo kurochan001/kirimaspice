@@ -13,11 +13,14 @@
 
 kirimaspice は、開発初期のオープンソースの SPICE 回路シミュレータで、SystemVerilog シミュレータ
 [kirimasim](https://github.com/kurochan001/kirimasim) の姉妹プロジェクトです。SPICE のネットリストを読み、
-動作点、DC スイープ、過渡、AC、ノイズ、伝達関数、感度の解析を行い、結果を SPICE3 の raw ファイル、CSV、SSF、WAV で書き出します。
+動作点、DC スイープ、過渡、AC、ノイズ、伝達関数、感度の解析を行い、結果を SPICE3 の raw ファイル、CSV、WAV で書き出します。
 最新の [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) では、ほかのプログラムから過渡解析を一時停止し、設定を変えて再開できます。
 小さな枝電流の収束判定や、刻みより短いパルスの計算も修正しました。
 Linux または macOS でソースからビルドできます。
 設計判断に結果を使う前に、[既知の問題](KNOWN_ISSUES.ja.md)を確認してください。
+
+**開発版の出力変更**　SSF 出力は削除しました。波形は `--raw-binary-out waves.raw` で保存します。
+`-o` は CSV と Touchstone の基底名を指定します。[移行手順](docs/notes/ssf-migration.ja.md)
 
 **開発版 `main` で追加した機能**　過渡解析で Newton 反復が上限に達し、自動復旧も尽きたときに、
 制御側のプログラムで設定を変え、[同じステップを試し直せます](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す)。
@@ -26,7 +29,7 @@ Linux または macOS でソースからビルドできます。
 コードの大部分は AI のツールが生成しています。仕様、テスト、レビューには、
 [AI ポリシー](docs/spec/AI_POLICY.ja.md)のもとで人が責任を持ちます。
 
-![ネットリストをプログラム kirimaspice に渡すと、読み取り、素子を行列に書き込み、ニュートン法と KLU で解いて、標準出力と raw、AC の CSV、SSF、WAV のファイルに結果を出す。下段では、ホストのプログラムが C のインターフェースで kirimaspice_c を 1 点ずつ進める。](docs/figures/overview.ja.svg)
+![ネットリストをプログラム kirimaspice に渡すと、読み取り、素子を行列に書き込み、ニュートン法と KLU で解いて、標準出力と raw、AC の CSV、WAV のファイルに結果を出す。下段では、ホストのプログラムが C のインターフェースで kirimaspice_c を 1 点ずつ進める。](docs/figures/overview.ja.svg)
 
 入り口は二つあります。プログラム `kirimaspice` は、ネットリストを受け取って結果とファイルを書き出します。
 共有ライブラリ `kirimaspice_c` を使うと、SystemVerilog シミュレータの kirimasim のような別のプログラムから、
@@ -47,7 +50,7 @@ Linux または macOS でソースからビルドできます。
 
 ![開発分野別の完了・残り件数と、検証済みのデジタル・アナログ混在シミュレーションのマイルストーン M1〜M5。](docs/figures/development-progress.ja.svg)
 
-上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
+上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [残り5件の完了計画案（2026-12-29）](docs/notes/status-plan.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
 2026-12-29 に、開発版 `60f1a7ae` は macOS で CTest 全 2,555 件に合格しました。
 Ubuntu の通常の CI では ngspice を入れないため、ngspice を直接実行する比較テスト 1 件をスキップします。
@@ -207,7 +210,7 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ほかのプログラムのネットリスト | 方言が違うところは ngspice に合わせる。[LTspice の書き方も多くを読む](docs/PORTING.ja.md#ltspice-用のネットリスト)。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM が HSPICE と PSPICE のネットリストを変換 | 未確認 | SPICE のネットリストと他社のモデル | SPICE2 | — |
-| 出力ファイル | SPICE3 raw（ASCII、バイナリ）、SSF、WAV、CSV（AC、`.DISTO`、`.MC`）、テキストの表、Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
+| 出力ファイル | SPICE3 raw（ASCII、バイナリ）、WAV、CSV（AC、`.DISTO`、`.MC`）、テキストの表、Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
 | 波形を見る | 画面はない。[Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)が matplotlib で描く | 組み込みのプロット | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
 | 回路図を描く | なし | KiCad、Qucs-S、XSCHEM と組み合わせる | gEDA、Qucs-S と組み合わせる | 組み込みのエディタ | 組み込みのエディタ | 未確認 | なし |
 | 自動化 | Python のツール、`.control` の一部、[標準入出力による制御](docs/RUN_CONTROL.ja.md) | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
@@ -306,7 +309,7 @@ build/kirimaspice examples/test_simple_divider.sp
 充電波形の例題と同じ `R1`（1 kΩ）と `C1`（1 µF）の RC 回路で、ネットリストが行列になり、波形の 1 点になるまでを
 たどり、ダイオードを加えてニュートン法が必要になるところも示します。
 
-バイナリ raw、SSF、WAV の保存方法は[ユーザーマニュアル](docs/USER_MANUAL.ja.md#結果を保存する)にあります。
+バイナリ raw、WAV の保存方法は[ユーザーマニュアル](docs/USER_MANUAL.ja.md#結果を保存する)にあります。
 すべてのオプションは `build/kirimaspice --help` で確認できます。
 
 ## 文書

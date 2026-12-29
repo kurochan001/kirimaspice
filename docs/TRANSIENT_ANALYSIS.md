@@ -885,7 +885,6 @@ step.
 | --- | --- |
 | Console table | Only with `.PRINT TRAN`: time and the listed `v()` and `i()` signals, with 6 digits; the values of `.MEASURE TRAN` follow it |
 | ASCII/binary raw | Preserve accepted timepoints and source branch currents; use for numerical comparisons |
-| SSF | Quantizes voltages to microvolts, currents to microamps and times to whole nanoseconds; unsuitable for finer accuracy checks |
 | WAV | Interpolated audio-rate samples, with voltages clipped to the audio range of -1 to +1; use for listening |
 
 Raw variables omit ground. Branch-current variables cover voltage-defined
@@ -903,7 +902,7 @@ read instead of the transient. Do not assume that a raw file's first plot has
 a time axis. A reader must also preserve the recorded times rather than
 reconstructing a uniform grid from `TSTEP`.
 
-The CLI prints a table of signals after a transient only when `.PRINT TRAN` requests one. `.SAVE` limits the raw and SSF files to its signals
+The CLI prints a table of signals after a transient only when `.PRINT TRAN` requests one. `.SAVE` limits the raw files to its signals
 (not the WAV file). After the table the CLI prints the measures of
 `.MEASURE TRAN`, evaluated on all the signals of the retained points
 (`measure::transient_measures`); compute other measurements from the

@@ -25,7 +25,7 @@ status.
 | `solvers` | DC, AC, transient, noise and the other analyses; the transient session for a host program (`TransientSession`); the sparse linear solver (KLU) |
 | `analysis` | Monte Carlo, worst case, optimization (NLopt), BSIM4 parameter extraction |
 | `measure` | `.measure` |
-| `output` | SPICE3 raw (ASCII and binary), SSF, CSV, Touchstone, WAV |
+| `output` | SPICE3 raw (ASCII and binary), CSV, Touchstone, WAV |
 | `core`, `util` | Types, matrices, constants, helpers (`util` is headers only, under `include/kirimaspice/`) |
 
 - `include/kirimaspice/transient.h` is the C interface of the transient

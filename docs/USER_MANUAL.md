@@ -374,14 +374,14 @@ The rules are in the Reference Manual: [numbers](REFERENCE_MANUAL.md#numbers-fro
 
 `.TEMP` with one value means `.OPTIONS TEMP` with that value. With several
 values, every analysis runs at each of them, each run after a line
-`=== Temperature <t> °C ===`, and its SSF, WAV, AC CSV and Touchstone files carry the
+`=== Temperature <t> °C ===`, and its WAV, AC CSV and Touchstone files carry the
 temperature in their names (see [Save the results](#save-the-results)). A
 value may depend on the temperature: `R1 a b '1k*(1+3.9m*(TEMPER-25))'`
 ([the temperature in a value](REFERENCE_MANUAL.md#the-temperature-in-a-value)).
 
 `.STEP PARAM <name> ...` runs every analysis once for each value of the
 parameter; the netlist is read again with that value. Each run follows a
-line `=== Step <name> = <value> ===`, and its SSF, WAV, AC CSV and Touchstone files
+line `=== Step <name> = <value> ===`, and its WAV, AC CSV and Touchstone files
 carry `_<name>_<value>` in their names. Only the first `.STEP` line is
 run; another is named in a warning.
 
@@ -570,7 +570,7 @@ build/kirimaspice examples/diode_iv.sp --raw-out diode_iv.raw
 
 Without `.PRINT TRAN` the program prints no table; with `.PRINT TRAN
 v(<node>) i(<source>) ...` it prints a `Time (s)` column and one column per
-signal, one row per time point. Raw and SSF record the signal traces. WAV resamples node voltages
+signal, one row per time point. Raw files record the signal traces. WAV resamples node voltages
 at the audio sample rate. The program steps by `tstep`, or by `tmax` when that is shorter
 (with `.OPTIONS ADAPTIVE_STEP=1`, by steps chosen from the truncation error, up to `tmax`),
 and puts a point on each corner of the sources (the breakpoints of
@@ -622,7 +622,7 @@ use `build/kirimaspice inspect --format=json examples/rc_step.sp`.
 | --- | --- |
 | `--raw-out <file>` | SPICE3 raw, ASCII |
 | `--raw-binary-out <file>` | SPICE3 raw, binary |
-| `-o <file>` | SSF |
+| `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
 | `--wav-out <file>` | WAV audio |
 | `--result <file>` | One JSON summary for the run |
 | AC and distortion analyses | A separate CSV for each (automatic) |
@@ -631,25 +631,24 @@ use `build/kirimaspice inspect --format=json examples/rc_step.sp`.
 
 Not every run writes every file:
 
-| Run | Raw files | SSF (`-o`) | WAV | CSV |
-| --- | --- | --- | --- | --- |
-| operating point | yes | only without a transient | — | — |
-| DC sweep | yes | — | — | — |
-| transient | yes | yes | yes | — |
-| AC, distortion | — | — | — | yes, one each |
-| noise | two plots, densities and integrated noise | — | — | — |
-| transfer function, sensitivity | — | — | — | — |
+| Run | Raw files | WAV | CSV |
+| --- | --- | --- | --- |
+| operating point | yes | — | — |
+| DC sweep | yes | — | — |
+| transient | yes | yes | — |
+| AC, distortion | — | — | yes, one each |
+| noise | two plots, densities and integrated noise | — | — |
+| transfer function, sensitivity | — | — | — |
 
 A netlist without an analysis line runs the operating point, as if it had
 `.OP`. The results of `.TF` and `.SENS` are only printed.
 
 With several temperatures on `.TEMP`, the raw files contain the plots for all temperatures in turn.
-SSF, WAV and AC CSV names include the temperature before the extension, as in `out_27C.ssf`,
-`out_100C.ssf` and `out_ac_27C.csv`. With `.STEP PARAM` they include the parameter name and value, as in
-`out_rv_1000.ssf` and `out_ac_rv_1000.csv`.
+WAV and AC CSV names include the temperature before the extension, as in `out_27C.wav`,
+`out_100C.wav` and `out_ac_27C.csv`. With `.STEP PARAM` they include the parameter name and value, as in
+`out_rv_1000.wav` and `out_ac_rv_1000.csv`.
 
-`.SAVE v(<node>) i(<element>) ...` keeps only those signals in the raw and
-SSF files. `.SAVE all` keeps every one. Both noise plots are independent of `.SAVE`. The WAV file and the AC CSV hold
+`.SAVE v(<node>) i(<element>) ...` keeps only those signals in the raw files. `.SAVE all` keeps every one. Both noise plots are independent of `.SAVE`. The WAV file and the AC CSV hold
 every node either way.
 
 The files hold the currents of the voltage sources, and of the other elements those that
@@ -658,8 +657,7 @@ the netlist names. `i(R1)`, `id(M1)`, `ib(X1.Q2)` and the like can stand on `.PR
 `.PROBE ALLI` adds the currents of all elements
 ([Output signals](REFERENCE_MANUAL.md#output-signals)).
 
-- The raw file collects the plots in execution order. If the netlist runs both an operating
-  point and a transient, only the transient goes to SSF.
+- The raw file collects the plots in execution order.
 - The AC CSV is named by taking the `-o` path, or the netlist path if there
   is no `-o`, removing the extension of its last component, and adding
   `_ac.csv`.

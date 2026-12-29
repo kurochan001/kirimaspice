@@ -16,7 +16,7 @@
     <text x="120" y="64" font-size="15" font-weight="bold" text-anchor="middle">CMake が取得</text>
     <g font-size="14" text-anchor="middle">
       <text x="120" y="88">fmt · spdlog · PEGTL</text><text x="120" y="108">ExprTk · Boost.Graph</text>
-      <text x="120" y="128">zstd · NLopt</text><text x="120" y="148" fill="#657e88">静的に組み込む</text>
+      <text x="120" y="128">NLopt</text><text x="120" y="148" fill="#657e88">静的に組み込む</text>
     </g>
     <rect x="20" y="176" width="200" height="98" rx="8" fill="#f6f7f8" stroke="#c0c8cd"/>
     <text x="120" y="200" font-size="15" font-weight="bold" text-anchor="middle">システムのもの</text>

@@ -19,7 +19,7 @@
     <text x="530" y="56" font-size="11.5" text-anchor="middle" fill="#52616c">DC, transient or AC</text>
     <rect x="617" y="18" width="126" height="50" rx="6" fill="#f3f6f8" stroke="#233848" stroke-width="1.5"/>
     <text x="680" y="39" text-anchor="middle" font-weight="bold">Output</text>
-    <text x="680" y="56" font-size="11.5" text-anchor="middle" fill="#52616c">raw, CSV, SSF files</text>
+    <text x="680" y="56" font-size="11.5" text-anchor="middle" fill="#52616c">raw, CSV, WAV files</text>
     <path d="M143 43 L167 43" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
     <path d="M293 43 L317 43" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
     <path d="M443 43 L467 43" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>

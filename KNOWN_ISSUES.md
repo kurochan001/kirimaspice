@@ -651,16 +651,6 @@ says otherwise.
 - **The lossy line `O` needs `L` and `C` above 0.** An RC line is one with a
   small `L`; its step is no longer than the delay TD, which is small then.
 
-## Command line and output
-
-- No SSF file is written for a DC sweep.
-- The SSF output format has no published specification in this repository.
-- **SSF stores voltages and currents as integers of 1 µV and 1 µA, and
-  writes no scale into the file,** so 50 pA is stored as 0. The times of
-  its blocks are the time times 10⁹, truncated (`.tran 0.3n 3n` gives 0,
-  0, 0, 0, 1, 1, ...), and its header says version 3.4 where
-  `file.version` says 4.3 (run and read on 2026-11-21 at `63ce9a6`).
-
 ## Platforms
 
 - [Development build `60f1a7ae`](README.md#status) passed all tests on macOS (arm64, GCC 16.2.0, ngspice 47).

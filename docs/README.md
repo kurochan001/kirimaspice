@@ -100,6 +100,8 @@ The documents under [notes/](notes/) and the validation plan are plans
 and proposals; each gives its status, and none of them is a decision until
 a person approves it.
 
+- [Plan for the five open tasks (2026-12-29)](notes/status-plan.md) covers the proposed order, measurements, decisions and acceptance criteria.
+- [Moving from SSF](notes/ssf-migration.md) and the [HDF5 output proposal](notes/hdf5-output.md) (not implemented).
 - [Mixed-signal co-simulation with kirimasim](notes/mixed-signal-cosim-plan.md):
   original design options, M1–M5 acceptance criteria and implementation results.
 - [Handoff of 2026-12-07](notes/claude-code-handoff-2026-12-07.md): what the

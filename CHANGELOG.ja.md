@@ -4,6 +4,9 @@
 
 ## 未リリース
 
+- **互換性に関わる変更**　SSF 出力とそのための Zstandard 依存を削除しました。
+  波形は `--raw-binary-out waves.raw` で保存してください。`-o` は CSV と Touchstone の基底名を指定します。
+  [移行手順](docs/notes/ssf-migration.ja.md)に従ってください。HDF5 は検討中です。
 - 過渡解析で自動復旧を使い切り、最後の試行でも Newton 反復が上限に達したとき、制御側のプログラムが
   [`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) を有効にしていれば、最後に確定した点で一時停止します。
   `ITL4`、`RELTOL`、`ABSTOL`、`VNTOL` のいずれかを変更すると、同じ刻み幅で再試行できます。

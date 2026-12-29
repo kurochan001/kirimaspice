@@ -58,7 +58,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **前に定義していないモデルを使う `S` と `Y`**（S）。ほかの素子と同じくエラーにしました。`.MODEL` には
   SCR と TRIAC の型がありません。
 - [x] **`.PRINT DC` と `.PRINT AC`**。標準出力の表にしました。
-- [x] **`.SAVE`**。raw と SSF のファイルを絞ります（`output::SavedSignals`）。
+- [x] **`.SAVE`**。raw ファイルを絞ります（`output::SavedSignals`）。
 - [x] **`.STEP`**。`.TEMP` の実行と同じく、値ごとにすべての解析を 1 回実行します。最初の `.STEP` の行だけです。
 - [x] **`.TF`**。ω = 0 の小信号の回路で、電圧の出力と電圧源の電流を求めます。
 - [x] **`.SENS`**。`v(...)` と `i(...)` の出力の DC の感度を、ω = 0 の小信号の回路で求め、表にして出します。
@@ -298,8 +298,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **収束しなかった過渡ステップの再試行**（SPICE-10、T50）。開発版の [`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) で設定を変更し、同じステップを再試行。
 - [x] **取り込んだファイルの行を、そのファイルの名前と行番号で示すメッセージ**（S）
   （[規則](docs/REFERENCE_MANUAL.ja.md#行)）。
-- [ ] **SSF**（M）。仕様を書き、小さな値の倍率、正確なブロックの時刻、バージョン、DC スイープのファイルを
-  整えます（[コマンドラインと出力](KNOWN_ISSUES.ja.md#コマンドラインと出力)）。
+- [ ] **HDF5 出力**（M）。[出力仕様案](docs/notes/hdf5-output.ja.md)の採否を決め、採用時は倍精度の読み戻し、
+  複数プロット、部分読み出しを検証します。[SSF の削除](docs/notes/ssf-migration.ja.md)は別に進めます。
 - [x] **`wrdata` の表のファイル**（S）。ngspice-47 と同じ書式です（`output::write_data_table`）
   （[書式](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata)）。
 - [x] **コマンド `option` と `set` のオプション**（S）。`reset` まで働きます

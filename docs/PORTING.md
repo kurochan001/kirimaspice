@@ -212,7 +212,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 
 - [ ] **`.TEMP`.** One value is `.OPTIONS TEMP`, as in ngspice. A list of
   values, which ngspice-47 does not take (it warns and runs at 27 °C), runs
-  every analysis at each value, names the SSF, WAV, AC CSV and Touchstone files after
+  every analysis at each value, names the WAV, AC CSV and Touchstone files after
   the temperature, and appends the plots for each temperature to the raw file. Noise adds two plots per temperature.
 - [ ] **A netlist without analyses.** ngspice does nothing; kirimaspice
   computes the operating point as for `.OP`, prints the voltages and

@@ -114,8 +114,7 @@
 | --- | --- |
 | <a id="raw-file"></a>SPICE3 raw ファイル | SPICE3 と ngspice の波形のファイル。ASCII（`--raw-out`）とバイナリ（`--raw-binary-out`）がある。各[プロット](#plot)には、変数を並べたヘッダの後に、点ごとに変数 1 つにつき値が 1 つ続く |
 | スケールの変数 | プロットの最初の変数で、ほかの変数はこれに対して並ぶ：`time`、`frequency`、掃引する電源。control ブロックでは、`setscale` で[別のものに替えられる](REFERENCE_MANUAL.ja.md#control-ブロックでプロットとファイルを扱う) |
-| `.PRINT`、`.SAVE` | `.PRINT DC`、`TRAN`、`AC`、`DISTO` は、その解析の後に信号の表を表示する。`.SAVE` は動作点、DC スイープ、過渡解析で raw や SSF に残す信号を選ぶ（[ユーザーマニュアル](USER_MANUAL.ja.md#結果を保存する)） |
-| <a id="ssf"></a>SSF | kirimaspice 独自のバイナリの波形形式（`-o`）。データのブロックは zstd で圧縮する。仕様はまだ公開していない |
+| `.PRINT`、`.SAVE` | `.PRINT DC`、`TRAN`、`AC`、`DISTO` は、その解析の後に信号の表を表示する。`.SAVE` は動作点、DC スイープ、過渡解析で raw に残す信号を選ぶ（[ユーザーマニュアル](USER_MANUAL.ja.md#結果を保存する)） |
 | AC の CSV | AC 解析のテキストファイル `<base>_ac.csv`。周波数ごとに、各ノード電圧の実部、虚部、dB の振幅、位相を並べる |
 | Touchstone のファイル | `.SP` のテキストファイル。2 ポートなら `<base>.s2p`。周波数ごとに S パラメータを並べる（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#touchstonesp)） |
 | WAV の出力 | 過渡解析の結果を音声として書いたもの（`--wav-out`）。ノードごとに 1 チャンネル、±1 V が最大振幅 |

@@ -59,7 +59,7 @@ says which.
 | --- | --- |
 | `-h`, `--help` | print the usage and exit with 0 |
 | `--version` | print `kirimaspice <version>` and exit with 0 |
-| `-o <file>` | write the transient to an SSF file, or the operating point when there is no transient. The path without its extension also determines the CSV and Touchstone names |
+| `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
 | `--raw-out <file>` | write operating point, DC sweep, transient and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
 | `--raw-binary-out <file>` | the same as a binary SPICE3 raw file |
 | `--wav-out <file>` | write the transient result as a WAV file |
@@ -2223,7 +2223,7 @@ parser stores it, but the program does not use it (the library can).
 | `.LIB` / `.ENDL` | `.LIB <file> [<section>]` | used; without a section, the whole file. Blanks or tabs separate the two; a file name in quotes may hold blanks |
 | `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
 | `.END` | `.END` | ignored; lines after it are read, as in ngspice-47 |
-| `.PRINT`, `.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); `.PRINT OP` prints one line for each signal behind each operating point; `.PRINT NOISE` is read, and the table of `.NOISE` has both spectra without it; `all` stands for every node voltage and branch current; `.SAVE` used: the raw files (ASCII and binary) and the SSF file hold only its [signals](#output-signals) (or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed. The command `save <signals>` of a `.control` block adds to them for the analyses after it, up to a `reset`; the commands still read every signal |
+| `.PRINT`, `.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); `.PRINT OP` prints one line for each signal behind each operating point; `.PRINT NOISE` is read, and the table of `.NOISE` has both spectra without it; `all` stands for every node voltage and branch current; `.SAVE` used: the raw files (ASCII and binary) hold only its [signals](#output-signals) (or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed. The command `save <signals>` of a `.control` block adds to them for the analyses after it, up to a `reset`; the commands still read every signal |
 | `.PROBE` | `.PROBE <signals>`, `.PROBE ALLI` | used, as in ngspice-47: adds the [currents of elements](#output-signals) to the output files, and to the signals of `.SAVE` where there is one. `i(Q1)` without a terminal is every terminal of the element, `ALLI` every terminal of every element of the top level. [`.OPTIONS SAVECURRENTS`](#save-the-currents-of-all-elements) takes the elements in instances too. `@m1[gm]` adds an [operating value](#operating-values-of-transistors-and-diodes); ngspice-47 records the currents of `m1` for it (run 2026-12-28). `p(...)` and `vd(...)` are named in a warning and left out |
 | `.FOUR`, `.FOURIER` | `.FOUR <frequency> <signal> ...`, each an [output signal](#output-signals) or an [expression](#expressions-of-signals) | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it. If any signal fails, the program processes the other signals, writes the requested transient table, measurements and waveform files, then exits with code 1 before later analyses or temperatures |
 | `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the parameter needs no `.PARAM` line, since an element, a `.PARAM` or an `.IF` may take it from the `.STEP` line alone; the first `.STEP` line only, a second named in a warning (below) |
@@ -2276,7 +2276,7 @@ commands `print`, `meas`, `tf` and `sens` of a `.control` block:
   `i(M1:d)`, `i(Q1:b)`, `i(X1:out)`; the files have them in lower case.
 - **How it works:** a 0 V source goes in series with the terminal, as with
   ngspice's `.probe`. The voltages of the circuit do not change. The
-  currents stand in the tables, in the raw and the SSF files and in the measures, but
+  currents stand in the tables, in the raw files and in the measures, but
   the sources and the nodes between them and the elements do not.
 - **An element in an instance with `M=2`** stands for its copies, and its current
   is the sum of theirs.
@@ -2298,7 +2298,7 @@ output files, those of elements inside subcircuits too, as in ngspice:
 .save v(out)
 ```
 
-- **Which files:** the raw and SSF files of operating point, DC sweep and transient. With `.SAVE`
+- **Which files:** the raw files of operating point, DC sweep and transient. With `.SAVE`
   they hold its signals and all currents, without it all voltages and all currents. The list of
   the operating point on standard output has them too; the tables of `.PRINT` do not change. In AC
   name the currents on a `.PRINT AC` line.
@@ -2463,7 +2463,7 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   both run, as in ngspice-45.2 (run 2026-11-28).
 - Of several `.DC`, `.TRAN`, `.AC` or `.DISTO` lines each is run, in the order of the
   lines (ngspice-47 begins with the last), with all signals of `.PRINT` and all measures of its analysis. The raw
-  files hold every plot; the SSF, WAV and CSV files hold the last. The same
+  files hold every plot; the WAV and CSV files hold the last. The same
   goes for `.TF`, `.PZ`, `.SENS`, `.NOISE`, `.WCASE` and `.OPTIMIZE`. Of `.SP` and
   `.MC` only the last line is run, with a warning. `.MC`, `.WCASE` and
   `.OPTIMIZE` repeat the last `.DC`, `.TRAN` and `.AC` line, with a warning, and
@@ -2474,8 +2474,8 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
   `.OP`: it prints the voltages and currents and writes the output files.
 - With a `.TEMP` list of several values, all of this runs once per value,
   after a line `=== Temperature <t> °C ===`. The raw files hold the plots
-  of every run, one after another; the SSF, WAV, CSV and Touchstone files of a run
-  carry its temperature before their extension (`out_27C.ssf`,
+  of every run, one after another; the WAV, CSV and Touchstone files of a run
+  carry its temperature before their extension (`out_27C.wav`,
   `out_ac_27C.csv`).
 
 ```mermaid
@@ -2505,18 +2505,18 @@ flowchart TD
 The lines run in this order: DC sweep, operating point, poles and zeros, transfer
 function, sensitivity, transient, AC, S-parameters, distortion, noise. What each run prints and writes:
 
-| Run | Standard output | `-o` (SSF) | `--raw-out`, `--raw-binary-out` | `--wav-out` | AC CSV |
-| --- | --- | --- | --- | --- | --- |
-| DC sweep | a summary, then the table of `.PRINT DC`, then the measures of `.MEASURE DC` | — | yes | — | — |
-| operating point | voltages and currents | yes, in a netlist without a transient | yes | — | — |
-| poles and zeros | the DC transfer gain and the requested roots | — | — | — | — |
-| transfer function | the gain, and the input and output resistances | — | — | — | — |
-| sensitivity | DC output and parameter derivatives, or complex AC derivatives per parameter and frequency | — | — | — | — |
-| transient | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures of `.MEASURE TRAN` | yes | yes | yes | — |
-| AC | the table of `.PRINT AC`, then the measures of `.MEASURE AC` | — | — | — | always, named after `-o` or the netlist |
-| S-parameters | — (the results are in the [Touchstone file](#touchstone-sp)) | — | — | — | — |
-| distortion | the tables of `.PRINT DISTO` | — | — | — | — (always its own [CSV file](#distortion-csv)) |
-| noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | — | yes, two plots | — | — |
+| Run | Standard output | `--raw-out`, `--raw-binary-out` | `--wav-out` | AC CSV |
+| --- | --- | --- | --- | --- |
+| DC sweep | a summary, then the table of `.PRINT DC`, then the measures of `.MEASURE DC` | yes | — | — |
+| operating point | voltages and currents | yes | — | — |
+| poles and zeros | the DC transfer gain and the requested roots | — | — | — |
+| transfer function | the gain, and the input and output resistances | — | — | — |
+| sensitivity | DC output and parameter derivatives, or complex AC derivatives per parameter and frequency | — | — | — |
+| transient | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures of `.MEASURE TRAN` | yes | yes | — |
+| AC | the table of `.PRINT AC`, then the measures of `.MEASURE AC` | — | — | always, named after `-o` or the netlist |
+| S-parameters | — (the results are in the [Touchstone file](#touchstone-sp)) | — | — | — |
+| distortion | the tables of `.PRINT DISTO` | — | — | — (always its own [CSV file](#distortion-csv)) |
+| noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | yes, two plots | — | — |
 
 The `PARAM` measures of several analyses come last.
 
@@ -2740,7 +2740,7 @@ The harmonics at 1, 2 and 3 kHz have 3.0, −9.1 and −19.4 dB, relative to 1 V
   the edges of its sources get points of their own. ngspice-47 takes any times for even ones, without a message.
 - **Other times for `linearize`:** `let lin-tstart=1m`, `let lin-tstop=5m` and `let lin-tstep=2u` before it take
   the place of those of the `tran`. No point lies behind TSTOP; ngspice-47 rounds the number of steps and may give one.
-- The program prints the tables and measures that the commands ask of such a plot. The files of `-o`, `--raw-out` and
+- The program prints the tables and measures that the commands ask of such a plot. The files of `--raw-binary-out`, `--raw-out` and
   `--wav-out` have the transient alone; `write` writes the plots.
 - **Not there:** the variable `polydegree` of `fourier`.
 
@@ -3206,10 +3206,10 @@ results are:
   V` (or `A`).
 
 With `.STEP`, each step's results follow a line `=== Step <name> =
-<value> ===`, its plots are added to the raw files, and its SSF, WAV,
+<value> ===`, its plots are added to the raw files, and its WAV,
 CSV and Touchstone files carry `_<name>_<value>` before their extension
-(`out_rl_1000.ssf`); under `.TEMP` as well, the steps are the outer loop
-(`out_rl_1000_27C.ssf`). `<name>` is written as on the `.STEP` line, and
+(`out_rl_1000.wav`); under `.TEMP` as well, the steps are the outer loop
+(`out_rl_1000_27C.wav`). `<name>` is written as on the `.STEP` line, and
 `<value>`, as the temperatures of `.TEMP`, in the form of C's `%g` with
 six significant digits, or with as many more as it takes to give the
 value exactly (`0.1234567`, `1e+06`), so that two values never share a
@@ -3256,16 +3256,6 @@ With [`--control`](RUN_CONTROL.md#the-waveforms-while-they-grow), the plot of a 
 ngspice-47 loads both raw files: on 2026-11-14 its `load` command read a
 transient plot of 502 points written by kirimaspice, ASCII and binary,
 with the same values. Other plots and other readers are not confirmed.
-
-### SSF (`-o`)
-
-A binary file with a fixed header (`SSF`), a list of `key=value` metadata
-(`file.format`, `file.version` 4.3, `file.generator`, `file.analysis`,
-`file.timestamp`, `axis.0.*`, and `signal.<n>.name`, `.node` or
-`.device`, `.quantity`, `.unit`; the signals are `v(<node>)` of every node
-but ground, then `i(<source>)`, or with `.SAVE` those it names), and data
-blocks compressed with zstd. Its specification is not
-published in this repository; the writer is `src/output/ssf_writer.cpp`.
 
 ### AC CSV
 

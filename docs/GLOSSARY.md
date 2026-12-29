@@ -115,8 +115,7 @@ For practical questions see the [FAQ](FAQ.md).
 | --- | --- |
 | <a id="raw-file"></a>SPICE3 raw file | The waveform file of SPICE3 and ngspice, in ASCII (`--raw-out`) or binary (`--raw-binary-out`). Each [plot](#plot) has a header listing the variables followed by one value per variable for each point |
 | scale variable | The first variable of a plot, against which the others are given: `time`, `frequency`, or the swept source. In a control block `setscale` [puts another one there](REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block) |
-| `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN`, `AC` or `DISTO` prints a table of its signals after that analysis; `.SAVE` selects signals for raw and SSF output of operating points, DC sweeps and transients ([User Manual](USER_MANUAL.md#save-the-results)) |
-| <a id="ssf"></a>SSF | kirimaspice's own binary waveform format (`-o`), with zstd-compressed data blocks. Its specification is not published yet |
+| `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN`, `AC` or `DISTO` prints a table of its signals after that analysis; `.SAVE` selects signals for raw output of operating points, DC sweeps and transients ([User Manual](USER_MANUAL.md#save-the-results)) |
 | AC CSV | The text file of an AC analysis, `<base>_ac.csv`: real part, imaginary part, magnitude in dB and phase of each node voltage per frequency |
 | Touchstone file | The text file of `.SP`, `<base>.s2p` for two ports: the S-parameters at each frequency ([Reference Manual](REFERENCE_MANUAL.md#touchstone-sp)) |
 | WAV output | A transient result written as audio (`--wav-out`), one channel per node, ±1 V full scale |

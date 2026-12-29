@@ -15,11 +15,14 @@ kirimaspice is an open-source SPICE circuit simulator in early development,
 and a sister project of [kirimasim](https://github.com/kurochan001/kirimasim),
 the SystemVerilog simulator. It reads a SPICE netlist, runs operating-point,
 DC-sweep, transient, AC, noise, transfer-function and sensitivity analyses,
-and writes the results as SPICE3 raw files, CSV, SSF or WAV. The latest release,
+and writes the results as SPICE3 raw files, CSV or WAV. The latest release,
 [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5), lets another program pause a transient, change settings
 and resume it. It also corrects the convergence test for small branch currents
 and the handling of pulses shorter than a time step. Build from source on Linux or macOS.
 Check the [known limitations](KNOWN_ISSUES.md) before using a result for a design decision.
+
+**Output change on main.** SSF output has been removed. Save waveforms with `--raw-binary-out waves.raw`.
+Use `-o` to set the base name for CSV and Touchstone. See the [migration guide](docs/notes/ssf-migration.md).
 
 **New on `main` after v0.0.5.** If a transient step still hits the Newton iteration limit after automatic recovery,
 a host can change the settings and [retry that step](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge).
@@ -29,7 +32,7 @@ AI tools generated most of the code. People are
 responsible for the specifications, the tests and the review, under the
 [AI policy](docs/spec/AI_POLICY.md).
 
-![A netlist goes into the program kirimaspice, which parses it, stamps the devices into a matrix and solves with Newton's method and KLU; results go to standard output, raw, AC CSV, SSF and WAV files. Below, a host program drives kirimaspice_c through the C interface, one point at a time.](docs/figures/overview.svg)
+![A netlist goes into the program kirimaspice, which parses it, stamps the devices into a matrix and solves with Newton's method and KLU; results go to standard output, raw, AC CSV and WAV files. Below, a host program drives kirimaspice_c through the C interface, one point at a time.](docs/figures/overview.svg)
 
 There are two ways in. The program `kirimaspice` takes a netlist and writes
 results and files. The shared library `kirimaspice_c` lets another program,
@@ -51,7 +54,7 @@ point at a time.
 
 ![Development checklist by area and the five verified mixed-signal milestones.](docs/figures/development-progress.svg)
 
-Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
+Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Plan for the five open tasks (2026-12-29)](docs/notes/status-plan.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
 On 2026-12-29, `60f1a7ae` passed all 2,555 CTest tests on macOS.
 Regular Ubuntu CI skips the one test that runs ngspice because those jobs omit ngspice.
@@ -221,7 +224,7 @@ No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Netlists of other programs | Follows ngspice where dialects differ; reads [many forms of LTspice](docs/PORTING.md#netlists-written-for-ltspice); others not confirmed | Modes for PSPICE, LTspice and HSPICE | XDM translates HSPICE and PSPICE netlists | Not confirmed | SPICE netlists and other makers' models | SPICE2 | — |
-| Output files | SPICE3 raw (ASCII, binary), SSF, WAV, CSV (AC, `.DISTO`, `.MC`), text tables, Touchstone | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
+| Output files | SPICE3 raw (ASCII, binary), WAV, CSV (AC, `.DISTO`, `.MC`), text tables, Touchstone | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
 | Viewing a waveform | No window; the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) plot with matplotlib | Built-in plots | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
 | Drawing a schematic | No | With KiCad, Qucs-S or XSCHEM | With gEDA or Qucs-S | Built-in editor | Built-in editor | Not confirmed | No |
 | Automation | Python tools, a subset of `.control` commands, [control over stdio](docs/RUN_CONTROL.md) | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
@@ -324,7 +327,7 @@ circuit with the `R1` and `C1` of the charging example (1 kΩ, 1 µF) from its
 netlist to a matrix and then to one point on a waveform, and adds a diode to
 show where Newton's method comes in.
 
-For binary raw, SSF and WAV output, see [Save the results](docs/USER_MANUAL.md#save-the-results).
+For binary raw and WAV output, see [Save the results](docs/USER_MANUAL.md#save-the-results).
 Run `build/kirimaspice --help` for all options.
 
 ## Documents

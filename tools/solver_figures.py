@@ -851,7 +851,7 @@ def flow(out):
     marker(s, "arrow2", ACCENT)
     xs = [17, 167, 317, 467, 617]
     top = [("Netlist", [".cir text file"]), ("Parser", ["reads each line"]), ("Circuit", ["nodes and devices"]),
-           ("Solver", ["DC, transient or AC"]), ("Output", ["raw, CSV, SSF files"])]
+           ("Solver", ["DC, transient or AC"]), ("Output", ["raw, CSV, WAV files"])]
     for x, (title, lines) in zip(xs, top):
         box(s, x, 18, 126, 50, title, lines)
     for x in xs[:-1]:
