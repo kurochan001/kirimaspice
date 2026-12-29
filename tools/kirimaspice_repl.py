@@ -320,7 +320,7 @@ Commands:
   shell <cmd>          run external shell command
   open                 open current netlist in $EDITOR (default nano)
   recent               show current netlist/raw paths
-  help                 show this message
+  help / ?             show this message
   quit / exit          leave the shell
 """)
 
@@ -367,7 +367,7 @@ Commands:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Interactive KirimaSpice shell")
+    parser = argparse.ArgumentParser(description="Interactive kirimaspice shell")
     parser.add_argument("netlist", nargs="?", help="optional netlist to load at startup")
     parser.add_argument("--binary", default=str((Path(__file__).resolve().parents[1] / "build" / "kirimaspice")),
                         help="path to kirimaspice executable")

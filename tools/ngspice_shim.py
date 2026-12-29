@@ -31,13 +31,13 @@ def parse_cli(argv: Sequence[str]) -> ShimArgs:
     parser = argparse.ArgumentParser(
         description=(
             "Drop-in replacement for the ngspice CLI subset used by KiCad/Qucs-S. "
-            "It accepts -b/-r/-o flags and forwards netlists to KirimaSpice."
+            "It accepts -b/-r/-o flags and forwards netlists to kirimaspice."
         )
     )
-    parser.add_argument("-b", "--batch", action="store_true", help="Ignored (KirimaSpice runs batch-only).")
-    parser.add_argument("-o", "--log", type=Path, help="Write combined stdout/stderr to this log file.")
-    parser.add_argument("-r", "--raw", type=Path, help="Path to SPICE3 RAW output (passed via --raw-out).")
-    parser.add_argument("--binary", type=Path, help="Override KirimaSpice binary path.")
+    parser.add_argument("-b", "--batch", action="store_true", help="Accepted for compatibility. The shim always runs in batch mode.")
+    parser.add_argument("-o", "--log", type=Path, help="Append stdout and stderr to this log file.")
+    parser.add_argument("-r", "--raw", type=Path, help="Remove the old file before each run and request ASCII raw output (default DECK.raw).")
+    parser.add_argument("--binary", type=Path, help="Override the kirimaspice executable path.")
     parser.add_argument(
         "--verbose", action="store_true", help="Print shim diagnostics (command routing, paths, etc.)."
     )

@@ -181,10 +181,11 @@ class KirimaspiceSession:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run KirimaSpice from Python and dump RAW as CSV")
+    parser = argparse.ArgumentParser(description="Run kirimaspice and preview the first ASCII raw plot or export it as CSV")
     parser.add_argument("netlist", help="path to SPICE deck")
-    parser.add_argument("--binary", default=str((Path(__file__).resolve().parents[1] / "build" / "kirimaspice")))
-    parser.add_argument("--csv", help="optional CSV export path" )
+    parser.add_argument("--binary", default=str((Path(__file__).resolve().parents[1] / "build" / "kirimaspice")),
+                        help="path to the kirimaspice executable")
+    parser.add_argument("--csv", help="write the first plot to this CSV file (requires pandas)")
     args = parser.parse_args()
 
     session = KirimaspiceSession(Path(args.binary))

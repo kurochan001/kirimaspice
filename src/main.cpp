@@ -1392,30 +1392,37 @@ static std::uint32_t read_positive_integer_option(const std::string& value,
 static void print_usage(std::ostream& os, const char* program) {
     os << "\nUsage: " << program << " [options] <netlist.cir>\n"
        << "       " << program << " inspect --format=json [--stdin] [--log-level <level>] <netlist.cir>\n\n"
-       << "inspect writes the circuit of the netlist to standard output for another program,\n"
-       << "without solving anything (docs/INSPECT.md). With --stdin it reads the text of the\n"
-       << "netlist from standard input, and the name only leads to the files that it includes.\n\n";
-    os << "Options:\n";
-    os << "  (an option with a value also takes it as <option>=<value>)\n";
-    os << "  -h, --help                  Show this help message and exit\n";
-    os << "  --version                   Show the version and exit\n";
-    os << "  --log-level <level>         Messages to show on standard error: error, warning,\n";
-    os << "                              info (default) or debug\n";
-    os << "  --control stdio             Take requests from another program on standard input, and\n";
-    os << "                              write events to standard output (docs/RUN_CONTROL.md)\n";
-    os << "  --set NAME=VALUE            Take a value in place of the netlist's: METHOD, RELTOL, TSTOP or\n";
-    os << "                              another setting of the transient, a source or a resistor.\n";
-    os << "                              May stand several times\n";
-    os << "  --probe SIGNAL              Record another signal, as a .PROBE line does: v(b), i(R1),\n";
-    os << "                              @m1[gm]. May stand several times\n";
-    os << "  --result <file>             Write a summary of the run for another program: exit code,\n";
-    os << "                              files read, measures and messages (docs/RUN_RESULT.md)\n";
-    os << "  -o <file>                   Write SSF/CSV outputs to <file> base name\n";
-    os << "  --raw-out <file>            Write Nutmeg ASCII .raw output (DC/TRAN)\n";
-    os << "  --raw-binary-out <file>     Write SPICE3 binary .raw output (DC/TRAN)\n";
-    os << "  --wav-out <file>            Write WAV audio output (TRAN only, default: 44.1kHz 16-bit)\n";
-    os << "  --wav-sample-rate <Hz>      Set WAV sample rate in Hz (default: 44100)\n";
-    os << "  --wav-bits <N>              Set WAV bit depth: 8, 16, 24, or 32 (default: 16)\n\n";
+       << "inspect writes the circuit as JSON without running it (docs/INSPECT.md).\n"
+       << "With --stdin, supply the netlist text on standard input and still give its\n"
+       << "path for source locations and relative includes.\n"
+       << "\n"
+       << "Options:\n"
+       << "  -h, --help                  Show this help and exit\n"
+       << "  --version                   Show the version and exit\n"
+       << "  --log-level <level>         Write error, warning, info or debug messages to\n"
+       << "                              stderr (default info, warning for inspect)\n"
+       << "\n"
+       << "Run options:\n"
+       << "  --control stdio             Read JSON requests on stdin and write replies\n"
+       << "                              and events on stdout (Linux and macOS).\n"
+       << "                              See docs/RUN_CONTROL.md for pauses and opt-in\n"
+       << "                              retries of failed transient steps (retryStep/1)\n"
+       << "  --set NAME=VALUE            Override a transient setting, a constant source\n"
+       << "                              or a resistor for this run (repeatable)\n"
+       << "  --probe SIGNAL              Add a .PROBE signal such as 'i(R1)', 'v(out)'\n"
+       << "                              or '@m1[gm]' (repeatable)\n"
+       << "  --result <file>             Write a JSON summary with exit code, inputs,\n"
+       << "                              measures and diagnostics (docs/RUN_RESULT.md)\n"
+       << "  -o <file>                   Write transient or operating point data as SSF\n"
+       << "                              and use the file stem for CSV and Touchstone\n"
+       << "  --raw-out <file>            Write SPICE3 ASCII raw for OP, DC, TRAN and NOISE\n"
+       << "  --raw-binary-out <file>     Write the same plots in SPICE3 binary raw\n"
+       << "  --wav-out <file>            Write transient waveforms as WAV audio\n"
+       << "  --wav-sample-rate <Hz>      Set the sample rate (default 44100)\n"
+       << "  --wav-bits <N>              Set the bit depth to 8, 16, 24 or 32 (default 16)\n"
+       << "\n"
+       << "Long options with values accept --name value and --name=value.\n"
+       << "Use a space after -o. See docs/REFERENCE_MANUAL.md for output formats.\n";
 }
 
 static void set_log_level(const std::string& name) {
