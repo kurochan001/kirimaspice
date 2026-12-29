@@ -34,11 +34,22 @@ DEFAULT_RAW = DEFAULT_SESSION_DIR / "session.raw"
 PROMPT = "kirimaspice> "
 
 
-def load_history() -> None:
+def load_history() -> bool:
+    """Allow saving only if the old history is absent, empty or loaded."""
     try:
         readline.read_history_file(HISTORY_FILE)
     except FileNotFoundError:
-        HISTORY_FILE.touch(exist_ok=True)
+        return True
+    except OSError:
+        # libedit may reject its own empty history (a header with no entries).
+        # Leave any unreadable or unrecognized history untouched.
+        try:
+            with HISTORY_FILE.open("rb") as history:
+                header = b"_HiStOrY_V2_\n"
+                return history.read(len(header) + 1) in (b"", header)
+        except OSError:
+            return False
+    return True
 
 
 def save_history() -> None:
@@ -340,7 +351,7 @@ Commands:
             "help": self.cmd_help,
             "?": self.cmd_help,
         }
-        load_history()
+        can_save = load_history()
         print("Type 'help' for available commands. Use {var} inside commands for substitution.")
         try:
             while True:
@@ -363,7 +374,8 @@ Commands:
                 else:
                     print(f"[warn] unknown command: {cmd}")
         finally:
-            save_history()
+            if can_save and readline.get_current_history_length():
+                save_history()
 
 
 def main() -> None:
