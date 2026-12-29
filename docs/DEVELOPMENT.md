@@ -279,7 +279,7 @@ Japanese version, `<name>.ja.svg`, where the Japanese document needs one.
 | `tools/guide_figures.py` | the figures of the README, the manuals and the examples, in both languages | `build/kirimaspice` for the waveforms |
 | `tools/device_figures.py` | the figures of [DEVICE_MODELS](DEVICE_MODELS.md) | `build/kirimaspice` |
 | `tools/solver_figures.py` | the figures of [SOLVER_ALGORITHMS](SOLVER_ALGORITHMS.md), except the circuit | `build/kirimaspice` and `build/tests/solver_guide_runs` |
-| `tools/progress_figure.py <date>` | the checklist of the README, from `TODO.md` and `TODO.ja.md` | — |
+| `tools/progress_figure.py <date>` | README progress and roadmap figures from the English and Japanese [checklists](../TODO.md) and [development plans](notes/status-plan.md) | — |
 
 After changing a script, draw the figures again and look at both languages:
 text may run out of its box in one of them. `rsvg-convert` or a browser

@@ -778,7 +778,7 @@ CPU 2 コアの仮想マシン（2.3 GHz、Ubuntu 24.04、GCC 13.3.0、SuiteSpar
 | `tools/guide_figures.py` | README、マニュアル、例題の図（日本語と英語）。波形の図はプログラムを実行して描く |
 | `tools/device_figures.py` | [図で見る素子モデル](DEVICE_MODELS.ja.md)の図。図記号のほかは、プログラムを実行して描く |
 | `tools/solver_figures.py` | [回路方程式の解き方](SOLVER_ALGORITHMS.ja.md)の図 |
-| `tools/progress_figure.py` | README の開発項目の図。[TODO](../TODO.ja.md) から描く |
+| `tools/progress_figure.py` | [TODO](../TODO.ja.md) と[開発計画](notes/status-plan.ja.md)から README の進捗と着手順の図を描く |
 
 ### プルリクエストを送れますか？
 

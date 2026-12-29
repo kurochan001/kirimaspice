@@ -49,7 +49,7 @@ Linux または macOS でソースからビルドできます。
 
 ## 現状
 
-![開発分野別の完了・残り件数と、検証済みのデジタル・アナログ混在シミュレーションのマイルストーン M1〜M5。](docs/figures/development-progress.ja.svg)
+![開発分野別の完了・残り件数、検証済みの混在シミュレーション M1〜M5、今後の開発項目と着手順の案。](docs/figures/development-progress.ja.svg)
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [今後の開発計画](#今後の開発計画) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 

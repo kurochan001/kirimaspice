@@ -53,7 +53,7 @@ point at a time.
 
 ## Status
 
-![Development checklist by area and the five verified mixed-signal milestones.](docs/figures/development-progress.svg)
+![Progress by area, verified mixed-signal milestones M1–M5 and the proposed order of development tasks.](docs/figures/development-progress.svg)
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Development roadmap](#development-roadmap) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 

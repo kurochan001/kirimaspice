@@ -234,7 +234,7 @@ cmake --build build-bench --target bench_device_stamping
 | `tools/guide_figures.py` | README、マニュアル、例題の図（日本語と英語） | 波形の図には `build/kirimaspice` |
 | `tools/device_figures.py` | [図で見る素子モデル](DEVICE_MODELS.ja.md)の図 | `build/kirimaspice` |
 | `tools/solver_figures.py` | [回路方程式の解き方](SOLVER_ALGORITHMS.ja.md)の、回路図以外の図 | `build/kirimaspice` と `build/tests/solver_guide_runs` |
-| `tools/progress_figure.py <日付>` | README の開発項目の図。`TODO.md` と `TODO.ja.md` から描く | — |
+| `tools/progress_figure.py <日付>` | 日英の [TODO](../TODO.ja.md) と[開発計画](notes/status-plan.ja.md)から README の進捗と着手順の図を描く | — |
 
 スクリプトを変えたら図を描き直し、両方の言語で見てください。片方だけ文字が枠からはみ出すことがあります。SVG は
 `rsvg-convert` かブラウザで見られます。文書に引用している数値は、スクリプトが表示します。

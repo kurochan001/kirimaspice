@@ -881,7 +881,7 @@ rest are written by hand.
 | `tools/guide_figures.py` | The figures of the README, the manuals and the examples, in both languages; those with waveforms run the program |
 | `tools/device_figures.py` | The figures of [Device models in pictures](DEVICE_MODELS.md); all but the symbols run the program |
 | `tools/solver_figures.py` | The figures of [How the circuit solver works](SOLVER_ALGORITHMS.md) |
-| `tools/progress_figure.py` | The checklist in the README, from [TODO](../TODO.md) |
+| `tools/progress_figure.py` | README progress and roadmap figure from the [checklist](../TODO.md) and [development plan](notes/status-plan.md) |
 
 ### Can I send a pull request?
 
