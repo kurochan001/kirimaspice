@@ -151,22 +151,6 @@ FetchContent_MakeAvailable(Boost)
 kirimaspice_build_only(${boost_SOURCE_DIR})
 
 #==============================================================================
-# Dependency: zstd
-#==============================================================================
-FetchContent_Declare(
-    zstd
-    GIT_REPOSITORY https://github.com/facebook/zstd.git
-    GIT_TAG 794ea1b0afca0f020f4e57b6732332231fb23c70 # v1.5.6
-    SOURCE_SUBDIR build/cmake
-)
-set(ZSTD_BUILD_PROGRAMS OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_SHARED OFF CACHE BOOL "" FORCE)
-set(ZSTD_BUILD_STATIC ON CACHE BOOL "" FORCE)
-set(CMAKE_POLICY_DEFAULT_CMP0000 NEW CACHE STRING "" FORCE)
-FetchContent_MakeAvailable(zstd)
-kirimaspice_build_only(${zstd_SOURCE_DIR}/build/cmake)
-
-#==============================================================================
 # Dependency: NLopt (Nonlinear optimization library)
 #==============================================================================
 # NLopt: nonlinear optimization (COBYLA, BOBYQA, SLSQP and Nelder-Mead are used).
@@ -420,7 +404,6 @@ add_library(kirimaspice_lib STATIC
     # src/integrators/backward_euler.cpp
 
     # Output
-    src/output/ssf_writer.cpp
     src/output/ac_csv_writer.cpp
     src/output/data_table_writer.cpp
     src/output/distortion_csv_writer.cpp
@@ -454,7 +437,6 @@ target_link_libraries(kirimaspice_lib
         SuiteSparse::COLAMD
         SuiteSparse::BTF
         SuiteSparse::Config
-        libzstd_static
         nlopt
     PRIVATE
         nlohmann_json::nlohmann_json

@@ -25,7 +25,7 @@ namespace kirimaspice::output {
 /// signals to those of .SAVE or to all. A signal is v(<node>), i(<source>), an operating
 /// value @<device>[<value>] or a node's name; names are not case-sensitive. One that names
 /// no node or source is left out with a warning. The raw files (ASCII and
-/// binary) and the SSF file take their signals from here.
+/// binary) take their signals from here.
 class SavedSignals {
 public:
     /// @param node_names the circuit's node names, ground first

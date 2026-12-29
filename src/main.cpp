@@ -19,7 +19,6 @@
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/solvers/requested_analysis.hpp"
 #include "kirimaspice/util/expression_names.hpp"
-#include "kirimaspice/output/ssf_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/ac_csv_writer.hpp"
 #include "kirimaspice/output/data_table_writer.hpp"
@@ -30,6 +29,7 @@
 #include "kirimaspice/output/raw_binary_writer.hpp"  // (Raw Binary)
 #include "kirimaspice/output/run_result.hpp"
 #include "kirimaspice/output/saved_signals.hpp"
+#include "kirimaspice/output/signal_names.hpp"
 #include "kirimaspice/output/touchstone_writer.hpp"
 #include "kirimaspice/output/wav_writer.hpp"  // (WAV)
 #include "kirimaspice/devices/device_evaluation_error.hpp"
@@ -70,11 +70,11 @@ constexpr int kExitAnalysisFailed = 1;
 constexpr int kExitInputError = 2;
 constexpr int kExitInternalError = 3;
 
-// The files a run writes; the SSF, WAV, CSV and Touchstone names carry
+// The files a run writes; the WAV, CSV and Touchstone names carry
 // the temperature suffix of a run under a .TEMP list (with_suffix)
 struct OutputFiles {
     std::string netlist;     // which the run reads, and must not write over
-    std::optional<std::string> ssf;
+    std::optional<std::string> output_base;  // -o, before stripping the extension
     std::string ac_csv;
     std::string disto_csv;
     std::string touchstone;  // without its extension, .s<ports>p
@@ -159,7 +159,7 @@ static std::vector<std::string> kept_signals(const std::vector<std::string>& sig
 // The tables of .PRINT DC, .PRINT TRAN, .PRINT AC and .PRINT DISTO after their
 // analysis: a column of the swept value (the source of .DC, time, frequency)
 // and one for each signal at every point, as SPICE prints .PRINT; nothing
-// without a .PRINT of that analysis (the raw, SSF, WAV and CSV files hold the
+// without a .PRINT of that analysis (the raw, WAV and CSV files hold the
 // whole result). A signal is v(node), v(positive,negative) or i(branch); in AC
 // and DISTO also vr, vi, vm, vp
 // (radians) and vdb, and ir, ii, im, ip and idb, as ngspice-45.2 takes them,
@@ -563,10 +563,10 @@ static void print_skipped_sensitivities(const std::vector<std::string>& not_comp
     }
 }
 
-// The kinds of analyses that a netlist asks for before and after one of its
+// The kinds of analyses that a netlist asks for after one of its
 // readings, where the command `reset` reads it several times
 struct OtherReadings {
-    std::set<AnalysisRequest::Kind> before, after;
+    std::set<AnalysisRequest::Kind> after;
 };
 
 // Run the analyses of the netlist once, at the temperature of config, each in
@@ -585,7 +585,6 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
     parser::ControlAlterations unchanged;
     auto& edits = control_sweeps.alterations ? *control_sweeps.alterations : unchanged;
     auto* circuit = &circuit_graph;
-    const auto& output_file = files.ssf;
     const auto& raw_output_file = files.raw;
     const auto& raw_binary_output_file = files.raw_binary;
     const auto& wav_output_file = files.wav;
@@ -746,12 +745,6 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return true;
     };
 
-    // The SSF file holds the last transient, or the last operating point of a
-    // netlist without one
-    const auto runs = [&](Kind kind) {
-        return others.before.contains(kind) || others.after.contains(kind) ||
-               std::ranges::contains(order, kind, &AnalysisRequest::kind);
-    };
     const auto run_op = [&](std::size_t position) {
         const auto result = result_of(order[position]);
         if (result.status != ConvergenceStatus::SUCCESS) {
@@ -813,16 +806,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         const auto zero = [](const DCSweepPoint&) { return 0.0; };
         write_real_files(order[position], "OP", {"op", {}, {solvers::plot_title(Kind::OP), "", ""}}, std::vector{point}, zero, zero);
 
-        // Write SSF/RAW outputs
         const auto saved = saved_for(order[position]);
-        if (output_file && !runs(Kind::TRAN)) {
-            spdlog::info("Writing DC results to SSF: {}", *output_file);
-            output::SSFWriter writer(*output_file);
-            writer.write_dc_analysis(saved.nodes(point.node_voltages), saved.node_names(),
-                                     saved.branches(point.branch_currents, point.device_values), saved.branch_names());
-            spdlog::info("SSF file written successfully");
-        }
-
         if (raw_output_file) {
             output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
             raw_writer.write_dc(saved.node_names(), saved.nodes(point.node_voltages), saved.branch_names(),
@@ -1019,18 +1003,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         // WAV uses the complete result. The other formats share one selection.
         const auto saved = saved_for(request);
         std::optional<solvers::TransientResult> filtered;
-        if (((final_plot && output_file) || raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+        if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
             filtered.emplace(final_plot && wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
         }
         const auto& file_result = filtered ? *filtered : result;
-
-        // Write SSF output if requested
-        if (final_plot && output_file) {
-            spdlog::info("Writing transient results to SSF: {}", *output_file);
-            output::SSFWriter writer(*output_file);
-            writer.write_transient_analysis(file_result, saved.node_names(), saved.branch_names());
-            spdlog::info("SSF file written successfully");
-        }
 
         if (raw_output_file) {
             output::RawWriter raw_writer(*raw_output_file, raw_append_mode);
@@ -1413,8 +1389,8 @@ static void print_usage(std::ostream& os, const char* program) {
        << "                              or '@m1[gm]' (repeatable)\n"
        << "  --result <file>             Write a JSON summary with exit code, inputs,\n"
        << "                              measures and diagnostics (docs/RUN_RESULT.md)\n"
-       << "  -o <file>                   Write transient or operating point data as SSF\n"
-       << "                              and use the file stem for CSV and Touchstone\n"
+       << "  -o <path>                   Use the path stem for CSV and Touchstone names\n"
+       << "                              (does not write a waveform to this path)\n"
        << "  --raw-out <file>            Write SPICE3 ASCII raw for OP, DC, TRAN and NOISE\n"
        << "  --raw-binary-out <file>     Write the same plots in SPICE3 binary raw\n"
        << "  --wav-out <file>            Write transient waveforms as WAV audio\n"
@@ -1492,7 +1468,7 @@ static int run_inspect(int argc, char* argv[]) {
 static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const parser::GivenValues>& given,
                        analysis::RunControl* control) {
     const auto& netlist_file = asked.netlist;
-    const auto& output_file = asked.ssf;
+    const auto& output_base = asked.output_base;
     const auto& raw_output_file = asked.raw;
     const auto& raw_binary_output_file = asked.raw_binary;
     const auto& wav_output_file = asked.wav;
@@ -1517,7 +1493,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
         // the library's parameter sweep reads it (parse_file's
         // initial_params); each step's results follow a line
         // "=== Step <name> = <value> ===", its plots are added to the raw
-        // files, and its SSF, WAV and CSV files carry _<name>_<value> in
+        // files, and its WAV and CSV files carry _<name>_<value> in
         // their names. Of several .STEP lines, the first is run.
         std::vector<std::optional<Real>> step_values{std::nullopt};
         std::string step_name;
@@ -1562,16 +1538,11 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                 readings.erase(readings.begin(), readings.end() - 1);
             }
             std::vector<OtherReadings> others(readings.size());
-            const auto add_kinds = [&](std::set<AnalysisRequest::Kind>& kinds, std::size_t of) {
-                for (const auto& request : readings[of].config->control_sweeps.order) kinds.insert(request.kind);
-            };
-            for (std::size_t k = 1; k < readings.size(); ++k) {
-                others[k].before = others[k - 1].before;
-                add_kinds(others[k].before, k - 1);
-            }
             for (std::size_t k = readings.size() - 1; k > 0; --k) {
                 others[k - 1].after = others[k].after;
-                add_kinds(others[k - 1].after, k);
+                for (const auto& request : readings[k].config->control_sweeps.order) {
+                    others[k - 1].after.insert(request.kind);
+                }
             }
             // A measure has nothing to measure without its analysis
             const auto any_reading = [&](bool SimulationConfig::*asks) {
@@ -1637,8 +1608,8 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                 }
                 // .TEMP with one value is .OPTIONS TEMP (as in ngspice-47, which takes
                 // one value only); with several, every analysis runs at each of them,
-                // and the SSF, WAV and CSV files of a run carry its temperature in
-                // their names (out_27C.ssf, out_ac_27C.csv)
+                // and the WAV and CSV files of a run carry its temperature in
+                // their names (out_27C.wav, out_ac_27C.csv)
                 std::vector<std::optional<Real>> run_temperatures;
                 if (has_temp_sweep) {
                     run_temperatures.assign(config.temp_sweep.temperatures.begin(),
@@ -1673,10 +1644,10 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     // netlist path without the extension of its last component
                     // and the Touchstone file <base>.s2p for two ports;
                     // that of .DISTO is <base>_disto.csv
-                    const std::string base = path_stem(output_file ? *output_file : netlist_file);
+                    const std::string base = path_stem(output_base ? *output_base : netlist_file);
                     const std::string ac_csv = *with_suffix(base + "_ac.csv", suffix);
                     const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
-                    const OutputFiles files{netlist_file, with_suffix(output_file, suffix), ac_csv, disto_csv, base + suffix, suffix,
+                    const OutputFiles files{netlist_file, std::nullopt, ac_csv, disto_csv, base + suffix, suffix,
                                             raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
                                             asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files, asked.result};
                     if (reading == 0) write_text_files(first_files, files);
@@ -1797,7 +1768,7 @@ int main(int argc, char* argv[]) {
     if (argc > 1 && std::string(argv[1]) == "inspect") return run_inspect(argc, argv);
 
     std::string netlist_file;
-    std::optional<std::string> output_file;
+    std::optional<std::string> output_base;
     std::optional<std::string> raw_output_file;
     std::optional<std::string> raw_binary_output_file;
     std::optional<std::string> wav_output_file;
@@ -1854,7 +1825,7 @@ int main(int argc, char* argv[]) {
             } else if (name == "--result") {
                 result_file = *value;
             } else if (name == "-o") {
-                output_file = *value;
+                output_base = *value;
             } else if (name == "--raw-out") {
                 raw_output_file = *value;
             } else if (name == "--raw-binary-out") {
@@ -1874,7 +1845,7 @@ int main(int argc, char* argv[]) {
         if (netlist_file.empty()) {
             throw std::invalid_argument("no netlist given");
         }
-        for (const auto& [option, other] : {std::pair{"-o", output_file}, {"--raw-out", raw_output_file},
+        for (const auto& [option, other] : {std::pair{"-o", output_base}, {"--raw-out", raw_output_file},
                                             {"--raw-binary-out", raw_binary_output_file}, {"--wav-out", wav_output_file}}) {
             if (result_file && other == result_file) throw std::invalid_argument(fmt::format("--result and {} name the same file", option));
         }
@@ -1887,8 +1858,13 @@ int main(int argc, char* argv[]) {
     spdlog::info("kirimaspice v{} - SPICE circuit simulator", KIRIMASPICE_VERSION);
 
     spdlog::info("Loading netlist: {}", netlist_file);
-    if (output_file) {
-        spdlog::info("SSF output file: {}", *output_file);
+    if (output_base) {
+        spdlog::info("CSV and Touchstone base: {}", path_stem(*output_base));
+        if (!raw_output_file && !raw_binary_output_file &&
+            output::lower_case(std::filesystem::path(*output_base).extension().string()) == ".ssf") {
+            spdlog::warn("SSF output has been removed. Use --raw-binary-out <file> for waveforms. "
+                         "-o only sets the base name for CSV and Touchstone files.");
+        }
     }
     if (raw_output_file) {
         spdlog::info("RAW ASCII output file: {}", *raw_output_file);
@@ -1918,7 +1894,7 @@ int main(int argc, char* argv[]) {
         spdlog::default_logger()->sinks().push_back(std::make_shared<MessagesOfResult>(result));
     }
 
-    const OutputFiles files{.netlist = netlist_file, .ssf = output_file, .raw = raw_output_file, .raw_binary = raw_binary_output_file,
+    const OutputFiles files{.netlist = netlist_file, .output_base = output_base, .raw = raw_output_file, .raw_binary = raw_binary_output_file,
                             .wav = wav_output_file, .wav_sample_rate = wav_sample_rate, .wav_bits_per_sample = wav_bits_per_sample, .result = result};
     const int code = controlled ? run_controlled(files, given) : run_netlist(files, given, nullptr);
     if (result && !write_result([&] { result->finish(code); }) && code == 0) return kExitInputError;

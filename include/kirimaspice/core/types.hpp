@@ -1236,7 +1236,7 @@ struct SimulationConfig {
         std::vector<std::string> print_op_signals;    ///< the signals of .PRINT OP, in order
         std::vector<std::string> print_ac_signals;    ///< the signals of .PRINT AC, in order
         std::vector<std::string> print_disto_signals; ///< the signals of .PRINT DISTO, in order
-        std::vector<std::string> save_signals;   ///< .save specified signals (subset of print_signals for SSF)
+        std::vector<std::string> save_signals;   ///< .save specified signals
         bool save_all = true;                    ///< Default: save all signals (no .save directive)
         /// The signals of the .SAVE lines, in order, and of the command save
         /// (AnalysisRequest::saved), which the output files

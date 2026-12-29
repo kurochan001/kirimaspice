@@ -928,7 +928,7 @@ void parse_print_directive(const std::vector<std::string>& tokens, ParseState& s
 }
 
 void parse_save_directive(const std::vector<std::string>& tokens, ParseState& state) {
-    // Parse .SAVE directive (Selective signal saving to SSF)
+    // Parse .SAVE directive
     // Syntax: .SAVE signal1 signal2 ...
     // Examples:
     //   .SAVE v(out) v(in)

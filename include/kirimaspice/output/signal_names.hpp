@@ -4,7 +4,7 @@
 // The names of signals in the files the program writes: v(<node>) and
 // i(<source>), in lower case, as ngspice-47 writes them in both raw forms
 // ("v(out)", "i(v1)"), and the operating values of devices, "@m1[gm]" and
-// "v(@m1[vth])". The ASCII and binary raw writers and the SSF writer all take
+// "v(@m1[vth])". Both raw writers take
 // them from here.
 
 #pragma once
