@@ -37,12 +37,14 @@ the [User Manual](USER_MANUAL.md); for what is wrong or missing, see
 
 ```text
 kirimaspice [options] <netlist>
-kirimaspice inspect --format=json [--stdin] <netlist>
-kirimaspice --version | --help
+kirimaspice inspect --format=json [--stdin] [--log-level <level>] <netlist>
+kirimaspice --version | --help | -h
 ```
 
 `inspect` writes the circuit of the netlist as JSON to standard output and solves nothing:
-[The circuit of a netlist as JSON](INSPECT.md). The rest of this section is about a run.
+[The circuit of a netlist as JSON](INSPECT.md).
+With `--stdin` the path is still required to resolve relative includes. For `inspect` the default log level is `warning`.
+The rest of this section is about a run.
 
 Options may come before or after the netlist, and there is one netlist.
 An option that takes a value accepts both `--opt value` and
@@ -57,17 +59,21 @@ says which.
 | --- | --- |
 | `-h`, `--help` | print the usage and exit with 0 |
 | `--version` | print `kirimaspice <version>` and exit with 0 |
-| `-o <file>` | write the operating point or transient result to `<file>` as SSF (when both run, the transient replaces the operating point in the file), and name the AC CSV after `<file>` |
-| `--raw-out <file>` | write the operating point, DC sweep and transient results as an ASCII SPICE3 raw file |
+| `-o <file>` | write the transient to an SSF file, or the operating point when there is no transient. The path without its extension also determines the CSV and Touchstone names |
+| `--raw-out <file>` | write operating point, DC sweep, transient and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
 | `--raw-binary-out <file>` | the same as a binary SPICE3 raw file |
 | `--wav-out <file>` | write the transient result as a WAV file |
 | `--wav-sample-rate <Hz>` | WAV sample rate (default 44100) |
 | `--wav-bits <n>` | WAV sample size: 8, 16, 24 or 32 (default 16) |
 | `--log-level <level>` | the lowest level of the messages on standard error: `error`, `warning`, `info` (default) or `debug`; another value is an error |
-| `--control stdio` | another program follows and controls the run through standard input and output: [Follow and control a run from another program](RUN_CONTROL.md). Another value is an error |
+| `--control stdio` | read JSON requests from stdin and write [replies and events](RUN_CONTROL.md) to stdout on Linux and macOS. Any value other than `stdio` is an error |
 | `--set <name>=<value>` | a value in place of the netlist's, [below](#other-values-than-in-the-netlist). May stand several times |
 | `--probe <signal>` | another signal in the output files, [below](#further-signals-in-the-output-files). May stand several times |
-| `--result <file>` | a summary of the run as JSON for another program: exit code, files read, measures and messages ([format](RUN_RESULT.md)) |
+| `--result <file>` | write a [JSON summary](RUN_RESULT.md) of the exit code, input files, measures and messages. A final Newton failure can include [node names](RUN_RESULT.md#nodes-that-did-not-settle) |
+
+To pause on a failed transient step in a development build, use `hello` to check for
+[`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) and enable it before the first `run` or `step`.
+There is no separate command-line switch for retries.
 
 The linear solver is KLU, the only one the program and the library have.
 
@@ -117,7 +123,7 @@ kirimaspice --raw-binary-out deck.raw --probe 'i(R1)' --probe 'i(X1.M1:d)' --pro
 
 | Code | Meaning |
 | --- | --- |
-| 0 | the requested analyses finished, `inspect` read the netlist, or `--help` or `--version` |
+| 0 | analyses completed, a controlled run stopped cleanly (e.g. `finish` or end of input), `inspect` succeeded, or the program printed help or its version |
 | 1 | an analysis failed, including the default operating point or a `.FOUR` signal after a transient |
 | 2 | an error of the command line or the input: no netlist, a second netlist, an unknown option or one without its value, a rejected option value such as a non-numeric `--wav-sample-rate` or an unknown `--log-level`, a file that cannot be read, a parse error, an error in building the circuit (also an `A` element, which needs a mixed-signal session), an output file or a redirected standard output that cannot be written, also in part (a full disk) |
 | 3 | an internal error: an exception while an analysis runs, or one not derived from `std::exception` |

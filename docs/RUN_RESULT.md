@@ -73,6 +73,10 @@ of the log level. If a later attempt succeeds, the earlier failure contributes n
 - `step` and `temperature`, when applicable, identify the run as they do for measures. Other failures and
   older versions can have no such member. A reader must allow for its absence.
 
+With [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) enabled on main, read the live diagnostic from the `paused` event
+or a `status` reply. The file still has `exitCode: null` at this point. A successful retry or a clean stop with
+`finish` leaves no record of that failure in `nonconvergence`.
+
 ## When the file is written
 
 - **Before the netlist is read,** with `"exitCode": null` and empty lists. So the result of an earlier run is never
@@ -81,4 +85,4 @@ of the log level. If a later attempt succeeds, the earlier failure contributes n
 - **A wrong command line** writes no file.
 - **Only a result is replaced.** A file that holds something else, such as the netlist, is an error with exit code 2 and stays as it was.
   An empty file may be replaced.
-- **With [`--control=stdio`](RUN_CONTROL.md)** the file is the same, and standard output has only the events.
+- **With [`--control=stdio`](RUN_CONTROL.md)** the file is the same, and standard output carries replies and events.

@@ -241,13 +241,15 @@ cmake --build build-bench --target bench_device_stamping
 
 ## デバッグの助け
 
-- プログラムは既定では `info` のレベルでログを出し、`--log-level error|warning|info|debug` で標準エラーに
+- ログの既定値は通常の実行で `info`、`inspect` で `warning` です。`--log-level error|warning|info|debug` で標準エラーに
   出す最低のレベルを選べます（`src/main.cpp`）。コードの中の `trace` のメッセージを出すには、`main.cpp` を
   変える必要があります。
 - `KIRIMASPICE_DEBUG_DUMP` は、どんな値でも設定すると、DC の解を求めるたびに、Newton 法の 2 回目の反復の
   MNA の系を、今のディレクトリの `debug_coo.txt`、`debug_csc.txt`、`debug_b.txt`、`debug_x.txt` に書きます
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#環境変数)）。ミックスドシグナルのセッションは、これを
   読みません。
-- `--raw-out` は、動作点、DC スイープ、過渡解析の、すべてのノードの電圧と枝の電流を書きます（ネットリストに
-  `.SAVE` があれば、その信号だけです）。
-  [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読めます。
+- `--raw-out` と `--raw-binary-out` は動作点、DC スイープ、過渡解析の信号を書きます。
+  `.SAVE` で信号を絞れます。雑音解析では `.SAVE` にかかわらず密度と積分値を別々のプロットに書きます。
+  [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)が読むのは ASCII の最初のプロットです。
+- `--result run.json` で[最終結果](RUN_RESULT.ja.md)を確認できます。実行制御と再試行を調べるには
+  `ctest --test-dir build -R '^cli_(run_control|run_result|nonconvergence|retry_step)$' --output-on-failure` を実行します。

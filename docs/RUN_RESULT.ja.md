@@ -72,6 +72,10 @@ kirimaspice --result=result.json --raw-binary-out=out.raw deck.cir
 - `step` と `temperature` は、該当するときに測定と同じ形で実行を識別します。ほかの失敗や旧版の結果では、
   このメンバーがなくても読めるようにしてください。
 
+開発版で [`retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) を有効にすると、収束失敗時の一時停止中は
+`paused` イベントまたは `status` の応答から診断を読みます。この時点では結果ファイルの `exitCode` は `null` です。
+再試行で解消した失敗や、`finish` で中止したステップは最終結果の `nonconvergence` に残りません。
+
 ## 書く時点
 
 - **ネットリストを読む前に**、`"exitCode": null` と空の一覧で書きます。前の実行の結果を今回の結果と取り違えることがなく、
@@ -80,4 +84,4 @@ kirimaspice --result=result.json --raw-binary-out=out.raw deck.cir
 - **コマンドラインに誤りがあるとき**は、ファイルを書きません。
 - **置き換えるのは、結果のファイルだけです。** ネットリストなど、ほかの内容のファイルを指定すると、終了コード 2 のエラーになり、
   そのファイルは変わりません。空のファイルは置き換えます。
-- **[`--control=stdio`](RUN_CONTROL.ja.md) のとき**も同じファイルを書きます。標準出力に出るのは、イベントだけです。
+- **[`--control=stdio`](RUN_CONTROL.ja.md) のとき**も同じファイルを書きます。標準出力には要求への応答とイベントが出ます。

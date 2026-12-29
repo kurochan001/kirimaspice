@@ -2,6 +2,14 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
+## Unreleased
+
+- A host that enables [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) can pause at the last accepted point
+  when a transient still hits the Newton iteration limit after automatic recovery.
+  Change one or more of `ITL4`, `RELTOL`, `ABSTOL` and `VNTOL` to retry at the same step size.
+  This works with fixed and adaptive steps. Batch runs and hosts that leave the extension off behave as before.
+- `--help` now lists all analyses supported by raw output, the syntax of `-o` and the default log level for `inspect`.
+
 ## v0.0.5 — 2026-12-28
 
 An editor can now read an unsaved netlist, pause a transient, show its waveforms
@@ -67,6 +75,8 @@ The BSIM4 template used `VGS=0.9`. These figures describe these examples only.
   ([signals](docs/REFERENCE_MANUAL.md#further-signals-in-the-output-files)). A `.PROBE` line takes operating values like `@m1[gm]` too.
 - **`--result=result.json` writes a summary of the run** for another program: the exit code, the files read with their SHA-256,
   the measures, the warnings and the errors ([format](docs/RUN_RESULT.md)).
+  On a final Newton failure in an operating point or transient, [`nonconvergence`](docs/RUN_RESULT.md#nodes-that-did-not-settle)
+  lists up to three unsettled nodes when their names are available.
 - **When the operating point does not converge, the warning names the nodes** whose voltage still moved most, as it does for a
   time step: `DC analysis failed to converge after 100 iterations; V(b) changed most in the last iteration`.
   A later convergence aid may succeed. Check the exit code to tell whether the run failed.

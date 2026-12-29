@@ -178,6 +178,12 @@ is an exception out of it (`solvers::RunStopped`). `RunControl` writes the point
 and the loop of the steps plans the rest of the run anew. The names of the settings are those of `.OPTIONS`, from the tables in
 `parser/transient_options`, which `.OPTIONS` itself reads. `std::cout` goes through it too, so results are printed with `std::cout` and never with `stdout`.
 
+On main, both fixed and adaptive stepping call `TransientSolver::retry_failed_trial` when
+the final trial hits the Newton limit. With [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) enabled,
+`RunControl::retry` waits for the host. The failed point never reaches the waveform.
+A retry starts at the same time with the same step size and integration formula.
+The next accepted point triggers another pause.
+
 The values of `--set` are in one `parser::GivenValues`, which goes to every reading of the netlist. The settings become an `.OPTIONS` line behind
 the others, the times stand in for those of the `.TRAN` lines, and the elements get their values once the circuit is built, before a command of
 the `.control` block changes it. The signals of `--probe` are there too, as a `.PROBE` line behind the others.

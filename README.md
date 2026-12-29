@@ -16,10 +16,14 @@ and a sister project of [kirimasim](https://github.com/kurochan001/kirimasim),
 the SystemVerilog simulator. It reads a SPICE netlist, runs operating-point,
 DC-sweep, transient, AC, noise, transfer-function and sensitivity analyses,
 and writes the results as SPICE3 raw files, CSV, SSF or WAV. The latest release,
-[v0.0.5](CHANGELOG.md), lets another program pause a transient, change settings
+[v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5), lets another program pause a transient, change settings
 and resume it. It also corrects the convergence test for small branch currents
 and the handling of pulses shorter than a time step. Build from source on Linux or macOS.
 Check the [known limitations](KNOWN_ISSUES.md) before using a result for a design decision.
+
+**New on `main` after v0.0.5.** If a transient step still hits the Newton iteration limit after automatic recovery,
+a host can change the settings and [retry that step](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge).
+Both builds report `0.0.5`. Check the `hello` reply for `retryStep/1` to detect support.
 
 AI tools generated most of the code. People are
 responsible for the specifications, the tests and the review, under the
@@ -49,12 +53,14 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-28 the v0.0.5 candidate passed all of its 2,553 CTest tests on macOS with ngspice 47. The [CI on Ubuntu](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805) has no ngspice and skips the one test that runs it; the [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) installs ngspice and runs that test too.
+On 2026-12-29, `60f1a7ae` passed all 2,555 CTest tests on macOS.
+Regular Ubuntu CI skips the one test that runs ngspice because those jobs omit ngspice.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64, GCC 16.2.0, ngspice 47 (v0.0.5 candidate, local) | 2,553 | 2,553 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC or Clang, per job ([`47b9ee2`](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805), before the release notes) | 2,553 | 2,552 | 0 | 1 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`60f1a7ae`, local) | 2,555 | 2,555 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([`60f1a7ae`](https://github.com/kurochan001/kirimaspice/actions/runs/52329748268)) | 2,555 | 2,554 | 0 | 1 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([v0.0.5](https://github.com/kurochan001/kirimaspice/actions/runs/52318526316)) | 2,554 | 2,553 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)) | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC, ngspice 42 ([v0.0.3, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)) | 2,424 | 2,424 | 0 | 0 | 0 |
 | Debian 13, GCC 14.2, ngspice 44.2 (`13e1dbe`, local) | 1,809 | 1,809 | 0 | 0 | 0 |
@@ -121,7 +127,7 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 ## Compared with other SPICE simulators
 
 These tables compare SPICE simulators that are free to use. The kirimaspice
-column describes [v0.0.5](CHANGELOG.md) unless a release is named.
+column describes [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) unless a release is named.
 "Not confirmed" means the sources at the end of this section did not settle the question.
 
 | If you need | Look first at | Why |
@@ -146,7 +152,7 @@ column describes [v0.0.5](CHANGELOG.md) unless a release is named.
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX workstations | Not confirmed |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
 | Mixed-signal | With kirimasim, through the C API and a VPI plugin | XSPICE digital models; Verilog or VHDL through `d_cosim` | Coupling through Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
-| Tests | The [v0.0.5 candidate](#status) passed all 2,553 CTest tests on macOS with ngspice | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
+| Tests | [v0.0.5](#status) on Ubuntu passed 2,553 tests and skipped one | Regression circuits, run by `make check` | Regression suite published separately | Not published | Not published | Not confirmed | Not confirmed |
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 
@@ -218,7 +224,7 @@ No table here compares speed: see [How fast is it?](docs/FAQ.md#how-fast-is-it)
 | Output files | SPICE3 raw (ASCII, binary), SSF, WAV, CSV (AC, `.DISTO`, `.MC`), text tables, Touchstone | Raw, text tables, Touchstone | `.prn` text, raw (ASCII, binary) | Raw (binary, ASCII), WAV | Export at equal time steps | Raw | Printed listing |
 | Viewing a waveform | No window; the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) plot with matplotlib | Built-in plots | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
 | Drawing a schematic | No | With KiCad, Qucs-S or XSCHEM | With gEDA or Qucs-S | Built-in editor | Built-in editor | Not confirmed | No |
-| Automation | Python tools; `.control` scripts, without some commands | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
+| Automation | Python tools, a subset of `.control` commands, [control over stdio](docs/RUN_CONTROL.md) | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
 
 <details>
 <summary>Sources (overview checked 2026-12-06, detailed tables 2026-12-20, additions 2026-12-27)</summary>
@@ -309,6 +315,7 @@ Two 1 kΩ resistors divide 3.3 V in half, so the program prints
 | Operating point (`.OP`) | `examples/test_simple_divider.sp` | Standard output lists node voltages and source currents. |
 | Diode I–V curve (`.DC`) | `examples/diode_iv.sp --raw-out diode.raw` | Standard output summarizes the sweep. Read `i(v1)` in `diode.raw` for the source current at each voltage. |
 | RC charging curve (`.TRAN`) | `examples/rc_step.sp --raw-out step.raw` | Read `time` and `v(out)` in `step.raw`. |
+| RC thermal noise (`.NOISE`) | `examples/rc_noise.sp --raw-out noise.raw` | `noise.raw` contains two plots, the spectral densities and the integrated noise. |
 | RC frequency response (`.AC`) | `examples/rc_lowpass_ac.sp -o lowpass` | Read magnitude in dB and phase in degrees in `lowpass_ac.csv` in the working directory. |
 
 To see how a netlist becomes these results, read
@@ -333,7 +340,7 @@ you want to do.
 - [Mixed-signal simulation](docs/MIXED_SIGNAL.md): connecting SystemVerilog signals in kirimasim to SPICE nodes, with the M1–M5 results
 - [The circuit of a netlist as JSON](docs/INSPECT.md): the output of `kirimaspice inspect`, for a program that draws the circuit
 - [Follow and control a run from another program](docs/RUN_CONTROL.md): `--control=stdio`, for pauses and for waveforms while they grow
-- [The result of a run as JSON](docs/RUN_RESULT.md): `--result`, with the exit code, the files read, the measures and the messages
+- [The result of a run as JSON](docs/RUN_RESULT.md): `--result`, with the exit code, the files read, measurements, messages and unsettled node names when available
 - [Moving from ngspice](docs/PORTING.md): what is the same, and a checklist for a netlist
 - [Glossary](docs/GLOSSARY.md): the terms the documents use
 - [FAQ](docs/FAQ.md): common questions, from building and running a netlist to co-simulation and contributing, with a table of short answers

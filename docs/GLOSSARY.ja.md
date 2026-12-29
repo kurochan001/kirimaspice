@@ -3,7 +3,7 @@
 [English](GLOSSARY.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
 [README](../README.ja.md)、[ユーザーマニュアル](USER_MANUAL.ja.md)、[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)
-などの文書で使う用語と、kirimaspice でのその意味です。**2026-12-28 更新**（v0.0.4）。
+などの文書で使う用語と、kirimaspice でのその意味です。**2026-12-29 更新**（v0.0.5）。
 実際的な疑問は [FAQ](FAQ.ja.md) を見てください。
 
 - [ネットリスト](#ネットリスト) · [電源とデバイス](#電源とデバイス) · [解析](#解析) ·
@@ -27,7 +27,8 @@
 | <a id="parameter"></a>パラメーター | `.PARAM` で定義し、`{...}` の式で使う名前。グローバルの `.PARAM` の行はほかの行より先に読み、同じ名前を 2 回定義すると最後のものを使う。`.FUNC` は `{...}` の式と `B` 電源で使う関数を定義する |
 | 式 | 波かっこ `{...}` で囲んだ値。ExprTk のライブラリで評価する。中の数は、ngspice と同じく倍率を取れる |
 | <a id="control-block"></a>control ブロック | `.CONTROL` と `.ENDC` の間の行で、ngspice のコマンド。プログラムは、その `op`、`dc`、`tran`、`ac`、`tf`、`sens`、`pz`、`noise`、`disto`、`sp` をディレクティブとして、`print` を `.PRINT` として、`meas` を `.MEASURE` として読み、ブロックの順に実行する。ほかのコマンドは、回路を変え、繰り返し、結果を使って計算する（[ユーザーマニュアル](USER_MANUAL.ja.md#結果を使って計算する)） |
-| <a id="plot"></a>プロット | 1 つの解析の結果。raw ファイルには解析ごとに 1 つ入る。control ブロックでは `op1`、`dc1`、`tran1`、`ac1`、スペクトルなら `sp2` のような名前が付き、後のコマンドがその名前で読む：`tran1.v(out)`、`setplot tran1`。`load` は、raw ファイルの中のプロットを読む。`setplot new` は、変数だけのプロット `unknown1` を作る |
+| 実行制御 | [`--control=stdio`](RUN_CONTROL.ja.md) を使い、ほかのプログラムが実行中に JSON の要求を送り、応答やイベントを受け取る仕組み |
+| <a id="plot"></a>プロット | 解析結果のひとまとまり。雑音解析は密度と積分値を別々のプロットに書く。control ブロックでは `op1`、`dc1`、`tran1`、`ac1`、スペクトルなら `sp2` のような名前が付き、後のコマンドがその名前で読む：`tran1.v(out)`、`setplot tran1`。`load` は、raw ファイルの中のプロットを読む。`setplot new` は、変数だけのプロット `unknown1` を作る |
 | <a id="control-variable"></a>control ブロックの変数 | `let` で、実数、複素数、または波形全体に付ける名前。その前の解析のプロットに属する（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#control-ブロックで結果の値を使う)） |
 | <a id="scale-factor"></a>倍率 | 数に付けて桁を表す接尾辞で、大文字小文字を問わない：`T`、`G`、`MEG`、`K`、`MIL`、`M`（ミリ）、`U`、`N`、`P`、`F`、`A`（アト）。メガは `MEG` |
 
@@ -111,9 +112,9 @@
 
 | 用語 | 意味 |
 | --- | --- |
-| <a id="raw-file"></a>SPICE3 raw ファイル | SPICE3 と ngspice の波形のファイル。ASCII（`--raw-out`）とバイナリ（`--raw-binary-out`）がある。解析ごとに 1 つの[プロット](#plot)で、変数を並べたヘッダの後に、点ごとに変数 1 つにつき値が 1 つ続く |
+| <a id="raw-file"></a>SPICE3 raw ファイル | SPICE3 と ngspice の波形のファイル。ASCII（`--raw-out`）とバイナリ（`--raw-binary-out`）がある。各[プロット](#plot)には、変数を並べたヘッダの後に、点ごとに変数 1 つにつき値が 1 つ続く |
 | スケールの変数 | プロットの最初の変数で、ほかの変数はこれに対して並ぶ：`time`、`frequency`、掃引する電源。control ブロックでは、`setscale` で[別のものに替えられる](REFERENCE_MANUAL.ja.md#control-ブロックでプロットとファイルを扱う) |
-| `.PRINT`、`.SAVE` | `.PRINT DC`、`TRAN`、`AC` は、その解析の後に信号の表を表示する。`.SAVE` は、raw と SSF のファイルをその信号だけにする（[ユーザーマニュアル](USER_MANUAL.ja.md#結果を保存する)） |
+| `.PRINT`、`.SAVE` | `.PRINT DC`、`TRAN`、`AC`、`DISTO` は、その解析の後に信号の表を表示する。`.SAVE` は動作点、DC スイープ、過渡解析で raw や SSF に残す信号を選ぶ（[ユーザーマニュアル](USER_MANUAL.ja.md#結果を保存する)） |
 | <a id="ssf"></a>SSF | kirimaspice 独自のバイナリの波形形式（`-o`）。データのブロックは zstd で圧縮する。仕様はまだ公開していない |
 | AC の CSV | AC 解析のテキストファイル `<base>_ac.csv`。周波数ごとに、各ノード電圧の実部、虚部、dB の振幅、位相を並べる |
 | Touchstone のファイル | `.SP` のテキストファイル。2 ポートなら `<base>.s2p`。周波数ごとに S パラメータを並べる（[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#touchstonesp)） |

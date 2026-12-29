@@ -287,7 +287,7 @@ shows an SVG file. The scripts print the numbers that the documents quote.
 
 ## Debugging aids
 
-- The program logs at the `info` level by default; `--log-level
+- The default log level is `info` for a run and `warning` for `inspect`. `--log-level
   error|warning|info|debug` sets the lowest level shown on standard error
   (`src/main.cpp`). The `trace` messages in the code need a change to
   `main.cpp` to appear.
@@ -296,7 +296,8 @@ shows an SVG file. The scripts print the numbers that the documents quote.
   `debug_csc.txt`, `debug_b.txt` and `debug_x.txt` in the current
   directory ([Reference Manual](REFERENCE_MANUAL.md#environment-variables));
   a mixed-signal session does not read it.
-- `--raw-out` writes every node voltage and branch current of the
-  operating point, a DC sweep or a transient (only those of `.SAVE` when
-  the netlist has it);
-  [Python tools](USER_MANUAL.md#use-the-python-tools) read it.
+- `--raw-out` and `--raw-binary-out` write operating point, DC sweep and transient signals selected by `.SAVE`.
+  A noise analysis writes separate plots for densities and integrated noise regardless of `.SAVE`.
+  The [Python tools](USER_MANUAL.md#use-the-python-tools) read the first ASCII plot.
+- Use `--result run.json` to inspect the [final result](RUN_RESULT.md). To check run control and retries, run
+  `ctest --test-dir build -R '^cli_(run_control|run_result|nonconvergence|retry_step)$' --output-on-failure`.

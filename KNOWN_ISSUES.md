@@ -663,13 +663,9 @@ says otherwise.
 
 ## Platforms
 
-- On macOS (arm64), GCC 16.2.0, Homebrew's clang 23.1.4 (libc++, OpenMP)
-  and Apple clang 21.0.0 (no OpenMP) give the same test results.
-- On Ubuntu 24.04 (x86-64), CI builds and tests with GCC 13.3.0 and clang
-  18.1.3 (libstdc++), CMake 3.31.6 and SuiteSparse 7.6.1 from
-  `libsuitesparse-dev`. At `60c52d5` (CI run 47209702151), each compiler
-  passed 1668 of the 1669 tests and skipped one; the nightly job that
-  installs ngspice (run 47457858689, GCC) passed all 1669, as macOS does.
+- [Development build `60f1a7ae`](README.md#status) passed all tests on macOS (arm64, GCC 16.2.0, ngspice 47).
+  On Ubuntu 24.04 (x86-64), GCC and Clang passed all except the one skipped test that needs ngspice.
+  Homebrew Clang and Apple Clang on macOS are unconfirmed for this commit.
 - On 2026-11-14, the README's steps were followed in a fresh `ubuntu:24.04`
   container on arm64 (Colima on macOS): GCC 13.3.0, CMake 3.28.3, Ninja
   1.11.1, Python 3.12.3, Git 2.43.0 and `libsuitesparse-dev`

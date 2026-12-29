@@ -14,10 +14,14 @@
 kirimaspice は、開発初期のオープンソースの SPICE 回路シミュレータで、SystemVerilog シミュレータ
 [kirimasim](https://github.com/kurochan001/kirimasim) の姉妹プロジェクトです。SPICE のネットリストを読み、
 動作点、DC スイープ、過渡、AC、ノイズ、伝達関数、感度の解析を行い、結果を SPICE3 の raw ファイル、CSV、SSF、WAV で書き出します。
-最新の [v0.0.5](CHANGELOG.ja.md) では、ほかのプログラムから過渡解析を一時停止し、設定を変えて再開できます。
+最新の [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) では、ほかのプログラムから過渡解析を一時停止し、設定を変えて再開できます。
 小さな枝電流の収束判定や、刻みより短いパルスの計算も修正しました。
 Linux または macOS でソースからビルドできます。
 設計判断に結果を使う前に、[既知の問題](KNOWN_ISSUES.ja.md)を確認してください。
+
+**開発版 `main` で追加した機能**　過渡解析で Newton 反復が上限に達し、自動復旧も尽きたときに、
+制御側のプログラムで設定を変え、[同じステップを試し直せます](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す)。
+この機能は v0.0.5 には含まれません。どちらも `--version` では `0.0.5` と表示されるため、`hello` の応答に `retryStep/1` があるかを確認します。
 
 コードの大部分は AI のツールが生成しています。仕様、テスト、レビューには、
 [AI ポリシー](docs/spec/AI_POLICY.ja.md)のもとで人が責任を持ちます。
@@ -45,12 +49,14 @@ Linux または macOS でソースからビルドできます。
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-28 に、ngspice 47 を入れた macOS で v0.0.5 の候補が CTest 全 2,553 件に合格しました。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805) には ngspice がないので、ngspice を動かすテスト 1 件をスキップします。[Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) は ngspice を入れて、このテストも実行します。
+2026-12-29 に、開発版 `60f1a7ae` は macOS で CTest 全 2,555 件に合格しました。
+Ubuntu の通常の CI では ngspice を入れないため、ngspice を直接実行する比較テスト 1 件をスキップします。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64、GCC 16.2.0、ngspice 47（v0.0.5 の候補、ローカル） | 2,553 | 2,553 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC・Clang の各ジョブ（[`47b9ee2`](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805)、リリースノートの前） | 2,553 | 2,552 | 0 | 1 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（`60f1a7ae`、ローカル） | 2,555 | 2,555 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[`60f1a7ae`](https://github.com/kurochan001/kirimaspice/actions/runs/52329748268)） | 2,555 | 2,554 | 0 | 1 | 0 |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.5](https://github.com/kurochan001/kirimaspice/actions/runs/52318526316)） | 2,554 | 2,553 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)） | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC、ngspice 42（[v0.0.3、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)） | 2,424 | 2,424 | 0 | 0 | 0 |
 | Debian 13、GCC 14.2、ngspice 44.2（`13e1dbe`、ローカル） | 1,809 | 1,809 | 0 | 0 | 0 |
@@ -109,7 +115,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 ## ほかの SPICE シミュレータとの比較
 
-無料で使える SPICE シミュレータを比べます。kirimaspice の列は、版を明記した箇所以外は [v0.0.5](CHANGELOG.ja.md) が対象です。
+無料で使える SPICE シミュレータを比べます。kirimaspice の列は、版を明記した箇所以外は [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) が対象です。
 「未確認」はこの節の出典で確認できなかった項目です。非対応という意味ではありません。
 
 | 必要なもの | まず見るもの | 理由 |
@@ -134,7 +140,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX ワークステーション | 未確認 |
 | 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
 | デジタル・アナログ混在 | kirimasim と、C API と VPI プラグインでつなぐ | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | Python か VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
-| テスト | [v0.0.5 の候補](#現状)は ngspice を入れた macOS で CTest 全 2,553 件に合格 | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
+| テスト | [v0.0.5](#現状) は Ubuntu で 2,553 件合格、1 件スキップ | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 非公開 | 非公開 | 未確認 | 未確認 |
 | ソースからのビルド | CMake と Ninja | `configure` と `make` | CMake（Autotools は 7.10 で非推奨） | ソースなし（インストーラ） | ソースなし（インストーラ） | 未確認 | 未確認 |
 | 主な用途 | kirimasim とのデジタル・アナログ混在。ソルバーを順に追う文書 | 汎用。KiCad や Qucs-S の裏で動く | 並列計算機（MPI）での大規模な回路 | Analog Devices のモデルを使うアナログ回路 | 電源回路とアナログ回路 | ngspice の土台 | SPICE を広く使われるものにした版 |
 
@@ -204,7 +210,7 @@ Spice3 と SPICE2 の「なし」は、その機能が最後のリリース（19
 | 出力ファイル | SPICE3 raw（ASCII、バイナリ）、SSF、WAV、CSV（AC、`.DISTO`、`.MC`）、テキストの表、Touchstone | raw、テキストの表、Touchstone | `.prn` のテキスト、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | 等間隔の時刻で書き出し | raw | 印字したリスト |
 | 波形を見る | 画面はない。[Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)が matplotlib で描く | 組み込みのプロット | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
 | 回路図を描く | なし | KiCad、Qucs-S、XSCHEM と組み合わせる | gEDA、Qucs-S と組み合わせる | 組み込みのエディタ | 組み込みのエディタ | 未確認 | なし |
-| 自動化 | Python のツール、`.control` のスクリプト（使えないコマンドもある） | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
+| 自動化 | Python のツール、`.control` の一部、[標準入出力による制御](docs/RUN_CONTROL.ja.md) | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
 
 <details>
 <summary>出典（概要は 2026-12-06、詳細は 2026-12-20、追記分は 2026-12-27 に確認）</summary>
@@ -293,6 +299,7 @@ build/kirimaspice examples/test_simple_divider.sp
 | 動作点 `.OP` | `examples/test_simple_divider.sp` | 標準出力にノード電圧と電源電流が出ます。 |
 | ダイオードの I–V 特性 `.DC` | `examples/diode_iv.sp --raw-out diode.raw` | 標準出力はスイープの要約です。各電圧での電源電流は `diode.raw` の `i(v1)` で読めます。 |
 | RC の充電波形 `.TRAN` | `examples/rc_step.sp --raw-out step.raw` | `step.raw` の `time` と `v(out)` が時刻と出力電圧です。 |
+| RC の熱雑音 `.NOISE` | `examples/rc_noise.sp --raw-out noise.raw` | `noise.raw` に雑音密度と積分値の 2 つのプロットが入ります。 |
 | RC の周波数応答 `.AC` | `examples/rc_lowpass_ac.sp -o lowpass` | カレントディレクトリの `lowpass_ac.csv` に振幅（dB）と位相（度）が出ます。 |
 
 ネットリストがこうした結果になるまでの計算は、[回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)で追えます。
@@ -314,7 +321,7 @@ build/kirimaspice examples/test_simple_divider.sp
 - [デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)：kirimasim の SystemVerilog の信号と SPICE の節点のつなぎ方と、M1〜M5 の結果
 - [ネットリストの回路を JSON で出す](docs/INSPECT.ja.md)：回路図を描くプログラムのための、`kirimaspice inspect` の出力
 - [ほかのプログラムから実行を追い、制御する](docs/RUN_CONTROL.ja.md)：一時停止と、伸びていく波形のための `--control=stdio`
-- [実行結果の JSON](docs/RUN_RESULT.ja.md)：`--result` が書く、終了コード、読んだファイル、測定結果、メッセージ
+- [実行結果の JSON](docs/RUN_RESULT.ja.md)：`--result` が書く、終了コード、読んだファイル、測定結果、メッセージ、収束失敗時のノード名（取得できた場合）
 - [ngspice からの移行](docs/PORTING.ja.md)：同じ点と、ネットリストの確認項目
 - [用語集](docs/GLOSSARY.ja.md)：文書で使う用語
 - [FAQ](docs/FAQ.ja.md)：ビルドとネットリストの実行から、協調シミュレーション、貢献まで、よくある質問。短い答えの一覧表つき

@@ -4,7 +4,7 @@
 
 Terms used in the [README](../README.md), the [User Manual](USER_MANUAL.md),
 the [Reference Manual](REFERENCE_MANUAL.md) and the other documents, with
-what they mean in kirimaspice. **Updated 2026-12-28** for v0.0.4.
+what they mean in kirimaspice. **Updated 2026-12-29** for v0.0.5.
 For practical questions see the [FAQ](FAQ.md).
 
 - [Netlists](#netlists) · [Sources and devices](#sources-and-devices) ·
@@ -28,7 +28,8 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="parameter"></a>parameter | A name defined with `.PARAM`, used in `{...}` expressions. The global `.PARAM` lines are read before the others, and of two definitions of a name the last is used. `.FUNC` defines a function for `{...}` expressions and `B` sources |
 | expression | A value in braces, `{...}`, evaluated with the ExprTk library; its numbers take scale factors, as in ngspice |
 | <a id="control-block"></a>control block | The lines between `.CONTROL` and `.ENDC`, ngspice's commands. The program takes its `op`, `dc`, `tran`, `ac`, `tf`, `sens`, `pz`, `noise`, `disto` and `sp` as the directives, `print` as `.PRINT` and `meas` as `.MEASURE`, in the order of the block; other commands change the circuit, repeat, and compute with the results ([User Manual](USER_MANUAL.md#compute-with-the-results)) |
-| <a id="plot"></a>plot | The results of one analysis. A raw file holds one for each analysis; in a control block each has a name, such as `op1`, `dc1`, `tran1`, `ac1` or `sp2` for a spectrum, by which commands read it later: `tran1.v(out)`, `setplot tran1`. `load` makes plots of those in a raw file. `setplot new` makes one for variables alone, `unknown1` |
+| run control | A host sends JSON requests and receives replies and events during a run through [`--control=stdio`](RUN_CONTROL.md) |
+| <a id="plot"></a>plot | A set of results. A noise analysis writes separate plots for densities and integrated noise. In a control block each has a name, such as `op1`, `dc1`, `tran1`, `ac1` or `sp2` for a spectrum, by which commands read it later: `tran1.v(out)`, `setplot tran1`. `load` makes plots of those in a raw file. `setplot new` makes one for variables alone, `unknown1` |
 | <a id="control-variable"></a>variable of a control block | A name that `let` gives a real or complex number or a whole waveform. It belongs to the plot of the analysis before it ([Reference Manual](REFERENCE_MANUAL.md#numbers-from-the-results-in-a-control-block)) |
 | <a id="scale-factor"></a>scale factor | A suffix that scales a number, in any case: `T`, `G`, `MEG`, `K`, `MIL`, `M` (milli), `U`, `N`, `P`, `F`, `A` (atto). Mega is `MEG` |
 
@@ -112,9 +113,9 @@ For practical questions see the [FAQ](FAQ.md).
 
 | Term | Meaning |
 | --- | --- |
-| <a id="raw-file"></a>SPICE3 raw file | The waveform file of SPICE3 and ngspice, in ASCII (`--raw-out`) or binary (`--raw-binary-out`). Each analysis is a [plot](#plot): a header listing the variables, then one value per variable for each point |
+| <a id="raw-file"></a>SPICE3 raw file | The waveform file of SPICE3 and ngspice, in ASCII (`--raw-out`) or binary (`--raw-binary-out`). Each [plot](#plot) has a header listing the variables followed by one value per variable for each point |
 | scale variable | The first variable of a plot, against which the others are given: `time`, `frequency`, or the swept source. In a control block `setscale` [puts another one there](REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block) |
-| `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN` or `AC` prints a table of its signals after that analysis; `.SAVE` limits the raw and SSF files to its signals ([User Manual](USER_MANUAL.md#save-the-results)) |
+| `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN`, `AC` or `DISTO` prints a table of its signals after that analysis; `.SAVE` selects signals for raw and SSF output of operating points, DC sweeps and transients ([User Manual](USER_MANUAL.md#save-the-results)) |
 | <a id="ssf"></a>SSF | kirimaspice's own binary waveform format (`-o`), with zstd-compressed data blocks. Its specification is not published yet |
 | AC CSV | The text file of an AC analysis, `<base>_ac.csv`: real part, imaginary part, magnitude in dB and phase of each node voltage per frequency |
 | Touchstone file | The text file of `.SP`, `<base>.s2p` for two ports: the S-parameters at each frequency ([Reference Manual](REFERENCE_MANUAL.md#touchstone-sp)) |

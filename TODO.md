@@ -390,6 +390,9 @@ commit.
   sources and resistors in the middle of a transient, K4 of the same plan ([settings](docs/RUN_CONTROL.md#settings-during-a-run)).
 - [x] **`--set NAME=VALUE`** (S): the same settings and values for one run, without a change of the netlist, so that a run
   can be repeated with what was changed during it ([names](docs/REFERENCE_MANUAL.md#other-values-than-in-the-netlist)).
+- [x] **`--probe`** records [additional currents and transistor operating values](docs/REFERENCE_MANUAL.md#further-signals-in-the-output-files) without editing the netlist (K6).
+- [x] **`--result`** reports inputs, measurements and [unsettled node names](docs/RUN_RESULT.md#nodes-that-did-not-settle) when available on final failure (K5, SPICE-10).
+- [x] **Retry a failed transient step** after changing Newton settings with [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) on main (SPICE-10, T50).
 - [x] **Messages with the file and its own line** (S) for the lines of included files
   ([rules](docs/REFERENCE_MANUAL.md#lines)).
 - [ ] **SSF** (M): a written specification, a scale for small values,

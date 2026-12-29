@@ -7,12 +7,15 @@ kirimaspice --control=stdio --raw-binary-out=out.raw deck.cir
 ```
 
 `--control=stdio` を付けると、ほかのプログラムが、過渡解析の進み具合を見る、伸びていく波形を読む、一時停止して続ける、
-途中で設定を変える、計算した点を残したまま途中で終える、といったことをできます。要求を標準入力に送り、イベントを標準出力から読みます。
+途中で設定を変える、計算した点を残したまま途中で終える、といったことをできます。要求を標準入力に送り、応答とイベントを標準出力から読みます。
 このページは、プロトコル `kirimaspice.control/1` を説明します。v0.0.5 から使えます。回路をほかのプログラムのシミュレーションに
 組み込むときは、[C のインターフェース](REFERENCE_MANUAL.ja.md#c-のインターフェース)を使ってください。
 
 **一時停止しても結果は変わりません。** ソルバーは、ステップとステップの間で、状態を保ったまま待ちます。値は、
 `--control` なしの実行と 1 ビットも違いません。
+
+以下の例は v0.0.5 の応答です。開発版の `hello` は [`retryStep/1`](#収束しなかった過渡ステップを試し直す) を
+`extensions` に含めます。`tool.version` が同じ場合もあるため、この項目で対応を判定してください。
 
 ## 例
 
@@ -85,7 +88,7 @@ stateDiagram-v2
 
 | メソッド | `params` | はたらき |
 | --- | --- | --- |
-| `hello` | | `schema`、`tool`（版を含む）、この版が知っている `methods` と [`settings`](#実行中の設定) を返す |
+| `hello` | 任意の `enable`（開発版） | `schema`、`tool`、`methods`、[`settings`](#実行中の設定) と、対応する場合は [`extensions`](#利用を申し込む) を返す |
 | `status` | | 実行中の `analysis` とその `plot`、過渡解析の `time` と `points`、`pace` を返す。このとき raw ファイルには、その点数が入っている |
 | `run` | `until`：時刻（秒） | `until` 以後の最初の点まで続ける。省くと最後まで |
 | `step` | `count`：省くと 1 | この数だけステップを進める |
@@ -93,6 +96,7 @@ stateDiagram-v2
 | `pace` | `rate`：1 秒の間に進める回路の時間（秒）、または `null` | 目で追えるように、これより速く計算しない。`null` は、はじめと同じで、できるだけ速く |
 | `get` | `elements`：名前の並び | 過渡解析の今の `settings` と、名前を挙げた素子の今の値 `elements` を返す |
 | `set` | `settings`：名前と値のオブジェクト、`elements`：同じ | 過渡解析の残りの設定を変える（[実行中の設定](#実行中の設定)） |
+| `retry` | `failureId` | `retryStep/1` を有効にし、収束失敗時の一時停止中に設定を変えた場合に、同じステップを試し直す |
 | `finish` | | 実行をここで終える（[終わり方](#終わり方)） |
 
 - `hello` と `finish` のほかの結果には、要求の後の `state`（`running`、`pausing`、`paused`）が入ります。
@@ -147,7 +151,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | `started` | 各解析の前 | `analysis`：`op`、`dc`、`tran`、`ac`、`noise`、`tf`、`pz`、`sens`、`sp`、`disto`。`plot`。過渡解析では `start` と `stop`（結果の時刻の範囲） |
 | `progress` | 過渡解析の間、多くて 1 秒に約 20 回 | `time`、`points`、`step`：直前のステップの幅（秒） |
-| `paused` | 一時停止したとき | `reason`：`start`、`until`、`step`、`request`。`time`、`points` |
+| `paused` | 一時停止したとき | `time`、`points`、`reason`（`start`、`until`、`step`、`request`）。再試行を有効にすると [`nonconvergence`](#失敗時の一時停止) もある |
 | `output` | 結果を表示するとき | `text`：ふつうの実行が標準出力に書く文章を、64 KiB までに分けたもの（表、測定、`echo`） |
 | `completed` | 各解析の後 | `analysis`、`plot`。`op`、`dc`、`tran` では `points` も、過渡解析では `time` も |
 | `finished` | 最後 | `reason`：`end`、`request`、`error`。`exit`：[終了コード](REFERENCE_MANUAL.ja.md#終了コード)。解析の途中で終わったときは `analysis`、`plot`、`time`、`points` も |
@@ -171,6 +175,9 @@ stateDiagram-v2
 | `UNKNOWN_METHOD` | そのメソッドはない |
 | `INVALID_PARAMS` | 知らないパラメーター、またはメソッドが受け付けない値 |
 | `NO_TRANSIENT` | 過渡解析の実行中でも一時停止中でもないときの `get` や `set` |
+| `INVALID_STATE` | 最初の `run` または `step` の後で初めて再試行を有効にしようとした、または収束失敗時の一時停止中に `run`、`step` を送った |
+| `STALE_FAILURE` | 指定した `failureId` に対応する失敗が現在の再試行対象ではない |
+| `NO_CHANGE` | 直近の失敗時から Newton の設定が変わっていない |
 
 ## 収束しなかった過渡ステップを試し直す
 

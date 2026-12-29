@@ -101,7 +101,7 @@ copy of `_deps` and pass
 
 ### Can I use kirimaspice on my circuits now?
 
-[v0.0.5](../CHANGELOG.md) is the latest release. Start with a small
+[v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) is the latest release. Start with a small
 circuit whose result you can check analytically. The program runs the [operating point](GLOSSARY.md#operating-point),
 [DC sweep](GLOSSARY.md#dc-sweep), [transient](GLOSSARY.md#transient),
 [AC](GLOSSARY.md#ac-analysis), [transfer function](GLOSSARY.md#transfer-function),
@@ -241,8 +241,8 @@ It has a line every 100 Hz, so line 10 is 1 kHz and line 30 is 3 kHz:
 
 ### Why does Python see the operating point and not the transient?
 
-A raw file holds one plot per analysis, in the order they run, and the
-Python tools read the first. With `.op` and `.tran` in one netlist, that is
+A raw file holds plots in execution order. Noise contributes two plots, densities and integrated noise.
+The Python tools read the first plot. With `.op` and `.tran` in one netlist, that is
 the operating point. Remove `.op`: the transient computes its own starting
 point.
 
@@ -695,6 +695,17 @@ When the message names no node without capacitance, look at the node it does
 name: check the models and units there, and try `METHOD=gear` or a
 different `tstep`.
 
+### Can I continue from the failed step?
+
+v0.0.5 exits on a final convergence failure. With `--result run.json` you may see
+[up to three unsettled nodes](RUN_RESULT.md#nodes-that-did-not-settle). Their names alone do not establish the cause.
+
+On main a host can enable [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) before starting.
+A transient then pauses if a step exhausts automatic recovery and hits the Newton limit.
+For example, raise `ITL4` with `set`, then send `retry` with the same `failureId`.
+The solver pauses again after one accepted step. Check the waveform and send `run` to continue.
+Operating point failures are outside the scope of retries.
+
 ### Why does a result differ from ngspice?
 
 The size of the difference points to the cause:
@@ -802,13 +813,9 @@ place at a time; sessions on several threads were not tested.
 
 ### Which platforms does it run on?
 
-The v0.0.5 candidate was built and tested on macOS 27.3 (arm64) with
-GCC 16.2.0, and `47b9ee2` in CI on Ubuntu 24.04 (x86-64) with GCC and clang
-([results](../README.md#status)). Homebrew's clang 23.1.4 and Apple clang 21.0.0 gave the same test
-results on 2026-11-14; with this version they are not confirmed (build
-with `CMAKE_CXX_COMPILER` set to each and run CTest to check). Windows is
-not tested. Ubuntu 24.04 under WSL 2 is the system CI uses, so it is the
-first thing to try there; it is not confirmed either.
+Development build `60f1a7ae` passed the tests on macOS (arm64, GCC 16.2.0) and Ubuntu 24.04
+(x86-64, GCC and Clang). CI also tested v0.0.5 on Ubuntu ([results](../README.md#status)).
+Clang on macOS, Windows and WSL 2 are unconfirmed for this commit.
 
 ### Does it use more than one thread?
 

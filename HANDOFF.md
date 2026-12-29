@@ -1,30 +1,33 @@
-# 開発引き継ぎ（2026年12月28日夜更新）
+# 開発引き継ぎ（2026年12月29日更新）
 
-v0.0.5 の公開準備を 2026-12-28 に保守者が承認した。比較元のタグは v0.0.4、準備開始時の `main` は `47b9ee2`。
-[リリースノート](CHANGELOG.ja.md)に、計算結果や出力形式が変わる場合をまとめた。
-タグと公開の承認は準備の承認とは別に得る。
+[v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) は 2026-12-28 に `b77303b9` からソースで正式公開した。
+[リリースノート](CHANGELOG.ja.md)に計算結果や出力形式の変更をまとめた。
+その後に `main` に入った [`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) は未リリース。
+両方とも `--version` は `0.0.5` なので、対応の有無は `hello` の `result.extensions` で確認する。
 
 ## 再開の手順
 
-1. [AGENTS.md](AGENTS.md) と [CLAUDE.md](CLAUDE.md) を読む。コミットの印は `Assisted-by: <ツール名>:<モデル名>`。
+1. [AGENTS.md](AGENTS.md)、[CLAUDE.md](CLAUDE.md)、[AI_POLICY.md](docs/spec/AI_POLICY.md) を読む。コミットの印は `Assisted-by: <ツール名>:<モデル名>`。
 2. `git pull --ff-only` のあと、`gh run list --branch main` で最新の CI を見る。失敗があれば、それを先に直す。
 3. 次の作業と、保守者の承認が必要な範囲を確認する。
 
 **承認について。** 2026-12-28 の 6:30 から約 14 時間は、保守者が推奨案を事前に承認していた。その期間は終わった。
 今後は、プッシュ、既存のテストや期待値の変更、仕様、依存、リリースのそれぞれについて、事前に承認を得る。
 
-## 次の作業と承認
+## 公開前後に完了した作業
 
-2026-12-28 に、公開準備の後で次の 2 件の仕様案を順に作ることも保守者が承認した。
-仕様を決めて実装する前に、1 件ずつ案を示して承認を得る。拡張機能は別の作業が進んでいることがあるため、着手前に `git status` と履歴を確認する。
-
-1. 収束しなかったノードに印を付ける。失敗後の表示と、同じステップを再試行する機能の範囲を区別する。
-2. トランジスタの動作点の値を表示する。
+- v0.0.5 の `--result` に、最終的な収束失敗で得られたノード名を出す（`04f3391a`、`b0105b08`）。
+  kirimasim-vscode は選択した実行の回路図に印とトランジスタの動作点の値を表示する（`f4660c0`、`4657700`）。
+- 開発版では、収束しなかった過渡ステップで一時停止し、設定を変えて同じステップを再試行できる。
+  SPICE-10、T50 の仕様は `721d3b8f`、実装は `60f1a7ae`、kirimasim-vscode 側は `a7979e7`。
+  バッチ実行、旧版との組み合わせ、拡張を有効にしない場合の挙動は従来どおり。
 
 ## 検証
 
 | 対象 | 結果 |
 | --- | --- |
+| `60f1a7ae` の `python3 tools/local_ci.py --history` | macOS、GCC 16.2.0、ngspice 47 で 2,555 件合格。失敗・スキップ・無効は 0 件 |
+| GitHub CI | [v0.0.5](https://github.com/kurochan001/kirimaspice/actions/runs/52318526316)、[`60f1a7ae`](https://github.com/kurochan001/kirimaspice/actions/runs/52329748268)、[拡張機能 `a7979e7`](https://github.com/kurochan001/kirimasim-vscode/actions/runs/52330407107) が合格 |
 | `1c54b60` の `python3 tools/local_ci.py --history` | すべて合格。2,553 件成功、失敗・スキップ・無効は 0 件（macOS、GCC 16.2、ngspice 47） |
 | `7ecaeb1` までの GitHub CI | [合格](https://github.com/kurochan001/kirimaspice/actions/runs/52272964277)（GCC、Clang、履歴の検査） |
 | `b8125f5`、`1c54b60`、`47b9ee2` の GitHub CI | [実行のまとめ](https://github.com/kurochan001/kirimaspice/actions/runs/52277669360)、[ノード名](https://github.com/kurochan001/kirimaspice/actions/runs/52283346066)、[引き継ぎ](https://github.com/kurochan001/kirimaspice/actions/runs/52287080805)のすべてで合格 |
@@ -112,10 +115,8 @@ v0.0.5 の公開準備を 2026-12-28 に保守者が承認した。比較元の�
 
 | 順 | 項目 | 状態 |
 | --- | --- | --- |
-| 1 | 収束しなかったノードを、回路図に印で示す（[計画](https://github.com/kurochan001/kirimasim-vscode/blob/main/docs/spice.ja.md)の S5 の残り、T50） | 仕様案の対象。名前は `solvers::unsettled_nodes` で求まるが、今は警告の文の中にだけ出る。`--result` か制御のプロトコルに、名前の項目を足す案が要る。最初の警告は、後の補助で動作点が求まったときにも出るので、印を付けるのは実行が失敗したときに限る |
-| 2 | トランジスタの動作点の値を、回路図に表示する（S5 の残り） | 仕様案の対象。kirimaspice は `--probe '@m1[gm]'` で記録できる。拡張機能の `9ff36cb` が受け付けるのは、 `i(...)` と `v(...)` だけ |
-| 3 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
-| 4 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、雑音 |
+| 1 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
+| 2 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、雑音 |
 | 保留 | SCR と TRIAC の、保持電流より下での式。時間ステップの既定値 | モデル式や方針を決めてから着手する |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。

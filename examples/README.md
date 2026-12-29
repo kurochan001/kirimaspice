@@ -212,8 +212,10 @@ harmonics 2 to 9; the whole square wave has 48.34 %.
 ## Thermal noise of a filter
 
 ```sh
-build/kirimaspice examples/rc_noise.sp
+build/kirimaspice examples/rc_noise.sp --raw-out noise.raw
 ```
+
+The first plot in `noise.raw` gives the spectral densities by frequency. The second gives the noise integrated over the band.
 
 ![Noise density at the output for 1, 10 and 100 kΩ with 1 pF. A larger resistor starts higher and falls earlier; the totals are all about 64.3 µV.](../docs/figures/rc-noise.svg)
 

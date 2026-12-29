@@ -91,7 +91,7 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 
 ### 自分の回路で kirimaspice を使えますか？
 
-最新のリリースは [v0.0.5](../CHANGELOG.ja.md) です。まず解析解が分かる小さな回路で結果を照合してください。
+最新のリリースは [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) です。まず解析解が分かる小さな回路で結果を照合してください。
 プログラムは、ネットリストの
 [動作点](GLOSSARY.ja.md#operating-point)、[DC スイープ](GLOSSARY.ja.md#dc-sweep)、
 [過渡解析](GLOSSARY.ja.md#transient)、[AC 解析](GLOSSARY.ja.md#ac-analysis)、
@@ -220,7 +220,7 @@ wrdata spectrum.txt mag(in) mag(out)
 
 ### Python で読むと、過渡解析ではなく動作点になるのはなぜですか？
 
-raw ファイルには、実行した順に、解析ごとのプロットが 1 つずつ入ります。Python のツールが読むのは最初のプロットです。
+raw ファイルには、解析した順にプロットが入ります。雑音解析だけは密度と積分値に分かれます。Python のツールが読むのは最初のプロットです。
 1 つのネットリストに `.op` と `.tran` があると、それは動作点です。`.op` を消してください。過渡解析は、出発点を自分で
 計算します。
 
@@ -617,6 +617,16 @@ transient step 21 from t=1.875e-10 s with dt=1e-15 s: Newton iteration limit (IT
 容量のないノードの名前が出ないときは、メッセージにあるノードのまわりで、モデルと単位を確かめます。`METHOD=gear` や、別の
 `tstep` も試してください。
 
+### 収束しなかったステップから再開できますか？
+
+v0.0.5 では、最終的な収束失敗で終了します。`--result run.json` を付けておくと、
+[電圧が定まらなかったノード](RUN_RESULT.ja.md#収束しなかったノード)を最大 3 つ確認できます。名前だけでは原因は分かりません。
+
+開発版で制御側が事前に [`retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) を有効にした場合は、
+過渡ステップで自動復旧を使い切り Newton 反復の上限に達すると一時停止します。
+例えば `set` で `ITL4` を増やし、同じ `failureId` で `retry` を送ります。次の 1 ステップが確定すると
+再び一時停止します。波形を確認し、続けるときは `run` を送ります。動作点は再試行の対象外です。
+
 ### ngspice と結果が違うのはなぜですか？
 
 違いの大きさから、原因の見当がつきます。
@@ -710,11 +720,9 @@ ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/act
 
 ### どのプラットフォームで動きますか？
 
-v0.0.5 の候補は macOS 27.3（arm64）の GCC 16.2.0 で、`47b9ee2` は CI の Ubuntu 24.04（x86-64）の
-GCC と clang で、ビルドとテストを行いました（[結果](../README.ja.md#現状)）。Homebrew の clang 23.1.4 と Apple clang 21.0.0
-は 2026-11-14 には同じテストの結果でしたが、この版では未確認です（`CMAKE_CXX_COMPILER` にそれぞれを
-指定してビルドし、CTest を実行すれば確かめられます）。Windows は試していません。WSL 2 の Ubuntu 24.04 なら CI と同じ
-システムなので、最初に試す候補になります。これも未確認です。
+開発版 `60f1a7ae` は macOS（arm64、GCC 16.2.0）と Ubuntu 24.04（x86-64、GCC と Clang）で
+ビルドし、テストしました。v0.0.5 も Ubuntu の CI で確認しました（[結果](../README.ja.md#現状)）。
+このコミットでの macOS の Clang、Windows、WSL 2 は未確認です。
 
 ### 複数のスレッドを使いますか？
 

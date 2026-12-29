@@ -192,8 +192,10 @@ build/kirimaspice examples/square_fourier.sp
 ## フィルタの熱雑音
 
 ```sh
-build/kirimaspice examples/rc_noise.sp
+build/kirimaspice examples/rc_noise.sp --raw-out noise.raw
 ```
+
+`noise.raw` には、周波数ごとの雑音密度と、帯域全体で積分した雑音の 2 つのプロットがこの順に入ります。
 
 ![1、10、100 kΩ と 1 pF の出力の雑音の密度。抵抗が大きいほど高く始まり、早く下がる。合計はどれも約 64.3 µV。](../docs/figures/rc-noise.ja.svg)
 

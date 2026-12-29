@@ -6,8 +6,8 @@ This manual covers building kirimaspice, writing a netlist, running the
 analyses the program offers and reading the results. It was reviewed on
 **2026-12-06** against commit `60c52d5`, built on macOS 27.2.1 (arm64)
 with GCC 16.2.0; the program reported `kirimaspice v0.0.0`, and the values
-its examples show were checked by running that build. It is updated with the
-program since; on 2026-12-28 its complete netlists ran without an error with the v0.0.5 candidate.
+its examples show were checked by running that build. On 2026-12-29 all seven complete netlists in this manual ran successfully
+with both the v0.0.5 release and development build `60f1a7ae`.
 
 For lookup by option, element, directive or output format, use the
 [Reference Manual](REFERENCE_MANUAL.md). For what is known to be wrong or
@@ -608,13 +608,24 @@ shows where this point falls on the gain and phase curves.
 
 ## Save the results
 
+To try a 2 kΩ resistor and record its current without editing the netlist, run
+
+```sh
+build/kirimaspice --set R1=2k --probe 'i(R1)' --raw-binary-out step.raw --result step.json examples/rc_step.sp
+```
+
+Read the waveforms from `step.raw` and the [run summary](RUN_RESULT.md) from `step.json`.
+Both `--set` and `--probe` can be repeated. To inspect the circuit without solving it,
+use `build/kirimaspice inspect --format=json examples/rc_step.sp`.
+
 | Option | File |
 | --- | --- |
 | `--raw-out <file>` | SPICE3 raw, ASCII |
 | `--raw-binary-out <file>` | SPICE3 raw, binary |
 | `-o <file>` | SSF |
 | `--wav-out <file>` | WAV audio |
-| (always) | CSV of the AC result |
+| `--result <file>` | One JSON summary for the run |
+| AC and distortion analyses | A separate CSV for each (automatic) |
 | the command `wrdata <file> <signals>` of a `.control` block | a text table of the signals and expressions that it names ([form](REFERENCE_MANUAL.md#table-files-wrdata)) |
 | the command `write <file> <signals>` of a `.control` block | SPICE3 raw, binary or ASCII, of the signals and expressions that it names, or of all ([form](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)) |
 
@@ -622,25 +633,23 @@ Not every run writes every file:
 
 | Run | Raw files | SSF (`-o`) | WAV | CSV |
 | --- | --- | --- | --- | --- |
-| operating point | yes | yes | — | — |
+| operating point | yes | only without a transient | — | — |
 | DC sweep | yes | — | — | — |
 | transient | yes | yes | yes | — |
 | AC, distortion | — | — | — | yes, one each |
-| noise | yes | — | — | — |
+| noise | two plots, densities and integrated noise | — | — | — |
 | transfer function, sensitivity | — | — | — | — |
 
 A netlist without an analysis line runs the operating point, as if it had
 `.OP`. The results of `.TF` and `.SENS` are only printed.
 
-Under a `.TEMP` list of several values, the raw files hold the plots of
-every temperature in turn, and the other files are written once per
-temperature, with `_<t>C` before the extension: `out_27C.ssf`,
-`out_100C.ssf`, `out_ac_27C.csv`. Under `.STEP PARAM`, the same holds for
-each value of the parameter, with `_<name>_<value>`: `out_rv_1000.ssf`,
-`out_ac_rv_1000.csv`.
+With several temperatures on `.TEMP`, the raw files contain the plots for all temperatures in turn.
+SSF, WAV and AC CSV names include the temperature before the extension, as in `out_27C.ssf`,
+`out_100C.ssf` and `out_ac_27C.csv`. With `.STEP PARAM` they include the parameter name and value, as in
+`out_rv_1000.ssf` and `out_ac_rv_1000.csv`.
 
 `.SAVE v(<node>) i(<element>) ...` keeps only those signals in the raw and
-SSF files; `.SAVE all` keeps every one. The WAV file and the AC CSV hold
+SSF files. `.SAVE all` keeps every one. Both noise plots are independent of `.SAVE`. The WAV file and the AC CSV hold
 every node either way.
 
 The files hold the currents of the voltage sources, and of the other elements those that
@@ -649,16 +658,14 @@ the netlist names. `i(R1)`, `id(M1)`, `ib(X1.Q2)` and the like can stand on `.PR
 `.PROBE ALLI` adds the currents of all elements
 ([Output signals](REFERENCE_MANUAL.md#output-signals)).
 
-- When a netlist runs more than one analysis, the raw file holds one plot
-  per analysis, one after another. The SSF file holds one analysis: with
-  both an operating point and a transient, the transient replaces the
-  operating point.
+- The raw file collects the plots in execution order. If the netlist runs both an operating
+  point and a transient, only the transient goes to SSF.
 - The AC CSV is named by taking the `-o` path, or the netlist path if there
   is no `-o`, removing the extension of its last component, and adding
   `_ac.csv`.
   `circuit.cir` gives `circuit_ac.csv` next to it. The Touchstone file of
   `.SP` is named in the same way, with `.s2p` for two ports, and so is the CSV
-  of `.MC`, with `_mc.csv`.
+  of `.MC`, with `_mc.csv`, and of `.DISTO`, with `_disto.csv`.
 - The WAV file has one channel per node. A node voltage of ±1 V is full
   scale, and voltages outside that range are clipped. `--wav-sample-rate`
   (default 44100) and `--wav-bits` (8, 16, 24 or 32; default 16) set the
@@ -666,6 +673,15 @@ the netlist names. `i(R1)`, `id(M1)`, `ib(X1.Q2)` and the like can stand on `.PR
 
 The layouts of these files are in the
 [Reference Manual](REFERENCE_MANUAL.md#output-formats).
+
+### Read waveforms during a run
+
+On Linux and macOS a host can send JSON requests through [`--control=stdio`](RUN_CONTROL.md)
+and read accepted points from `--raw-binary-out`. The first transient pauses at time zero
+unless the host has already sent `run` or `step`. Closing stdin ends the run and keeps those points.
+
+v0.0.5 supports ordinary pauses and setting changes. In development builds, a host can also
+enable [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) to retry a failed transient step after changing Newton settings.
 
 ## Use the Python tools
 
@@ -732,7 +748,9 @@ netlist is run where it is (`run_file`).
 | `expr <name> = <expression>` | define a waveform from others with numpy |
 | `let <name> <value>`, `vars` | set and list variables; `{name}` in the options of a later `run` is replaced by the value |
 | `shell <command>`, `open` | run a shell command; edit the netlist in `$EDITOR` |
-| `recent`, `help`, `quit` | show the current files; list the commands; leave |
+| `recent` | show the current netlist and raw paths |
+| `help` or `?` | list the commands |
+| `quit` or `exit` | leave the shell |
 
 The shell writes the results to `bench_out/repl/session.raw` under the
 current directory and keeps its command history in `~/.kirimaspice_history`.
@@ -863,7 +881,7 @@ integration method and the other options are listed in the
 
 | Exit code | Meaning |
 | --- | --- |
-| 0 | the requested analyses finished, or `--help` or `--version` |
+| 0 | analyses completed, a controlled run stopped cleanly, `inspect` succeeded, or the program printed help or its version |
 | 1 | an analysis failed, including the default operating point or a `.FOUR` signal after a transient |
 | 2 | the command line or the netlist is wrong: no netlist was given, a second netlist, an unknown option or an option without its value, a rejected option value (for example a non-numeric `--wav-sample-rate`), a file that could not be read, a netlist that could not be parsed, a netlist with `A` bridge elements (they need a host), or an output file that could not be written |
 | 3 | an internal error of the program |

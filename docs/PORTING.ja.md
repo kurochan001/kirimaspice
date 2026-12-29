@@ -2,7 +2,7 @@
 
 [English](PORTING.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-28 更新**、v0.0.4 に合わせています。この手引きは、ngspice 用に書いたネットリストを
+**2026-12-29 更新**、v0.0.5 に合わせています。この手引きは、ngspice 用に書いたネットリストを
 kirimaspice で動かすためのものです。同じ点、コマンドの対応、ネットリストで確かめることを、ふつう出会う順に
 書きます。違いはどれも、kirimaspice と ngspice-47（項目に書いてあるところでは ngspice-45.2）を動かして
 見つけたものです。詳しいことと測った値は
@@ -108,7 +108,10 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `write` | [同じ](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)。書ける場所は `wrdata` と同じ。点の違う信号は、0 で埋めずに断る |
 | `plot`（`print` は、その前の解析の `.PRINT` の表に信号を出す。`meas` は `.MEASURE` として読む） | raw ファイルを [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)で読む。AC の結果は必ず `<base>_ac.csv` にある |
 
-プログラムはバッチでだけ動きます。表示するのは、動作点、DC スイープの要約、それぞれの解析の後の `.PRINT DC`、
+既定はバッチ実行です。Linux と macOS では [`--control=stdio`](RUN_CONTROL.ja.md) で、ほかのプログラムから過渡解析を一時停止し、設定を変えて再開できます。
+`tools/ngspice_shim.py` はバッチ実行用です。
+
+バッチ実行で表示するのは、動作点、DC スイープの要約、それぞれの解析の後の `.PRINT DC`、
 `.PRINT TRAN`、`.PRINT AC` の表、`.TF`、`.PZ`、`.SENS`、`.NOISE`、`.FOUR` の結果、`.MEASURE` の測定です。`.PRINT AC` のない AC 解析では
 何も表示しません。スイープの値は raw ファイルにあります。それぞれの解析が何を表示し、何を書くかは
 [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#プログラムが解析を選ぶ仕組み)にあります。
@@ -173,7 +176,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 
 - [ ] **`.TEMP`。** 値が 1 つなら、ngspice と同じく `.OPTIONS TEMP` です。値を並べると（ngspice-47 は
   これを受け付けず、警告を出して 27 °C で実行します）、それぞれの値ですべての解析を実行し、SSF、WAV、
-  AC の CSV、Touchstone のファイルの名前にその温度を付け、raw ファイルには値ごとに 1 つのプロットを書きます。
+  AC の CSV、Touchstone のファイルの名前にその温度を付け、raw ファイルには各温度のプロットを順に書きます。雑音解析は温度ごとに 2 プロットです。
 - [ ] **解析のないネットリスト。** ngspice は何もしません。kirimaspice は `.OP` と同じく動作点を計算し、
   電圧と電流を表示し、出力のファイルを書きます。
 

@@ -903,8 +903,7 @@ read instead of the transient. Do not assume that a raw file's first plot has
 a time axis. A reader must also preserve the recorded times rather than
 reconstructing a uniform grid from `TSTEP`.
 
-The CLI prints the signals of `.PRINT TRAN` after a transient, and
-nothing without it; `.SAVE` limits the raw and SSF files to its signals
+The CLI prints a table of signals after a transient only when `.PRINT TRAN` requests one. `.SAVE` limits the raw and SSF files to its signals
 (not the WAV file). After the table the CLI prints the measures of
 `.MEASURE TRAN`, evaluated on all the signals of the retained points
 (`measure::transient_measures`); compute other measurements from the
@@ -915,8 +914,8 @@ raw branch variable. Check its own messages: a successful transient status
 alone does not establish successful Fourier postprocessing.
 
 Each `.TEMP` run uses a new transient solver with that run's temperature.
-Raw output may contain multiple runs. All accepted points are retained
-in memory; this is not a streaming solver. Steps advance sequentially;
+Raw output may contain multiple runs. The solver keeps the recorded points in memory.
+With [`--control=stdio`](RUN_CONTROL.md) and `--raw-binary-out` the host can also read the waveform as it grows. Steps advance sequentially;
 optional parallel device stamping does not make time steps independent.
 
 ## Troubleshoot a run
@@ -940,6 +939,11 @@ On failure, returned points may be partial. The CLI returns a nonzero
 status for transient failure and does not write that transient as a
 successful result. Output files from an earlier run may still exist;
 use distinct output paths and inspect the current exit status.
+
+On main, [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) lets a host pause at the last accepted point when a transient step
+hits `ITL4` after automatic recovery. Before `TSTART` the recorded point count is zero even as time advances.
+The first retry uses the failed step size. Error control or switching may still change the accepted endpoint.
+This pause excludes initial bias failures, `ITL5` exhaustion and singular matrices.
 
 For a report, keep a minimal netlist, the full option set, the first
 failing time, the actual step sequence, the build commit and the analytic

@@ -8,13 +8,16 @@ kirimaspice --control=stdio --raw-binary-out=out.raw deck.cir
 
 With `--control=stdio`, another program sees how far a transient is, reads its
 waveforms while they grow, holds it up and lets it go on, changes its settings on the way, and ends it without losing
-the points computed so far. It sends requests to standard input and reads events from
+the points computed so far. It sends requests to standard input and reads replies and events from
 standard output. This page describes the protocol `kirimaspice.control/1`, which
 is available starting with v0.0.5. For a circuit that takes part in the simulation of another program, there is the
 [C interface](REFERENCE_MANUAL.md#c-interface).
 
 **A pause changes no result.** The solver waits between two of its steps and keeps its state.
 The values are those of a run without `--control`, bit for bit.
+
+The example below shows v0.0.5. On `main` the `hello` reply also lists [`retryStep/1`](#retrying-a-transient-step-that-did-not-converge)
+under `extensions`. Check that entry for support because `tool.version` can be the same in both builds.
 
 ## An example
 
@@ -88,7 +91,7 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
 
 | Method | `params` | Effect |
 | --- | --- | --- |
-| `hello` | | gives `schema`, the `tool` with its version, and the `methods` and [`settings`](#settings-during-a-run) that this version knows |
+| `hello` | optional `enable` on main | returns `schema`, `tool`, `methods`, [`settings`](#settings-during-a-run) and, where supported, [`extensions`](#opting-in) |
 | `status` | | gives the `analysis` in progress and its `plot`, the `time` and `points` of a transient, and the `pace`. The raw file then has these points |
 | `run` | `until`: a time in seconds | goes on, up to the first point at or after `until`. Without it, to the end |
 | `step` | `count`: 1 without it | goes on for this number of steps |
@@ -96,6 +99,7 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
 | `pace` | `rate`: simulated seconds in one second, or `null` | computes no faster than this, so that one can watch. `null`, as at the start: as fast as it can |
 | `get` | `elements`: a list of names | gives the present `settings` of the transient, and the present values of these `elements` |
 | `set` | `settings`: an object of names and values, `elements`: the same | changes the rest of the transient ([settings](#settings-during-a-run)) |
+| `retry` | `failureId` | with `retryStep/1` enabled, retry the failed step after changing Newton settings during a nonconvergence pause |
 | `finish` | | ends the run here ([the end](#the-end)) |
 
 - The result of all but `hello` and `finish` has the `state` after the request: `running`, `pausing` or `paused`.
@@ -150,7 +154,7 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
 | --- | --- | --- |
 | `started` | before each analysis | `analysis`: `op`, `dc`, `tran`, `ac`, `noise`, `tf`, `pz`, `sens`, `sp` or `disto`; `plot`; for a transient `start` and `stop`, the times of its results |
 | `progress` | while a transient runs, at most about 20 times in a second | `time`, `points`, `step`: the length of the last step in seconds |
-| `paused` | at a pause | `reason`: `start`, `until`, `step` or `request`; `time`, `points` |
+| `paused` | at a pause | `time`, `points` and `reason` (`start`, `until`, `step` or `request`). With retries enabled, also [`nonconvergence`](#pausing-on-failure) |
 | `output` | when the run prints | `text`: what an ordinary run writes to standard output, in parts of up to 64 KiB: tables, measures, `echo` |
 | `completed` | after each analysis | `analysis`, `plot`; for `op`, `dc` and `tran` also `points`, and for a transient `time` |
 | `finished` | last | `reason`: `end`, `request` or `error`; `exit`: the [exit code](REFERENCE_MANUAL.md#exit-codes); when the run ended within an analysis, also `analysis`, `plot`, `time` and `points` |
@@ -175,6 +179,9 @@ A request that is refused changes nothing, and the run stays as it is.
 | `UNKNOWN_METHOD` | there is no such method |
 | `INVALID_PARAMS` | an unknown parameter, or a value that the method cannot take |
 | `NO_TRANSIENT` | `get` or `set` while no transient runs or is paused |
+| `INVALID_STATE` | first opt-in after `run` or `step`, or a `run` or `step` during a nonconvergence pause |
+| `STALE_FAILURE` | the supplied `failureId` does not identify a failure currently awaiting a retry |
+| `NO_CHANGE` | the Newton settings still match those at the latest failure |
 
 ## Retrying a transient step that did not converge
 

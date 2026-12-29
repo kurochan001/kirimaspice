@@ -462,12 +462,9 @@ ngspice について書いていることは、それぞれのマニュアルに
 
 ## プラットフォーム
 
-- macOS（arm64）では、GCC 16.2.0、Homebrew の clang 23.1.4（libc++、OpenMP あり）、Apple clang 21.0.0
-  （OpenMP なし）のテストの結果が同じです。
-- Ubuntu 24.04（x86-64）では、CI が GCC 13.3.0 と clang 18.1.3（libstdc++）、CMake 3.31.6、
-  `libsuitesparse-dev` の SuiteSparse 7.6.1 でビルドとテストを行います。`60c52d5`（CI run 47209702151）では、
-  どちらのコンパイラーでも 1669 件のテストのうち 1668 件が合格し、1 件がスキップされました。ngspice を入れる
-  夜間のジョブ（run 47457858689、GCC）は、macOS と同じく 1669 件すべてに合格しました。
+- [開発版 `60f1a7ae` の結果](README.ja.md#現状)は、macOS（arm64、GCC 16.2.0、ngspice 47）で全件合格です。
+  Ubuntu 24.04（x86-64）の GCC と Clang では、ngspice が必要な 1 件を除いて合格しました。
+  macOS の Homebrew Clang と Apple Clang はこのコミットでは未確認です。
 - 2026-11-14 に、arm64 の新しい `ubuntu:24.04` のコンテナ（macOS 上の Colima）で、README の手順どおりに
   行いました。GCC 13.3.0、CMake 3.28.3、Ninja 1.11.1、Python 3.12.3、Git 2.43.0、`libsuitesparse-dev`
   1:7.6.1+dfsg-1build1 で、ビルドでき、登録された 1097 件のテストのうち、1066 件が合格、23 件がスキップ、

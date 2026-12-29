@@ -2,7 +2,7 @@
 
 [日本語](PORTING.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-28** for v0.0.4. This guide is for running with
+**Updated 2026-12-29** for v0.0.5. This guide is for running with
 kirimaspice a netlist written for ngspice. It says what is the same, how
 the commands map, and what to check in the netlist, in the order in which
 it is usually met. Each difference was found by running kirimaspice and
@@ -117,7 +117,11 @@ programs and means another device.
 | `write` | [the same](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write), for files in the same places; signals with other points than the first are refused, not filled with zeros |
 | `plot` (`print` prints its signals in the `.PRINT` table of the analysis before it, and `meas` is read as `.MEASURE`) | the raw file, read with the [Python tools](USER_MANUAL.md#use-the-python-tools); the AC result is always in `<base>_ac.csv` |
 
-The program runs in batch only. It prints the operating point, a summary
+By default kirimaspice runs in batch mode. On Linux and macOS a host can use
+[`--control=stdio`](RUN_CONTROL.md) to pause a transient, change settings and resume it.
+`tools/ngspice_shim.py` always runs in batch mode.
+
+In batch mode the program prints the operating point, a summary
 of a DC sweep, the tables of `.PRINT DC`, `.PRINT TRAN` and `.PRINT AC`
 after their analyses, the results of `.TF`, `.PZ`, `.SENS`, `.NOISE` and
 `.FOUR`, and the measures of `.MEASURE`; an AC
@@ -209,7 +213,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **`.TEMP`.** One value is `.OPTIONS TEMP`, as in ngspice. A list of
   values, which ngspice-47 does not take (it warns and runs at 27 °C), runs
   every analysis at each value, names the SSF, WAV, AC CSV and Touchstone files after
-  the temperature, and writes one plot for each value in the raw file.
+  the temperature, and appends the plots for each temperature to the raw file. Noise adds two plots per temperature.
 - [ ] **A netlist without analyses.** ngspice does nothing; kirimaspice
   computes the operating point as for `.OP`, prints the voltages and
   currents and writes the output files.

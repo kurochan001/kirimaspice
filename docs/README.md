@@ -2,13 +2,10 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-28** for v0.0.5. Choose a document by what you
-want to do. The guides and manuals say near their top the commit they were
-checked against, and KNOWN_ISSUES and the examples say the commit of their
-measurements; when a document and the program disagree, the program is
-what runs, and the disagreement is a bug in one of them. Save the version line the program
-logs first (`kirimaspice v0.0.5`) and the commit you built when you report
-a result.
+**Updated 2026-12-29.** Both [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) and development build `60f1a7ae` support transient control and JSON results.
+[Retrying a failed step](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) requires the development build.
+Both report `kirimaspice 0.0.5` with `--version`. Include the commit you built when reporting a result.
+Earlier measurements retain the version or commit used for the run.
 
 ![Five paths from the README. To use it: Examples, User Manual, Reference Manual. From ngspice: Moving from ngspice, Netlist conventions, Known issues. To choose a model: Device models, What each includes, Known issues. To understand it: How the solver works, Transient analysis, Architecture. To connect or change it: Mixed-signal, Development, CLAUDE.md.](figures/documents-map.svg)
 
@@ -30,6 +27,7 @@ a result.
 | Which harmonics are in a waveform, and what is its spectrum? | [FAQ](FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) | [Reference Manual](REFERENCE_MANUAL.md#spectra-in-a-control-block) |
 | How does another program read the circuit of a netlist? | [The circuit as JSON](INSPECT.md) | |
 | How does another program pause a transient and draw its waveforms while it runs? | [Follow and control a run](RUN_CONTROL.md) | |
+| How can a host change settings and retry a failed step? | [`retryStep/1` on main](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) | [Node names in the final result](RUN_RESULT.md#nodes-that-did-not-settle) |
 | How does another program read the measures and the reason of a failure? | [The result of a run](RUN_RESULT.md) | |
 | How do I drive it from Python? | [User Manual: Python tools](USER_MANUAL.md#use-the-python-tools) | |
 | How is the code organised? | [Architecture](ARCHITECTURE.md) | |
