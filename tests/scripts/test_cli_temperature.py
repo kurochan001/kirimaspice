@@ -11,8 +11,8 @@
   sweep of a diode at .TEMP 100 equal those at .OPTIONS TEMP=100 and differ
   from 27 C, and the files are written under their own names.
 - list: with several values every analysis runs at each of them. The raw file holds one plot per temperature, each equal to a run at
-  .OPTIONS TEMP of that value, and the SSF and AC CSV files carry the
-  temperature in their names (out_27C.ssf, out_ac_27C.csv).
+  .OPTIONS TEMP of that value, and the AC CSV files carry the
+  temperature in their names (out_ac_27C.csv).
 
 Each case runs the program in a temporary directory.
 """
@@ -69,7 +69,7 @@ def expect(label: str, ok: bool) -> bool:
 
 
 def case_single(binary: Path, workdir: Path) -> bool:
-    temp = run(binary, workdir, "temp", ".TEMP 100", ".op", "-o", "temp.ssf",
+    temp = run(binary, workdir, "temp", ".TEMP 100", ".op", "-o", "temp.dat",
                "--raw-out", "temp.raw")
     option = run(binary, workdir, "option", ".OPTIONS TEMP=100", ".op")
     room = run(binary, workdir, "room", "", ".op")
@@ -78,8 +78,8 @@ def case_single(binary: Path, workdir: Path) -> bool:
                  printed_currents(temp) == printed_currents(option))
     ok &= expect("which differs from the current at 27 C",
                  printed_currents(temp) != printed_currents(room))
-    ok &= expect("the SSF and raw files are written under their names",
-                 (workdir / "temp.ssf").exists() and (workdir / "temp.raw").exists())
+    ok &= expect("only the requested raw file is written",
+                 not (workdir / "temp.dat").exists() and (workdir / "temp.raw").exists())
     run(binary, workdir, "sweep_temp", ".TEMP 100", ".dc V1 0.5 0.7 0.1", "--raw-out",
         "sweep_temp.raw")
     run(binary, workdir, "sweep_option", ".OPTIONS TEMP=100", ".dc V1 0.5 0.7 0.1",
@@ -92,7 +92,7 @@ def case_single(binary: Path, workdir: Path) -> bool:
 
 def case_list(binary: Path, workdir: Path) -> bool:
     analyses = ".dc V1 0.5 0.7 0.1\n.ac dec 1 1k 10k"
-    out = run(binary, workdir, "list", ".TEMP 27 100", analyses, "-o", "out.ssf",
+    out = run(binary, workdir, "list", ".TEMP 27 100", analyses, "-o", "out.dat",
               "--raw-out", "list.raw")
     ok = expect("a header per temperature is printed",
                 re.findall(r"^=== Temperature (\S+) °C ===$", out, re.M) == ["27", "100"])
@@ -110,9 +110,9 @@ def case_list(binary: Path, workdir: Path) -> bool:
     ok &= expect("no AC CSV without a temperature is written",
                  not (workdir / "out_ac.csv").exists())
 
-    run(binary, workdir, "oplist", ".TEMP 27 100", ".op", "-o", "op.ssf")
-    ok &= expect("op_27C.ssf and op_100C.ssf are written",
-                 (workdir / "op_27C.ssf").exists() and (workdir / "op_100C.ssf").exists())
+    run(binary, workdir, "oplist", ".TEMP 27 100", ".op", "--raw-out", "op.raw")
+    ok &= expect("both operating points are in one raw file",
+                 [name for name, _ in raw_plots(workdir / "op.raw")] == ["DC Operating Point"] * 2)
     return ok
 
 

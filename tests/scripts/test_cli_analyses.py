@@ -214,14 +214,13 @@ class CliAnalyses(unittest.TestCase):
     @unittest.skipUnless(Path("/dev/full").exists(), "no /dev/full on this system")
     def test_a_file_that_cannot_be_written_in_full_is_an_error(self):
         # Writes to /dev/full fail as on a full disk: exit code 2, as for a
-        # file that cannot be opened (REFERENCE_MANUAL, Exit codes). Before,
-        # only the SSF writer noticed.
+        # file that cannot be opened (REFERENCE_MANUAL, Exit codes).
         deck = self.directory / "circuit.cir"
         deck.write_text("t\nV1 in 0 SIN(0 1 1k) AC 1\nR1 in out 1k\nC1 out 0 1u\n.op\n"
                         ".dc V1 0 1 0.5\n.tran 10u 1m\n.ac dec 5 10 1k\n.end\n")
         (self.directory / "full_ac.csv").symlink_to("/dev/full")
         for option in (["--raw-out", "/dev/full"], ["--raw-binary-out", "/dev/full"],
-                       ["--wav-out", "/dev/full"], ["-o", "/dev/full"], ["-o", "full.ssf"]):
+                       ["--wav-out", "/dev/full"], ["-o", "full"]):
             with self.subTest(option=option):
                 result = subprocess.run([str(BINARY), str(deck), *option], cwd=self.directory,
                                         capture_output=True, text=True, timeout=60)
@@ -398,17 +397,23 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(plots, ["Transient Analysis"])
         self.assertIn("run: the netlist has no analysis line", result.stderr)
 
-    def test_the_ssf_file_holds_the_last_transient(self):
-        found = []
-        for commands in ("tran 1u 2u\ntran 1u 3u\nop", "op\ntran 1u 3u"):
-            deck = self.directory / "circuit.cir"
-            deck.write_text(f"t\nV1 in 0 PULSE(0 1 1u)\nR1 in 0 1k\n.control\n{commands}\n.endc\n.end\n")
-            ssf = self.directory / "out.ssf"
-            result = subprocess.run([str(BINARY), str(deck), "-o", str(ssf)], cwd=self.directory,
-                                    capture_output=True, text=True, timeout=60)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            found.append(re.sub(rb"[\d-]+T[\d:]+Z", b"", ssf.read_bytes()))  # but for the date
-        self.assertEqual(found[0], found[1])
+    def test_output_base_preserves_existing_files_and_only_names_tables(self):
+        deck = self.directory / "circuit.cir"
+        deck.write_text("t\nV1 in 0 DC 1 AC 1\nR1 in 0 20g\n.op\n.tran 0.3n 3n\n.ac lin 3 1 3\n.end\n")
+        old = self.directory / "waves.ssf"
+        old.write_bytes(b"existing file")
+        result = subprocess.run([str(BINARY), str(deck), "--raw-binary-out=waves.raw", "-o", old.name],
+                                cwd=self.directory, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(old.read_bytes(), b"existing file")
+        self.assertTrue((self.directory / "waves_ac.csv").is_file())
+        self.assertEqual((self.directory / "waves.raw").read_bytes().count(b"Plotname: "), 2)
+        self.assertNotIn("SSF", result.stderr)
+        result = subprocess.run([str(BINARY), str(deck), "-o", "legacy.SSF"], cwd=self.directory,
+                                capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--raw-binary-out", result.stderr)
+        self.assertFalse((self.directory / "legacy.SSF").exists())
 
     def test_each_selected_control_op_produces_an_operating_point(self):
         # A 1:2 divider has 1 V at the tap. ngspice-47 emits one plot per
@@ -1077,8 +1082,7 @@ class CliAnalyses(unittest.TestCase):
         wav = self.directory / "all.wav"
         raw = self.directory / "selected.raw"
         command = [str(BINARY), str(deck), "--wav-out", str(wav), "--raw-out", str(raw),
-                   "--raw-binary-out", str(self.directory / "selected.bin"),
-                   "-o", str(self.directory / "selected.ssf")]
+                   "--raw-binary-out", str(self.directory / "selected.bin")]
         circuit = CIRCUIT + ".tran 10u 1m\n"
         deck.write_text(circuit + ".end\n")
         subprocess.run(command, cwd=self.directory, check=True, capture_output=True, timeout=60)
@@ -1092,7 +1096,7 @@ class CliAnalyses(unittest.TestCase):
         # .STEP param reads the netlist again with each value given and runs
         # its analyses (main.cpp); V(b) of the divider is rl/(1k + rl), the
         # analytic value. Each step adds its plots to the raw file and puts
-        # _<name>_<value> in the SSF name; a second .STEP line is not run
+        # _<name>_<value> in the AC CSV name; a second .STEP line is not run
         result, plots = self.run_deck(
             "t\n.param rl=1k\nV1 a 0 1\nR1 a b 1k\nR2 b 0 {rl}\n.step param rl list 1k 3k\n"
             ".step param x 1 2 1\n.op\n.end\n")
@@ -1105,11 +1109,13 @@ class CliAnalyses(unittest.TestCase):
         self.assertIn("V(b) = 0.5 V", steps[0])
         self.assertIn("V(b) = 0.75 V", steps[1])
         deck = self.directory / "circuit.cir"
-        result = subprocess.run([str(BINARY), str(deck), "-o", str(self.directory / "out.ssf")],
+        deck.write_text(deck.read_text().replace(".op\n", ".op\n.ac lin 3 1 3\n"))
+        result = subprocess.run([str(BINARY), str(deck), "-o", "out.dat"],
                                 cwd=self.directory, capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertTrue((self.directory / "out_rl_1000.ssf").exists())
-        self.assertTrue((self.directory / "out_rl_3000.ssf").exists())
+        self.assertTrue((self.directory / "out_ac_rl_1000.csv").exists())
+        self.assertTrue((self.directory / "out_ac_rl_3000.csv").exists())
+        self.assertFalse((self.directory / "out.dat").exists())
 
     def test_step_can_supply_the_parameter_without_a_param_default(self):
         # The unused branch must not seed the sweep. The active parameter
@@ -5461,7 +5467,7 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(points, ["No. Points: 501"])
 
     def test_dc_sweep_summary_names_the_files_that_hold_it(self):
-        # -o writes no SSF file for a DC sweep; the summary names the raw files
+        # The sweep summary names the raw files.
         deck = self.directory / "circuit.cir"
         deck.write_text("t\nV1 in 0 1\nR1 in out 1k\nR2 out 0 1k\n.dc V1 0 1 0.5\n.end\n")
         result = subprocess.run([str(BINARY), str(deck), "-o", "sweep"],

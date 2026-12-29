@@ -276,7 +276,7 @@ class FileTests(Case):
     def test_everything_else_is_that_of_an_ordinary_run(self):
         text = netlist(RC, ".op\n.dc V1 0 1 0.1\n.tran 10n 20u\n.ac dec 5 1k 1meg\n.tran 20n 10u\n.print tran v(out)\n.print dc v(out)\n"
                            ".measure tran top max v(out)\n.four 100k v(out)")
-        options = ("--raw-out=t.raw", "-o", "x.ssf")
+        options = ("--raw-out=t.raw", "-o", "x.dat")
         printed = batch(self.other, text, *options)
         run = self.session(text, *options, start=[("run", {})])
         self.assertEqual(run.rest()[1], 0)
@@ -388,7 +388,7 @@ class EndsTests(Case):
         self.assertEqual((run.text(), sorted(p.name for p in self.folder.iterdir())), ("", ["x.raw", "x.sp"]))
 
     def test_a_stop_keeps_the_points(self):
-        run = self.session(self.TEXT, "-o", "x.ssf")
+        run = self.session(self.TEXT, "-o", "x.dat")
         run.until("paused")
         run.send("step", count=99)
         stop = run.until("paused")

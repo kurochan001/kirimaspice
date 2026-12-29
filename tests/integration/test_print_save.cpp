@@ -6,14 +6,11 @@
 
 #include <gtest/gtest.h>
 #include <spdlog/spdlog.h>
-#include "gtest_output.hpp"
 
-#include <fstream>
-#include <iterator>
 #include <string>
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
-#include "kirimaspice/output/ssf_writer.hpp"
+#include "kirimaspice/output/saved_signals.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
@@ -242,30 +239,15 @@ C1 2 0 1u
 }
 
 //==============================================================================
-// Test 10: SSF Writer with output config
+// Test 10: The raw writers use the case-insensitive selection, independent of .PRINT.
 //==============================================================================
-TEST_F(PrintSaveTest, SSFWriterWithOutputConfig) {
-    // Without save_all, the SSF file holds the signals of save_signals only
-    // (SSFWriter::should_save_signal): here v(1) and v(2), not v(3)
-    SimulationConfig config;
-    config.output.save_all = false;
-    config.output.save_signals.push_back("v(1)");
-    config.output.save_signals.push_back("v(2)");
-    config.output.print_signals.push_back("v(1)");
-    config.output.print_signals.push_back("v(2)");
-    config.output.print_signals.push_back("v(3)");
-
-    const std::string path = kirimaspice::test::test_output_path("test_output_config.ssf").string();
-    {
-        output::SSFWriter writer(path, 0);
-        writer.set_output_config(config.output);
-        writer.write_dc_analysis(DenseVector{1.0, 2.0, 3.0}, {"0", "1", "2", "3"}, DenseVector{}, {});
-    }  // the destructor writes the file
-
-    std::ifstream in(path, std::ios::binary);
-    const std::string bytes((std::istreambuf_iterator<char>(in)), {});
-    ASSERT_FALSE(bytes.empty());
-    EXPECT_NE(bytes.find("v(1)"), std::string::npos);
-    EXPECT_NE(bytes.find("v(2)"), std::string::npos);
-    EXPECT_EQ(bytes.find("v(3)"), std::string::npos);
+TEST_F(PrintSaveTest, SavedSignalsUseTheSaveList) {
+    SimulationConfig::Output config;
+    config.saved_signals = {"V(One)", "v(TWO)", "I(VDD)"};
+    config.print_signals = {"v(one)", "v(two)", "v(three)"};
+    const output::SavedSignals saved(config, {"0", "one", "two", "three"}, {"vdd", "vaux"});
+    EXPECT_EQ(saved.node_names(), (std::vector<std::string>{"0", "one", "two"}));
+    EXPECT_EQ(saved.nodes({1.0, 2.0, 3.0}), (DenseVector{1.0, 2.0}));
+    EXPECT_EQ(saved.branch_names(), (std::vector<std::string>{"vdd"}));
+    EXPECT_EQ(saved.branches({-0.01, 0.02}), (DenseVector{-0.01}));
 }

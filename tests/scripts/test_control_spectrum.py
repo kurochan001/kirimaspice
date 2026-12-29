@@ -268,10 +268,10 @@ class ControlSpectrum(unittest.TestCase):
 
     def test_the_wave_file_holds_the_analysis(self):
         for name, more in (("one", ""), ("two", "\nlinearize v(b)\nfft v(b)")):
-            self.assertEqual(self.run_deck(PULSE, "tran 10u 2m" + more, "-o", name + ".ssf")[1], [])
-        # But for the second in which each was written
-        one, two = (re.subn(rb"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", b"", (self.folder / name).read_bytes())
-                    for name in ("one.ssf", "two.ssf"))
+            self.assertEqual(self.run_deck(PULSE, "tran 10u 2m" + more, "--raw-binary-out", name + ".raw")[1], [])
+        # Drop only the timestamp in the header. Compare the entire binary body.
+        one, two = (re.subn(rb"(?m)^Date: [^\n]*", b"", (self.folder / name).read_bytes(), count=1)
+                    for name in ("one.raw", "two.raw"))
         self.assertEqual(one, two)
         self.assertEqual(one[1], 1)
 

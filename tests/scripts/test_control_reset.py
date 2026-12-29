@@ -151,14 +151,13 @@ class ControlReset(unittest.TestCase):
         self.assertAlmostEqual(float(rows[0]), divider(4e3), delta=1e-5)
 
     def test_files_hold_every_reading(self):
-        # The raw file has each plot, the SSF file the last transient, although an
-        # operating point of another reading follows it
+        # A reset must preserve each plot in execution order.
         self.run_deck(GLOBALS + "C1 b 0 1p\n", "op\nalterparam r=2k\nreset\ntran 1u 3u\nreset\nop",
-                      "--raw-out", "out.raw", "-o", "out.ssf")
+                      "--raw-out", "out.raw", "--raw-binary-out", "out.bin")
         raw = (self.folder / "out.raw").read_text(encoding="utf-8")
         self.assertEqual(re.findall(r"^Plotname: (.*)$", raw, re.MULTILINE),
                          ["DC Operating Point", "Transient Analysis", "DC Operating Point"])
-        self.assertRegex((self.folder / "out.ssf").read_bytes(), rb"file\.analysis[^A-Za-z]*TRAN")
+        self.assertEqual((self.folder / "out.bin").read_bytes().count(b"Plotname: "), 3)
 
     def test_alterparam_stands_above_step(self):
         result = self.run_deck(GLOBALS + ".step param r list 1k 5k\n",
