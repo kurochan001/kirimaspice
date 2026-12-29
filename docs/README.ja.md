@@ -82,6 +82,7 @@
 承認するまで、どれも決定事項ではありません。
 
 - [残り6件の完了計画案（2026-12-29）](notes/status-plan.ja.md)に、着手順、測定結果、判断事項、完了条件をまとめています。
+- [線形ソルバーは KLU だけで十分か](notes/klu-and-sparse.ja.md)に、RC 回路の雑音の比較と Sparse 1.3 を再検討する条件をまとめています。
 - [Verilog-A モデルの OSDI 対応計画](notes/verilog-a-osdi-plan.ja.md)（未実装）。単独で試験できる範囲と本体との接続、別リポジトリに移す条件を示します。
 - [SSF からの移行](notes/ssf-migration.ja.md)と [HDF5 出力仕様案](notes/hdf5-output.ja.md)（未実装）。
 - [デジタル・アナログ混在シミュレーションの開発計画](notes/mixed-signal-cosim-plan.ja.md)には、当初の設計案、M1〜M5 の完了条件と実装結果があります。

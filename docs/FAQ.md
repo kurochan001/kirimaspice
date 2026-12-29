@@ -849,6 +849,12 @@ largest used 40 MiB. A ladder is an easy case: its matrix stays sparse and
 linear. Transistors cost more per device, above all BSIM4 with its long
 equations.
 
+### Do I need Sparse 1.3 for noise analysis?
+
+No. kirimaspice uses KLU for `.NOISE` as well as DC, transient and AC analyses.
+The requirement for Sparse 1.3 in ngspice 47 applies to its own noise analysis.
+See [why KLU is sufficient for now](notes/klu-and-sparse.md) for the RC noise comparison and when to consider another solver.
+
 ## Development and contributions
 
 ### Is the code written by AI?

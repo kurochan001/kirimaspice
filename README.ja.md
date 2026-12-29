@@ -222,7 +222,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 積分法 | 台形則（固定刻みの既定）、後退オイラー、BDF2、BDF3、NDF2、TR-BDF2 | 台形則（既定）、後退オイラー、Gear（2〜6 次） | 後退オイラーと台形則の自動切替（既定）、2 次 Gear | 台形則（26 の既定）、修正台形則、Gear | 台形則（既定）、後退オイラー、Gear | 台形則（既定）、Gear | 台形則（既定）、Gear（2〜6 次） |
 | 時間刻み | 既定は固定刻み。折れ点や再試行では短縮。`ADAPTIVE_STEP=1` で局所打ち切り誤差を使う | 可変。上限は `TMAX` | 既定は局所打ち切り誤差。`ERROPTION=1` でニュートン反復回数を使う | 可変。上限は `dTmax` | 誤差から選ぶ | 可変。上限は `TMAX` | 既定は打ち切り誤差。2 次までなら `LVLTIM=1` で反復回数を使える |
 | `.TRAN TSTEP TSTOP …` の `TSTEP` | [固定刻みの間隔または可変刻みの初期値](docs/TRANSIENT_ANALYSIS.ja.md#時間とコマンドライン) | 刻みの目安。`TMAX` の既定値にも影響 | 初期刻みの計算に使用 | 初期刻みの目安（IV の資料） | Berkeley 形式では無視。第 4 引数 `MAXSTEP` が上限 | 印字間隔または刻みの目安 | 印字間隔または刻みの目安 |
-| 線形ソルバー | KLU | Sparse 1.3（既定）、KLU（`.NOISE` は対象外） | KLU、KSparse、AztecOO、Belos、オプションで SuperLU と ShyLU | 独自の疎行列ソルバー（Normal と Alternate） | 未確認 | Sparse 1.3 | 未確認 |
+| 線形ソルバー | [KLU](docs/notes/klu-and-sparse.ja.md) | Sparse 1.3（既定）、KLU（`.NOISE` は対象外） | KLU、KSparse、AztecOO、Belos、オプションで SuperLU と ShyLU | 独自の疎行列ソルバー（Normal と Alternate） | 未確認 | Sparse 1.3 | 未確認 |
 | 動作点の収束を助ける方法 | Gmin ステッピング、ソースステッピング、疑似過渡を順に自動で試す | Gmin と電源のステッピング、`optran` も選択可 | Gmin と電源のステッピング、MOSFET の連続法、疑似過渡解析 | Gmin と電源のステッピング、減衰付き疑似過渡解析 | Gmin と電源のステッピング、疑似過渡解析 | 未確認 | ソースステッピング |
 | 並列処理 | OpenMP で AC と `.DISTO` の周波数点、`.MC` の各回、`.WCASE` の各条件、一部のベクトル演算を並列化 | BSIM3、BSIM4、B4SOI の一部の版で OpenMP | MPI（KLU、KSparse、SuperLU の線形ソルバーは直列） | CPU のマルチスレッド（`.OPTIONS THREADS=n`） | 未確認 | 未確認 | 未確認 |
 
@@ -366,6 +366,7 @@ build/kirimaspice examples/test_simple_divider.sp
 - [図で見る素子モデル](docs/DEVICE_MODELS.ja.md)：どのモデルを選ぶか、曲線のどの部分がどのパラメーターで決まるか
 - [リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)：オプション、素子、ディレクティブ、出力形式、C のインターフェース
 - [回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)：MNA、スタンプ、ニュートン法、時間積分、誤差推定を RC 回路で追う
+- [線形ソルバーは KLU だけで十分か](docs/notes/klu-and-sparse.ja.md) · RC 回路の雑音解析の比較と Sparse 1.3 を再検討する条件
 - [デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)：kirimasim の SystemVerilog の信号と SPICE の節点のつなぎ方と、M1〜M5 の結果
 - [ネットリストの回路を JSON で出す](docs/INSPECT.ja.md)：回路図を描くプログラムのための、`kirimaspice inspect` の出力
 - [ほかのプログラムから実行を追い、制御する](docs/RUN_CONTROL.ja.md)：一時停止と、伸びていく波形のための `--control=stdio`

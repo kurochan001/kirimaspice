@@ -238,7 +238,7 @@ before comparing waveforms.
 | Integration | Trapezoidal (fixed-step default), backward Euler, BDF2, BDF3, NDF2, TR-BDF2 | Trapezoidal (default), backward Euler, Gear orders 2–6 | Backward Euler and trapezoidal (automatic by default), Gear 2 | Trapezoidal (default in 26), modified trapezoidal, Gear | Trapezoidal (default), backward Euler, Gear | Trapezoidal (default), Gear | Trapezoidal (default), Gear orders 2–6 |
 | Time step | Fixed grid by default, shorter steps at breakpoints and on retries. `ADAPTIVE_STEP=1` uses local truncation error | Adaptive, limited by `TMAX` | Local truncation error by default, Newton iteration count with `ERROPTION=1` | Adaptive, limited by `dTmax` | Chosen from the error | Variable, limited by `TMAX` | Truncation error by default, iteration count with `LVLTIM=1` for orders 1–2 |
 | `TSTEP` in `.TRAN TSTEP TSTOP …` | [Nominal grid or requested initial step](docs/TRANSIENT_ANALYSIS.md#time-and-the-command-line) | Suggested step, also used to set the default `TMAX` | Used to compute the initial step | Initial step estimate (IV guide) | Ignored in Berkeley syntax, use `MAXSTEP` to set a ceiling | Print interval or suggested step | Print interval or suggested step |
-| Linear solver | KLU | Sparse 1.3 (default), KLU (excludes `.NOISE`) | KLU, KSparse, AztecOO, Belos, optional SuperLU and ShyLU | Its own sparse solver, Normal or Alternate | Not confirmed | Sparse 1.3 | Not confirmed |
+| Linear solver | [KLU](docs/notes/klu-and-sparse.md) | Sparse 1.3 (default), KLU (excludes `.NOISE`) | KLU, KSparse, AztecOO, Belos, optional SuperLU and ShyLU | Its own sparse solver, Normal or Alternate | Not confirmed | Sparse 1.3 | Not confirmed |
 | Operating-point convergence aids | Automatic Gmin stepping, source stepping, then pseudo-transient | Gmin and source stepping, optional `optran` | Gmin and source stepping, MOSFET continuation, pseudo-transient | Gmin and source stepping, damped pseudo-transient | Gmin and source stepping, pseudo-transient | Not confirmed | Source stepping |
 | Parallel work | OpenMP for AC and `.DISTO` frequencies, `.MC` runs, `.WCASE` cases and some vector operations | OpenMP for selected BSIM3, BSIM4 and B4SOI versions | MPI (linear solves with KLU, KSparse or SuperLU remain serial) | CPU threads (`.OPTIONS THREADS=n`) | Not confirmed | Not confirmed | Not confirmed |
 
@@ -388,6 +388,7 @@ you want to do.
 - [Device models in pictures](docs/DEVICE_MODELS.md): which model to choose and which parameter shapes which part of its curve
 - [Reference Manual](docs/REFERENCE_MANUAL.md): options, elements, directives, output formats and the C interface
 - [How the circuit solver works](docs/SOLVER_ALGORITHMS.md): MNA, device stamps, Newton iteration, integration and error estimation, followed in an RC circuit
+- [Is KLU enough for kirimaspice?](docs/notes/klu-and-sparse.md) · RC noise results and when to reconsider Sparse 1.3
 - [Mixed-signal simulation](docs/MIXED_SIGNAL.md): connecting SystemVerilog signals in kirimasim to SPICE nodes, with the M1–M5 results
 - [The circuit of a netlist as JSON](docs/INSPECT.md): the output of `kirimaspice inspect`, for a program that draws the circuit
 - [Follow and control a run from another program](docs/RUN_CONTROL.md): `--control=stdio`, for pauses and for waveforms while they grow
