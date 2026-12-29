@@ -1,22 +1,23 @@
-# kirimaspice development plan | Five open items in Status
+# kirimaspice development plan | Six open items in Status
 
 [日本語](status-plan.ja.md) · [Documentation guide](../README.md) · [Development tasks](../../TODO.md)
 
-**Proposal · 2026-12-29** based on [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
+**Proposal · 2026-12-29** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
 The English version takes precedence if the two versions differ.
 
-The [README status chart](../../README.md#status) shows **140 of 145 tasks complete, with five open**.
+The [README status chart](../../README.md#status) shows **140 of 146 tasks complete, with six open**.
 First confirm the time step policy already reflected in the code and tests. Measure transient performance
 before splitting files so that any effects of the reorganization can be identified separately.
 Investigations of HDF5 output and the SCR and TRIAC equations can start earlier.
 
 | Order | Task | Decision needed | Open after completion |
 |---|---|---|---:|
-| 1 | [Default time step](#step) | Confirm the decision to retain fixed steps | 4 |
-| 2 | [Transient performance](#performance) | Accept the prototype or decide when to end the investigation | 3 |
-| 3 | [Large files](#files) | Include the fifth file and approve moving existing tests | 2 |
-| 4 | [HDF5 output](#hdf5) | Proposed format, build options and verification | 1 |
-| 5 | [SCR and TRIAC operating points](#devices) | Equations below the holding current and when to commit the latch state | 0 |
+| 1 | [Default time step](#step) | Confirm the decision to retain fixed steps | 5 |
+| 2 | [Transient performance](#performance) | Accept the prototype or decide when to end the investigation | 4 |
+| 3 | [Large files](#files) | Include the fifth file and approve moving existing tests | 3 |
+| 4 | [HDF5 output](#hdf5) | Proposed format, build options and verification | 2 |
+| 5 | [SCR and TRIAC operating points](#devices) | Equations below the holding current and when to commit the latch state | 1 |
+| 6 | [Periodic steady-state analysis (PSS)](#pss) | Initial scope, period input and convergence criteria | 0 |
 
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 The thresholds, extra file, output format and device equations below are proposals. Record each decision separately.
@@ -133,9 +134,41 @@ Blocking raises the voltage to the trigger condition.
 **Completion.** Match the values and transitions from the approved equations. Verify that a rejected step restores
 the previous latch state. Compare the transient with a small fixed-step reference. Increasing the iteration limit alone is insufficient.
 
+<a id="pss"></a>
+
+## 6. Add periodic steady-state analysis (PSS)
+
+**Proposed first release.** Start with driven circuits whose period `T` is known. Integrate one period
+with the transient solver and use shooting to find an initial state that repeats at the end of the period.
+The simulator does not yet implement `.PSS`.
+
+1. **Driven analysis.** Propose syntax, period input, supported devices, waveform output and iteration limits.
+   Define the state passed between periods, including capacitor voltages, inductor currents and internal device
+   states. Compare states at the same phase. Specify absolute and relative tolerances for voltages and currents.
+2. **Convergence and speed.** Evaluate Newton corrections to reduce the difference between the final and initial
+   states. Distinguish these corrections from Newton iterations within each transient step.
+   Record iteration counts, transient step counts and elapsed time.
+
+**Proposed completion criteria.** After approval of the specification and expected values, verify the following.
+
+- Compare an RC circuit driven by a square wave with the analytic charging and discharging solution.
+  Advance the computed state for one more period and check that every state returns within tolerance.
+- For the [buck converter](../../examples/buck_converter.sp) at 100 kHz (10 µs period), establish periodic
+  operation in a long `.TRAN` run. Compare mean output voltage and peak-to-peak inductor current over one
+  period starting at the same phase in both analyses.
+- Report invalid periods, unsupported devices and iteration limits separately. Never present an unconverged
+  waveform as a periodic solution. Preserve existing `.TRAN` results and provide manuals and examples in both languages.
+
+**Possible follow-ups.** Consider the following in order after evaluating the first release.
+These extensions are outside its completion criteria and the current task count.
+
+3. Solve for the unknown period and initial state of an autonomous oscillator with a phase condition.
+4. Consider periodic small-signal analysis (PAC) around the periodic solution.
+5. Consider periodic noise analysis (PNoise).
+
 ## Record completion
 
-[CI for the baseline](https://github.com/kurochan001/kirimaspice/actions/runs/52428190701) passed, as did 38 related
+[CI for the original five items at the baseline](https://github.com/kurochan001/kirimaspice/actions/runs/52428190701) passed, as did 38 related
 local tests. The reproduction cases above identify additional checks.
 
 1. For each item, document the symptom, basis, expected result and verification method. Follow the

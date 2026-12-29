@@ -54,7 +54,7 @@ point at a time.
 
 ![Development checklist by area and the five verified mixed-signal milestones.](docs/figures/development-progress.svg)
 
-Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Plan for the five open tasks (2026-12-29)](docs/notes/status-plan.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
+Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Plan for the six open tasks (2026-12-29)](docs/notes/status-plan.md) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
 On 2026-12-29, `60f1a7ae` passed all 2,555 CTest tests on macOS.
 Regular Ubuntu CI skips the one test that runs ngspice because those jobs omit ngspice.
