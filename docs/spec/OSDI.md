@@ -64,3 +64,18 @@ Sweep a voltage source across a diode from −0.2 V to 0.6 V and compare
 its signed current with the negative of the diode equation above.
 For these circuit checks use absolute error at most
 `a + 1e-6 |reference|`, with `a` of 1e-8 V or 1e-11 A.
+
+## Small-signal AC
+
+For `.AC`, evaluate the same current and charge derivatives at the DC
+operating point with the AC analysis flag. Stamp `G + j 2π f C` using
+the DC node mapping. Here G and C are the Jacobians of current and charge.
+Include neither a DC offset nor a second copy of the charge term.
+
+For 1 kΩ in series and 1 µF to ground, compare the complex voltage gain
+with `1 / (1 + j 2π f R C)` below, at and above the cutoff. At cutoff
+expect 0.5 − 0.5j. For a diode biased through a 1 kΩ resistor, compare
+gain at 1 Hz with the DC slope using a centered 10 µV perturbation.
+For the RC check require absolute error at most 1e-6 in each component.
+For the diode use 1e-5 for the real component and 1e-8 for the imaginary
+component, whose reference is zero.
