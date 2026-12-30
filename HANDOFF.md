@@ -112,11 +112,13 @@
 | ネットリストの回路を JSON で出す `inspect` | `c8febb5`、`b0b1e20` |
 | SCR と TRIAC の保持電流付近の動作点とラッチの復元 | `6c41f651`、`57c75c89` |
 
+2026-12-30 に[積分係数の共有を試作](docs/notes/status-plan.ja.md#performance)した。BSIM4 リングと RC ラダーが 2 回とも遅くなったため、現行の実装を維持した。
+
 ## 次の候補
 
 | 順 | 項目 | 状態 |
 | --- | --- | --- |
-| 1 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
+| 1 | 大きなファイルの分割 | [開発計画](docs/notes/status-plan.ja.md#files)に沿って、ファイルごとに回帰検証する。 |
 | 2 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、雑音 |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。

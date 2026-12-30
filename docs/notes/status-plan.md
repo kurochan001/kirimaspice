@@ -5,7 +5,7 @@
 **Proposal · 2026-12-29** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
 The English version takes precedence if the two versions differ.
 
-The [README status chart](../../README.md#status) shows **142 of 146 tasks complete, with four open**.
+The [README status chart](../../README.md#status) shows **143 of 146 tasks complete, with three open**.
 Address issues affecting existing analyses first. Separate measurements from structural changes before adding features.
 The [Verilog-A support plan through OSDI](verilog-a-osdi-plan.md) is tracked separately.
 Its two entries below show scheduling only. Neither changes the number of open Status items.
@@ -14,7 +14,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 |---|---|---|---:|
 | 1 | [Default time step](#step) | Done. Fixed steps remain the default. | 5 |
 | 2 | [SCR and TRIAC operating points](#devices) | Done. The transition covers the gap and the latch commits on acceptance. | 4 |
-| 3 | [Transient performance](#performance) | Accept the prototype or decide when to end the investigation | 3 |
+| 3 | [Transient performance](#performance) | Done. The prototype missed the timing criteria. | 3 |
 | 4 | [Large files](#files) | Include the fifth file and approve moving existing tests | 2 |
 | 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 through the first voltage divider | 2 |
 | 6 | [Periodic steady-state analysis (PSS)](#pss) | Initial scope, period input and convergence criteria | 1 |
@@ -24,9 +24,8 @@ Its two entries below show scheduling only. Neither changes the number of open S
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
 
-**Sequence.** The default step and SCR and TRIAC operating points are settled. The two ring benchmarks differed from
-ngspice-47 by about 1% or less, so limit optimization to a trial that shares coefficient calculations.
-Evaluate it before splitting files. Start with `circuit_graph.cpp` and `directives.cpp`,
+**Sequence.** The default step, SCR and TRIAC operating points and timing study are settled.
+Start with `circuit_graph.cpp` and `directives.cpp`,
 where new devices and analysis directives will be added. Use DC to assess external model support
 before moving to PSS. The first PSS release can be checked with built-in devices and binary raw
 independently of OSDI and HDF5. Include the [validation plan](../VALIDATION_PLAN.md) checks for
@@ -81,7 +80,7 @@ retained all 2,007 timestamps and values. See the [limits of the model](../../KN
 
 <a id="performance"></a>
 
-## 3. Decide whether to adopt the transient optimization
+## 3. Measuring shared integration coefficients
 
 The [21-stage ring](../../tests/benchmarks/ring_oscillator.py) ran to 5 ns at 1 ps per step on macOS arm64
 with a Release build, one thread requested and binary raw output. After one warm-up per configuration,
@@ -93,23 +92,49 @@ we alternated the order of the programs over seven measured runs each. Times are
 | BSIM3 | 0.2429 s | 0.2448 s | 5,001 / 5,016 |
 | BSIM4 | 0.3263 s | 0.3233 s | 5,001 / 5,016 |
 
-The medians differ by about 1% or less in these two cases, with overlapping ranges. Evaluate the prototype
-against the same kirimaspice build settings before the change. The [previous measurements and commands](../../KNOWN_ISSUES.md#analyses)
-report minima. Keep those results separate from these medians.
+The two medians differ by about 1% or less, with overlapping ranges.
+The [earlier measurements and commands](../../KNOWN_ISSUES.md#analyses) use minima.
 
-1. Profile the repeated charge calculations in [BSIM3](../../src/devices/mosfet_bsim3.cpp) and
-   [BSIM4](../../src/devices/mosfet_bsim4.cpp). Share coefficient calculations while preserving each terminal's charge, sign and history.
-2. Alternate the two builds on six cases. Use both rings, both models in [logic at rest](../../tests/benchmarks/logic_at_rest.py)
-   and the [RC ladder](../../tests/benchmarks/rc_ladder.py) with the last node or all signals saved. Report the median and spread.
-3. Compare against tighter-tolerance waveforms. Check the sum of terminal currents, accepted points, iteration counts,
-   fixed and adaptive stepping, history restoration after rejection and retries.
+### Trial on 2026-12-30
 
-**Proposed thresholds.** Reduce median CPU time on the BSIM4 ring by at least 5%, confirm the gain on a repeat run,
-avoid reproducible regressions above 3% on the other cases and pass the accuracy checks.
+We compared `57c75c89` with a prototype that prepared the time integration coefficients
+once for all unit-scale charges in each transistor stamp and acceptance. Each terminal kept its
+own sign, samples and current. Linear capacitances used their own scale. A 4 s profile of
+the unmodified BSIM4 ring (stop time extended to 150 ns) placed 83 of 3,261 samples in
+`capacitor_companion`. Inlined work can appear under its caller.
 
-**Completion.** If adopted, record the implementation, timing and accuracy results.
-If the benefit is small, leave the prototype out and keep the task open until the maintainer accepts the
-investigation as complete. Record the next target if work continues.
+Both builds used Apple Clang 21, Release, macOS arm64, one thread requested and binary raw.
+Each round used the warm-up and seven alternating runs above. We reversed the starting order
+in the second round. The numbers are CPU seconds, median [minimum, maximum].
+A positive change means a longer run.
+
+| Circuit | Round | Original | Prototype | Change |
+|---|---:|---:|---:|---:|
+| BSIM4 ring | 1 | 0.18479 [0.18447,0.19165] | 0.18642 [0.18547,0.18844] | +0.88% |
+| BSIM4 ring | 2 | 0.18523 [0.18449,0.19872] | 0.18770 [0.18609,0.20557] | +1.33% |
+| BSIM3 ring | 1 | 0.13448 [0.13349,0.14176] | 0.13393 [0.13286,0.13431] | -0.41% |
+| BSIM3 ring | 2 | 0.13393 [0.13308,0.14038] | 0.13364 [0.13242,0.13415] | -0.22% |
+| BSIM4 at rest | 1 | 0.18299 [0.18266,0.18486] | 0.18450 [0.18418,0.18535] | +0.83% |
+| BSIM4 at rest | 2 | 0.18252 [0.18206,0.18406] | 0.18500 [0.18384,0.19326] | +1.36% |
+| BSIM3 at rest | 1 | 0.14094 [0.13965,0.14133] | 0.14046 [0.13974,0.14066] | -0.34% |
+| BSIM3 at rest | 2 | 0.14082 [0.13985,0.15888] | 0.14209 [0.13971,0.15372] | +0.90% |
+| RC last node | 1 | 0.05514 [0.05447,0.05569] | 0.05839 [0.05717,0.05851] | +5.89% |
+| RC last node | 2 | 0.05574 [0.05532,0.05810] | 0.05817 [0.05733,0.05994] | +4.35% |
+| RC all signals | 1 | 0.05699 [0.05588,0.05869] | 0.05968 [0.05937,0.06007] | +4.71% |
+| RC all signals | 2 | 0.05643 [0.05572,0.05771] | 0.05884 [0.05849,0.06753] | +4.26% |
+
+**Accuracy.** Both builds gave byte-identical time and sample data and equal iteration counts
+on all six circuits. The fixed-step BSIM3 and BSIM4 rings took 5,788 and 6,205 iterations.
+Against `RELTOL=1e-9`, peak differences in the saved voltage were 2.08 and 2.14 µV.
+For the rings and [logic at rest](../../tests/benchmarks/logic_at_rest.py) the builds also matched
+with the tighter tolerance and with adaptive stepping. Both retried the same 18 and 10 rejected
+ring steps. With the benchmark cards, the absolute sum of four terminal currents stayed below
+4.2 fA for both polarities under fixed and adaptive steps.
+
+**Decision.** End this investigation and keep the current implementation. The BSIM4 ring missed
+the 5% reduction in both rounds, and both [RC ladder](../../tests/benchmarks/rc_ladder.py)
+cases exceeded the 3% regression limit twice. A future study could measure the cost of writing
+transistor stamps separately from evaluating the device equations.
 
 <a id="files"></a>
 
