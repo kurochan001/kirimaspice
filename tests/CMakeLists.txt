@@ -46,6 +46,11 @@ add_test(NAME cli_raw_plots
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_linear_raw
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_linear_raw.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 set(OSDI_CLI_FIXTURES)
 if(KIRIMASPICE_WITH_OSDI)
     list(APPEND OSDI_CLI_FIXTURES --library $<TARGET_FILE:osdi_ohmic>
