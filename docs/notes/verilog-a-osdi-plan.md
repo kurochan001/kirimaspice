@@ -2,9 +2,9 @@
 
 [日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
 
-**Development plan · 2026-12-30 · M0–M3 on macOS arm64**
+**Development plan · 2026-12-30 · M0–M4 on macOS arm64**
 The English version takes precedence if the two versions differ.
-The optional module can use externally compiled models for operating points and DC sweeps.
+The optional module can use externally compiled models for operating points, DC sweeps and AC analysis.
 Track progress separately from the [existing development plan](status-plan.md).
 
 The first test replaces one resistor in the [voltage divider](../../examples/test_simple_divider.sp)
@@ -135,7 +135,22 @@ aborted the analysis. Stop and finish requests ended it after convergence.
 
 Start with `.OP` and single independent-source `.DC` sweeps. Use one
 library, all terminals, and finite real scalar settings. Unsupported analyses
-and `.CONTROL` are rejected. AC, transient and noise are separate milestones.
+and `.CONTROL` are rejected. Transient and noise are separate milestones.
+
+### M4. Check small-signal gain
+
+Use `.AC` with the same library option. For example, replace the two
+passive elements of the [RC filter](../../examples/rc_lowpass_ac.sp) with
+`N1 in out k_resistor r=1k` and `N2 out 0 k_capacitor c=1u`.
+The test above sweeps 101 frequencies from half to one and a half times
+cutoff. At 159.154943 Hz the result was −3.010300 dB and −45°.
+Frequency workers share read-only copies of the derivatives at the bias.
+
+A 0.55 V source drove the diode through a 1 kΩ resistor. The 1 Hz gain
+was 0.2455072173. The centered DC difference agreed to within 1e-8.
+This check used `.options reltol=1e-9 vntol=1e-12 abstol=1e-15` because
+the two output voltages are subtracted and divided by only 20 µV.
+With default solver tolerances the difference in gain was about 0.0014.
 
 | Milestone | Work | Acceptance tests |
 | --- | --- | --- |

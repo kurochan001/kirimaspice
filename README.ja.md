@@ -206,7 +206,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | レベル 1 と 3、BSIM3v3.3、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | レベル 1〜3、BSIM3、BSIM4、BSIMSOI、EKV（IV の資料） | MOS3、BSIM3（利用例） | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
 | FinFET | 簡略なモデル（`LEVEL=12`） | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
-| Verilog-A のモデル | 実験用の [OSDI 0.5](docs/notes/verilog-a-osdi-plan.ja.md#run) で動作点と DC に対応 | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
+| Verilog-A のモデル | 実験用の [OSDI 0.5](docs/notes/verilog-a-osdi-plan.ja.md#run) で動作点・DC・AC に対応 | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
 | パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS（`LEVEL=18`） | VDMOS、IGBT | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
 | 素子の自己発熱（例） | ダイオードと VDMOS の [`THERMAL`](docs/REFERENCE_MANUAL.ja.md#パワー素子の自己発熱) | ダイオード、VDMOS、VBIC | MEXTRAM（`LEVEL=505`） | 未確認 | 未確認 | 未確認 | 未確認 |
 | バイポーラ | Gummel–Poon | Gummel–Poon、VBIC、HICUM | Spice3 のモデル、VBIC、HICUM、FBH | 修正 Gummel–Poon、VBIC | 未確認 | Gummel–Poon | 修正 Gummel–Poon |
