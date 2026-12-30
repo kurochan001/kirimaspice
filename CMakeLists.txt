@@ -18,6 +18,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Build options
 option(BUILD_TESTS "Build tests" ON)
+option(KIRIMASPICE_WITH_OSDI "Build the experimental standalone OSDI module" OFF)
 option(BUILD_BENCHMARKS "Build benchmarks" OFF)
 option(ENABLE_COVERAGE "Enable coverage" OFF)
 option(SANITIZE_ADDRESS "Enable AddressSanitizer" OFF)
@@ -274,6 +275,10 @@ endif()
 #==============================================================================
 # Main library target
 #==============================================================================
+if(KIRIMASPICE_WITH_OSDI)
+    add_subdirectory(modules/osdi)
+endif()
+
 add_library(kirimaspice_lib STATIC
     # Core
     src/core/types.cpp
