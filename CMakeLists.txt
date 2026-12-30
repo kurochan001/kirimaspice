@@ -377,6 +377,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/linear_stamps.cpp
     src/solvers/transient_session.cpp
     src/solvers/transient_solver.cpp
+    src/solvers/transient_integration.cpp
     src/solvers/ac_solver.cpp
     src/solvers/noise_solver.cpp
     src/solvers/parameter_sweep.cpp
