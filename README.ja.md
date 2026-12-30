@@ -54,7 +54,7 @@ Linux または macOS でソースからビルドできます。
 
 ## 現状
 
-![開発分野別の完了・残り件数、検証済みの混在シミュレーション M1〜M5、開発計画の 8 項目。](docs/figures/development-progress.ja.svg)
+![開発分野別の完了・残り件数、検証済みの混在シミュレーション M1〜M5、開発計画の各項目の進捗。](docs/figures/development-progress.ja.svg)
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [開発計画と結果](#開発計画と結果) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
@@ -85,19 +85,24 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 
 ## 開発計画と結果
 
-[開発計画の 6 件](docs/notes/status-plan.ja.md)は完了しました。5 と 8 は別に管理する
-[Verilog-A モデルの OSDI 対応](docs/notes/verilog-a-osdi-plan.ja.md)です。当初の計画順に結果を示します。
+**8 項目中 8 項目完了**　`main` · 2026-12-30
 
-| 順 | 開発項目 | 結果 |
+[開発計画](docs/notes/status-plan.ja.md)は **6 件中 6 件完了**。別に管理する [OSDI 対応](docs/notes/verilog-a-osdi-plan.ja.md)は **2 段階とも検証済み** です。
+
+| 順 | 開発項目 | 進捗と結果 |
 | ---: | --- | --- |
-| 1 | [既定の時間刻み](docs/notes/status-plan.ja.md#step) | 完了。既定は固定刻みを維持し、`ADAPTIVE_STEP=1` で可変刻みを選ぶ。 |
-| 2 | [SCR・TRIAC の動作点](docs/notes/status-plan.ja.md#devices) | 完了。保持電流を下回る場合の式を追加し、解を受け入れるときにラッチを確定する。 |
-| 3 | [過渡解析の性能](docs/notes/status-plan.ja.md#performance) | 調査完了。積分係数を共有すると BSIM4 リングと RC ラダーが遅くなったため、現行の実装を維持。 |
-| 4 | [大きなファイルの分割](docs/notes/status-plan.ja.md#files) | 完了。5本を責務ごとに分け、テストと代表回路の出力が一致することを確認。 |
-| 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | macOS arm64 と Linux x86-64 で M0〜M3 の分圧回路の 1.65 V とダイオードの DC 掃引を検証済み。 |
-| 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | [`.PSS`](docs/PERIODIC_ANALYSIS.ja.md) で周期が既知の外部駆動回路を解析し、収束を確認した 1 周期を保存。 |
-| 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | [任意のアーカイブ出力](docs/notes/hdf5-output.ja.md)で波形を倍精度で保存し、必要な区間を読み出す。 |
-| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | macOS arm64 と Linux x86-64 で AC・過渡解析と混在解析での状態復元を検証済み。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルを両方で ngspice 47 と照合済み。 |
+| 1 | [既定の時間刻み](docs/notes/status-plan.ja.md#step) | **✓ 完了**　既定は固定刻み。`ADAPTIVE_STEP=1` で可変刻みに切り替えられます。 |
+| 2 | [SCR・TRIAC の動作点](docs/notes/status-plan.ja.md#devices) | **✓ 完了**　保持電流を下回る遷移領域に対応し、解の受け入れ時にラッチを確定します。 |
+| 3 | [過渡解析の性能](docs/notes/status-plan.ja.md#performance) | **✓ 評価完了**　積分係数を共有する試作で BSIM4 リングと RC ラダーが遅くなったため、現行の実装を維持しました。 |
+| 4 | [大きなファイルの分割](docs/notes/status-plan.ja.md#files) | **✓ 完了**　5 ファイルを役割ごとに分割。テストと代表回路の出力が一致しました。 |
+| 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | **✓ 検証済み**　M0〜M3 で分圧回路の 1.65 V 出力とダイオードの DC 掃引を確認。 |
+| 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | **✓ 完了**　[`.PSS`](docs/PERIODIC_ANALYSIS.ja.md) で周期が既知の駆動回路を解析し、収束後の 1 周期を保存できます。 |
+| 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | **✓ 完了**　[HDF5 出力](docs/notes/hdf5-output.ja.md)を有効にすると、倍精度で保存した波形の一部を読み出せます。 |
+| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | **✓ 検証済み**　M4〜M7 で AC・過渡解析と状態復元を確認し、BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルを ngspice 47 と照合しました。 |
+
+OSDI の両段階は macOS arm64 と [Linux x86-64](docs/notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証) で検証しました。
+
+[未リリースの変更](CHANGELOG.ja.md#未リリース) · [既知の問題](KNOWN_ISSUES.ja.md)
 
 ## 扱えるもの
 

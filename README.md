@@ -59,7 +59,7 @@ point at a time.
 
 ## Status
 
-![Progress by area, verified mixed-signal milestones M1–M5 and the eight development steps.](docs/figures/development-progress.svg)
+![Progress by area, verified mixed-signal milestones M1–M5 and completion status for each roadmap step.](docs/figures/development-progress.svg)
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Development roadmap](#development-roadmap) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
@@ -91,20 +91,24 @@ signals in one FST file.
 
 ## Development roadmap
 
-The [six tasks in the development plan](docs/notes/status-plan.md) are complete.
-Steps 5 and 8 cover [OSDI support](docs/notes/verilog-a-osdi-plan.md), tracked separately.
-The table follows the original plan order.
+**8 of 8 steps complete** on `main` · 2026-12-30
 
-| Order | Task | Result |
+[Development plan](docs/notes/status-plan.md) **6 of 6 complete** · [OSDI support](docs/notes/verilog-a-osdi-plan.md) **2 of 2 stages verified** (tracked separately)
+
+| # | Task | Progress and result |
 | ---: | --- | --- |
-| 1 | [Default time step](docs/notes/status-plan.md#step) | Done. Fixed steps remain the default. Set `ADAPTIVE_STEP=1` to opt in to adaptive steps. |
-| 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Done. The model covers currents below the holding current and commits the latch on acceptance. |
-| 3 | [Transient performance](docs/notes/status-plan.md#performance) | Investigation complete. Sharing charge integration coefficients slowed the BSIM4 ring and the RC ladder. |
-| 4 | [Split large files](docs/notes/status-plan.md#files) | Done. Five files were split by responsibility. Tests and representative circuit outputs agree. |
-| 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | M0–M3 verified on macOS arm64 and Linux x86-64, including a 1.65 V divider and a diode DC sweep. |
-| 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | [`.PSS`](docs/PERIODIC_ANALYSIS.md) saves one verified period of a driven circuit with a known period. |
-| 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | [Optional archives](docs/notes/hdf5-output.md) preserve double precision and support partial reads. |
-| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | AC, transient and session rollback tests passed on macOS arm64 and Linux x86-64. BSIM-CMG 112.1.0 matched ngspice 47 in DC, AC, transient and noise spectrum tests on both platforms. |
+| 1 | [Default time step](docs/notes/status-plan.md#step) | **✓ Done** · Fixed steps remain the default. Set `ADAPTIVE_STEP=1` to use adaptive steps. |
+| 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | **✓ Done** · The model covers the transition below the holding current and commits the latch on acceptance. |
+| 3 | [Transient performance](docs/notes/status-plan.md#performance) | **✓ Evaluated** · Sharing integration coefficients slowed the BSIM4 ring and the RC ladder, so we kept the existing implementation. |
+| 4 | [Split large files](docs/notes/status-plan.md#files) | **✓ Done** · We split five files by responsibility. Tests and representative circuit outputs agree. |
+| 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | **✓ Verified** · M0–M3 confirmed the 1.65 V divider output and a diode DC sweep. |
+| 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | **✓ Done** · [`.PSS`](docs/PERIODIC_ANALYSIS.md) saves one verified period of a driven circuit with a known period. |
+| 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | **✓ Done** · [Optional HDF5 archives](docs/notes/hdf5-output.md) preserve double precision and support partial reads. |
+| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | **✓ Verified** · M4–M7 covered AC, transient analysis and session rollback. BSIM-CMG 112.1.0 matched ngspice 47 in DC, AC, transient and noise spectrum tests. |
+
+We verified both OSDI stages on macOS arm64 and [Linux x86-64](docs/notes/verilog-a-osdi-plan.md#linux-x86-64-verification).
+
+[Unreleased changes](CHANGELOG.md#unreleased) · [Known issues](KNOWN_ISSUES.md)
 
 ## What it handles
 
