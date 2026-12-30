@@ -57,9 +57,9 @@ The known-failure list is empty.
   skipped (the twenty comparison tests, which looked for their data in the
   wrong directory then, `TemperatureSweepValidation` and
   `VdsatBranchSelection`), 7 failed and 1 was disabled.
-- **Some tests check little.** `MinimalBJTPhase` checks the sign of an
-  amplifier's gain and that it is above 0.1; `BJTWithRbPhase` allows 0.1 V
-  for an output of 0.47 V.
+- Since `f87b3130`, `MinimalBJTPhase` and `BJTWithRbPhase` check the
+  bias voltages and both components of the AC voltages at the base and
+  collector against the transport equations. Both models omit charge.
 
 ## Netlist input
 

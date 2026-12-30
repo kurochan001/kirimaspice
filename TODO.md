@@ -213,8 +213,8 @@ commit.
 - [x] **Tests that cannot fail or check little** (M): 44 tests now compare
   with ngspice-47, an exact solution or the equations of the model: BSIM4,
   bipolar transistors, VDMOS, MESFETs, transmission lines, a transformer,
-  diodes, `.TF` and `.FOUR`. Two BJT tests that check little remain
-  ([tests](KNOWN_ISSUES.md#tests)).
+  diodes, `.TF` and `.FOUR`. The two remaining BJT stages now have
+  [bias and AC checks](KNOWN_ISSUES.md#tests) as well (`f87b3130`).
 - [x] **The test programs that CTest did not run** (M). Two comparisons of
   transients with ngspice's waveforms are tests now. 44 debugging aids and
   older programs are gone, whose checks other tests make. The benchmarks and

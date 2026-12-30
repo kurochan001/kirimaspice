@@ -118,20 +118,42 @@ by silently loosening its tolerance or adding a known-failure exemption.
 
 ### 3. Establish a verified scope, starting with basic circuits
 
-- [ ] Check resistors, RLC networks and independent sources in operating
-  point, DC sweep, AC and transient analyses against analytic solutions.
-  Check branch-current signs, units and saved results as well as voltages.
-- [ ] Extend the verified scope to diodes and BJTs, then to MOS models,
-  with each model's supported effects and limits stated explicitly.
-- [ ] Combine analytic checks with reference runs of ngspice, recording
-  its version, model parameters, analysis settings and relevant options.
-  Existing reference data without recorded provenance needs investigation.
-- [ ] Record the verified device, analysis, operating conditions and error
-  tolerance in the public documentation after review and approval.
+- [x] Check the voltage and signed branch current of resistive and RLC
+  circuits in the ASCII and binary files of OP, DC, AC and transient runs.
+- [x] Check a diode, NPN and PNP transistors and level 1 NMOS and PMOS at the biases below.
+- [x] Repeat the analytic checks with ngspice 47. The 27 existing
+  [reference files](../validation/README.md) also passed their comparison.
+- [x] Record the conditions and absolute tolerances for these cases.
 
-Completion evidence: repeatable tests with independently grounded expected
-values and stated limits for each claimed range. Overall test counts are
-kept separate from those accuracy claims.
+#### Results on macOS arm64, 2026-12-30
+
+The two CTest cases use the equations below. These commands also run
+ngspice 47 on the same flat circuits. Each program's results are checked
+at its own time points. The included subcircuit and `.STEP` are tested
+in kirimaspice alone.
+
+```sh
+python3 tests/scripts/test_linear_raw.py --binary build/kirimaspice --ngspice ngspice
+python3 tests/scripts/test_device_bias.py --binary build/kirimaspice --ngspice ngspice
+python3 tools/check_references.py
+```
+
+| Test | Conditions | Absolute limits |
+| --- | --- | --- |
+| `cli_linear_raw`, divider | 1 or 2 kΩ from a 3 V source to the output, 2 kΩ to ground. Sweep the injected current from −2 to 2 mA in 1 mA steps. For AC drive the two sources with 1 V at 90° and 2 mA at 0°, at 1, 2 and 3 Hz. Check the node equation, including the supply current. | 1e−10 V, 1e−13 A |
+| `cli_linear_raw`, series RLC | 20 Ω, 1 mH and 1 µF. DC from −1 to 1 V, AC from 100 Hz to 100 kHz, three intervals per decade. The capacitor voltage for unit drive is 1/(1 + sRC + s²LC). | 1e−10 V, 1e−12 A |
+| Same RLC, ramp | 0 to 1 V in 1 ns, then hold to 300 µs with a 100 ns output step. Average the step response over the rise time using poles −10000 ± 30000j per second. Check the capacitor voltage, inductor and source currents at every point. | 20 µV, 1 µA, current sum 1e−13 A |
+| `cli_device_bias`, diode and bipolar | IS = 1e−14 A, unit emission coefficients, BF = 100, BR = 1. Sweep the forward bias from 0.45 to 0.70 V in 50 mV steps. For bipolar devices the collector bias magnitude is 0.70 V. Use 0.625 V for OP and AC. Check the exponential currents and their slopes, including the grounded substrate's DC shunt. | 1e−15 A for DC and constant bias, 1e−16 A for AC |
+| `cli_device_bias`, level 1 MOS | W/L = 10 µm/1 µm, threshold magnitude 0.6 V, KP = 100 µA/V², GAMMA = 0, LAMBDA = 0.02/V. Sweep the gate bias magnitude from 0.4 to 1.6 V in 0.2 V steps at a drain bias magnitude of 0.6 V. Check the square law through cutoff, saturation and the linear region. Use 1.5 V for OP and AC. | Same current limits |
+
+For the device cards, TEMP and TNOM are 27 °C, GMIN is 1e−12 S, RELTOL is
+1e−9, ABSTOL is 1e−15 A and VNTOL is 1e−12 V. AC applies 1 mV in quadrature
+at 1, 5.5 and 10 kHz. A separate case checks the [two-point sweep](../KNOWN_ISSUES.md).
+The thermal voltage is 300.15 k/q. The checks use 1.380649e−23 J/K and
+1.602176634e−19 C for kirimaspice, and 1.38064852e−23 J/K and 1.6021766208e−19 C
+for ngspice 47. These cards omit stored charge. Their 2 µs transient
+checks constant bias only. These results cover the listed circuits and conditions.
+
 
 ### 4. Check equivalent paths and failure states
 
