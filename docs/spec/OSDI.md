@@ -125,3 +125,24 @@ plus 1e-4 times the reference magnitude for drain voltage and supply
 current. Record step sizes, peak differences and any failing sample.
 Check the analyses independently. This comparison tests integration
 with the host, not a fit to measured devices.
+
+## Noise analysis
+
+For `.NOISE` use the small-signal matrix at the operating point. Request
+noise arguments at that bias before loading densities. Treat electrical
+sources as independent current power spectral densities in A²/Hz.
+Map each pair of terminals through the same collapse and ground map as
+for DC. An absent second terminal denotes ground. Preserve separate
+contributions when source names are absent or repeated. Reject missing
+callbacks for declared sources, invalid node indices, negative or
+nonfinite densities and nonpositive frequencies.
+
+For a 1 kΩ series resistor with 1 nF from output to ground, check
+1 Hz through 1 MHz at 26.85 °C and 100 °C. The current power density
+is `4 k T / R + K / f` for the test model. Check both K = 0 and
+K = 1e-20 A². The input-referred voltage amplitude density is R times
+the square root of the current power density. Multiply that result by
+`|1 / (1 + j 2π f R C)|` for the output. Use absolute tolerance 1e-16
+V/√Hz plus 1e-6 times the reference magnitude. Compare the compact
+model separately with ngspice at the same bias and frequency points.
+Use 1e-16 V/√Hz plus 1e-4 times the reference magnitude for that comparison.
