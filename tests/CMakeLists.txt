@@ -246,7 +246,12 @@ gtest_discover_tests(test_types
 )
 
 # Additional unit tests
-add_executable(test_parser unit/test_parser.cpp)
+add_executable(test_parser
+    unit/test_parser.cpp
+    unit/test_parser_devices.cpp
+    unit/test_parser_directives.cpp
+    unit/test_parser_control.cpp
+)
 target_link_libraries(test_parser PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_parser PROPERTIES TIMEOUT 1200)
 
