@@ -35,7 +35,6 @@ using util::parse_value_with_unit;
 static void bind_foreach_word(ControlBindings& bindings, const std::string& name, const std::string& word) {
     auto& variables = bindings.variables;
     auto& evaluator = bindings.evaluator();
-    const auto& config = bindings.now().config;
     const auto key = util::to_upper_copy(name);
     bindings.words.insert_or_assign(key, ControlWords(word));
     std::optional<Real> numeric;
@@ -1062,7 +1061,7 @@ void execute_control_commands(std::vector<std::unique_ptr<ControlledNetlist>>& r
     }
 
     spdlog::info("Executing .CONTROL block with {} commands", control_block.commands.size());
-    ControlBindings bindings{.readings = readings, .read = read, .variables = control_block.variables};
+    ControlBindings bindings(readings, read, control_block.variables);
 
     try {
         std::map<std::size_t, int> jumps_back;

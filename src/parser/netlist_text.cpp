@@ -534,8 +534,8 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
                     const std::size_t count = letter == 'E' || letter == 'G' ? 5 : 4;
                     if (words.size() == count + 1 || (words.size() > count && line.find('=', words[count].end) != std::string::npos)) {
                         more = behind(count);
-                        if (!more.empty() && more.front().begin == words[count].begin) more.resize(1);
-                        else more.clear();
+                        if (more.empty() || more.front().begin != words[count].begin) more.clear();
+                        else more.erase(more.begin() + 1, more.end());
                     }
                     break;
                 }
@@ -955,7 +955,9 @@ std::string write_out_like_cards(const std::string& content) {
         std::string rest;
         std::getline(words, rest);
         rest = util::trim_copy(rest);
-        Card card{.name = name, .line = lines.size()};
+        Card card;
+        card.name = name;
+        card.line = lines.size();
         const auto take_word = [&] {
             const auto end = std::min(rest.find_first_of(" \t("), rest.size());
             const std::string word = rest.substr(0, end);

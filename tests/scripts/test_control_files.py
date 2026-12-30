@@ -37,6 +37,20 @@ class ControlFiles(unittest.TestCase):
     def text(self, name):
         return (self.folder / name).read_text(encoding="utf-8")
 
+    def test_scalar_columns_alongside_real_and_complex_waveforms(self):
+        # V(b) = 3/4 V1. The scalar has its own one-row index scale.
+        commands = ("let offset = 1.25\nprint col offset > pre.txt\nop\nprint col v(b) offset > op.txt\n"
+                    "dc V1 0 3 1\nprint line offset v(b) i(v1) > line.txt\n"
+                    "ac lin 3 10 100\nprint col offset v(b) > ac.txt")
+        self.assertEqual(self.run_deck(DIVIDER, commands), [])
+        index = "\n=== Values by Index ===\nIndex\toffset\n0\t1.25\n"
+        self.assertEqual(self.text("pre.txt"), index)
+        self.assertEqual(self.text("op.txt"), "\n=== Values by Index ===\nIndex\tv(b)\toffset\n0\t0.75\t1.25\n")
+        self.assertEqual(self.text("line.txt"), "offset = 1.25\nv(b) = ( 0 0.75 1.5 2.25 )\n"
+                                              "i(v1) = ( 0 -0.00025 -0.0005 -0.00075 )\n")
+        self.assertEqual(self.text("ac.txt"), index + "\n=== AC Analysis ===\nFrequency (Hz)\tv(b)_real\tv(b)_imag\n"
+                                                      "10\t0.75\t0\n55\t0.75\t0\n100\t0.75\t0\n")
+
     def test_one_file_of_several_commands(self):
         # Before the first analysis, behind several, and with a table of wrdata between them
         self.assertEqual(self.run_deck(DIVIDER, "echo head > f.txt\nprint 2*3 >> f.txt\nop\nset appendwrite\nset numdgt = 3\n"

@@ -828,7 +828,8 @@ void ControlBindings::write(const std::string& text, const ControlCommand* comma
         (request ? request->text : first_text) += text;
         return;
     }
-    DataFileRequest file{.form = DataFileRequest::Form::TEXT, .path = *command->output_file, .append = command->append_output, .text = text};
+    DataFileRequest file{.form = DataFileRequest::Form::TEXT, .path = *command->output_file, .signals = {},
+                         .append = command->append_output, .text = text};
     if (!expand_file_name(file.path)) return;
     file.file = file_number(file.path, file.append);
     (request ? request->data_files : first_files).push_back(std::move(file));

@@ -41,6 +41,13 @@ static std::optional<std::pair<ControlBindings::Plot, std::string>> signal_of_pl
     return std::pair{*plot, own};
 }
 
+// A scalar in a table occupies one row, at index zero when it has its own scale.
+static ComputedWaveform single_value(const std::string& signal, const CommandValue& number, bool indexed) {
+    ComputedWaveform point{signal, {number.value}, number.complex};
+    if (indexed) point.scale = std::make_shared<WaveformScale>(WaveformScale{"", "index", "Index", {0.0}});
+    return point;
+}
+
 // A signal of wrdata or write for the output of the current plot
 static std::string signal_for_file(const ControlBindings& bindings, const std::string& signal) {
     const auto& plot = *bindings.current;
@@ -59,9 +66,7 @@ static std::string signal_for_file(const ControlBindings& bindings, const std::s
     const auto column = bindings.column(signal, plot.kind);
     if (column.number && !variables_only && bindings.result().points() > 1) throw std::runtime_error("it is one number, which print writes");
     if (column.number) {
-        ComputedWaveform point{signal, {column.number->value}, column.number->complex};
-        if (variables_only) point.scale = std::make_shared<WaveformScale>(WaveformScale{"", "index", "Index", {0.0}});
-        return bindings.reference(std::make_shared<ComputedWaveform>(std::move(point)));
+        return bindings.reference(std::make_shared<ComputedWaveform>(single_value(signal, *column.number, variables_only)));
     }
     return column.own ? bindings.reference(column.own) : column.signal;
 }
@@ -146,7 +151,8 @@ void request_data_file(ControlBindings& bindings, const ControlCommand& cmd) {
 void request_touchstone_file(ControlBindings& bindings, const ControlCommand& cmd) {
     auto args = cmd.args;
     if (!bindings.expand_arguments(args)) return;
-    DataFileRequest file{.form = DataFileRequest::Form::TOUCHSTONE, .path = args.empty() ? "s_param.s2p" : args.front()};
+    DataFileRequest file{.form = DataFileRequest::Form::TOUCHSTONE, .path = args.empty() ? "s_param.s2p" : args.front(),
+                         .signals = {}};
     if (!bindings.expand_file_name(file.path)) return;
     const auto& current = bindings.current;
     if (!current || current->kind != AnalysisRequest::Kind::SP) {
@@ -292,10 +298,13 @@ static std::string printed_values(const ControlBindings& bindings, const std::ve
                 lines += fmt::format("{} = {}\n", signal, printed(*value.number, "{:g}"));
                 continue;
             }
-            auto waveform = value.number ? ComputedWaveform{"", {value.number->value}, value.number->complex,
-                                                            std::make_shared<WaveformScale>(WaveformScale{"", "index", "Index", {0.0}})}
-                                         : *value.waveform;
-            waveform.title = signal;
+            ComputedWaveform waveform;
+            if (value.number) {
+                waveform = single_value(signal, *value.number, true);
+            } else {
+                waveform = *value.waveform;
+                waveform.title = signal;
+            }
             if (layout == PrintLayout::LINES) {
                 lines += signal + " = (";
                 for (const auto& x : waveform.values) lines += " " + printed({x, waveform.complex}, "{:g}");
@@ -379,7 +388,11 @@ void print_signals(ControlBindings& bindings, const ControlCommand& cmd) {
                 const auto before = std::pair{bindings.last_analysis, bindings.measured};
                 const ControlBindings::CurrentPlot back{bindings.current};
                 bindings.take_plot(*plot);
-                print_signals(bindings, {.type = ControlCommandType::PRINT, .raw_command = "print all", .args = {"all"}});
+                ControlCommand all{};
+                all.type = ControlCommandType::PRINT;
+                all.raw_command = "print all";
+                all.args = {"all"};
+                print_signals(bindings, all);
                 std::tie(bindings.last_analysis, bindings.measured) = before;
                 continue;
             }

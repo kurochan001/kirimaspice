@@ -46,6 +46,10 @@ std::string printed(const CommandValue& number, fmt::string_view format);
 // All of them, the set variables and the plots outlast a reset (run 2026-12-26).
 // A measure of an analysis is a scalar of its plot.
 struct ControlBindings {
+    ControlBindings(std::vector<std::unique_ptr<ControlledNetlist>>& netlists, const NetlistReader& reader,
+                    std::map<std::string, Real>& scalars)
+        : readings(netlists), read(reader), variables(scalars) {}
+
     // The netlist as read at first and by each reset and option: the commands work on the last
     std::vector<std::unique_ptr<ControlledNetlist>>& readings;
     const NetlistReader& read;
