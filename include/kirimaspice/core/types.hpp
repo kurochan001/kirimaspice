@@ -323,11 +323,16 @@ struct MeasureConfig {
 /// after allowing 1e-9 of its size for floating-point rounding, so that
 /// 0 to 0.3 by 0.1 (a quotient of 2.9999999999999996) has four points.
 inline std::size_t linear_sweep_point_count(Real start, Real stop, Real step) {
+    if (!std::isfinite(start) || !std::isfinite(stop) || !std::isfinite(step)) return 0;
     if (step == 0.0) {
         return 1;
     }
     const Real quotient = std::abs((stop - start) / step);
-    return static_cast<std::size_t>(std::floor(quotient * (1.0 + 1e-9))) + 1;
+    const Real intervals = std::floor(quotient * (1.0 + 1e-9));
+    if (!(intervals < static_cast<Real>(std::vector<Real>().max_size()))) {
+        throw std::length_error("a sweep has too many linear points");
+    }
+    return static_cast<std::size_t>(intervals) + 1;
 }
 
 /// Parameter sweep type
@@ -362,19 +367,15 @@ struct StepConfig {
         std::vector<Real> points;
 
         if (sweep_type == StepType::LIST) {
+            if (std::ranges::any_of(list_values, [](Real value) { return !std::isfinite(value); })) return {};
             return list_values;
         }
 
         if (sweep_type == StepType::LIN) {
-            // Linear sweep (improved: avoid floating-point accumulation error)
-            if (step_value == 0.0) {
-                points.push_back(start_value);
-                return points;
-            }
-
             // Calculate number of points first, then divide equally
             // This avoids floating-point accumulation errors
             const auto num = linear_sweep_point_count(start_value, stop_value, step_value);
+            if (step_value == 0.0 && num == 1) return {start_value};
             for (std::size_t i = 0; i < num; ++i) {
                 // The count is right already, so a value past the stop value is
                 // past it by rounding only: the stop value, as in a DC sweep
@@ -386,6 +387,7 @@ struct StepConfig {
         }
 
         if (sweep_type == StepType::DEC || sweep_type == StepType::OCT) {
+            if (!std::isfinite(start_value) || !std::isfinite(stop_value) || !std::isfinite(step_value)) return {};
             const bool decades = sweep_type == StepType::DEC;
             const Real log_start = decades ? std::log10(start_value) : std::log2(start_value);
             const Real log_stop = decades ? std::log10(stop_value) : std::log2(stop_value);

@@ -181,6 +181,7 @@ private:
 private:
     /// The operating point as the options ask for it, else by
     /// solve_by_newton and, where that fails, solve_with_fallback
+    ConvergenceStatus solve_operating_point(DenseVector& solution, SolverStats& stats);
     ConvergenceStatus solve_circuit(DenseVector& solution, SolverStats& stats);
 
     /// The operating point of a circuit with self-heated devices: that at

@@ -503,7 +503,6 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
             }
             latches.accept_dc();
             solution = x_new;
-            last_solution_ = x_new;  // Store for branch current extraction
 
             auto end_time = std::chrono::high_resolution_clock::now();
             std::chrono::duration<Real> elapsed = end_time - start_time;
@@ -538,6 +537,14 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
 
 ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
     last_solution_.clear();
+    const auto status = solve_operating_point(solution, stats);
+    if (status == ConvergenceStatus::SUCCESS) last_solution_ = solution;
+    return status;
+}
+
+// Inner solves must not publish intermediate currents. The public call
+// records a solution only once it knows the outcome of the whole run.
+ConvergenceStatus DCSolver::solve_operating_point(DenseVector& solution, SolverStats& stats) {
     // Every device at the circuit temperature, 27 C unless .TEMP or
     // .OPTIONS TEMP gives another, as SPICE evaluates them
     apply_temperature_to_devices(circuit_, config_.temperature, config_.gmin);
@@ -679,7 +686,6 @@ ConvergenceStatus DCSolver::solve_by_warming(const std::vector<const devices::He
             spdlog::info("DC: the heated devices settled in {} steps, {} at {:.1f} C", steps, hottest->path->name(),
                          celsius(*hottest));
             solution = std::move(x);
-            last_solution_ = solution;
             return ConvergenceStatus::SUCCESS;
         }
         slowness /= 3.0;
@@ -1045,7 +1051,6 @@ ConvergenceStatus DCSolver::solve_with_source_stepping(DenseVector& solution, So
     // Source stepping completed successfully
     latches.accept_dc();
     solution = x_current;
-    last_solution_ = x_current;  // Store for branch current extraction
 
     // Restore scale factor to 1.0
     set_source_scale_factor(1.0);
@@ -1234,7 +1239,6 @@ ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, Solv
 
     // Gmin stepping completed successfully
     solution = x_current;
-    last_solution_ = x_current;  // Store for branch current extraction
 
     auto end_time = std::chrono::high_resolution_clock::now();
     std::chrono::duration<Real> elapsed = end_time - start_time;
@@ -1330,7 +1334,6 @@ ConvergenceStatus DCSolver::solve_with_pseudo_transient(DenseVector& solution, S
                 spdlog::info("Pseudo-transient: at rest after {} steps ({} failed), {} iterations", steps, failed,
                              stats.total_iterations);
                 solution = std::move(x);
-                last_solution_ = solution;
                 return ConvergenceStatus::SUCCESS;
             }
             hold /= 10.0;
@@ -1384,7 +1387,7 @@ ConvergenceStatus DCSolver::solve_sweep_point(const DenseVector& previous, Dense
     const bool aid_requested = config_.dc.enable_source_stepping || config_.dc.enable_gmin_stepping ||
                                config_.dc.enable_continuation_method;
     if (previous.empty() || aid_requested) {
-        return solve(solution, stats);
+        return solve_operating_point(solution, stats);
     }
     // Two iterations at least, as in ngspice. A step of the sweep smaller
     // than RELTOL of the voltages would pass the test on the first, whose
@@ -1405,7 +1408,7 @@ ConvergenceStatus DCSolver::solve_sweep_point(const DenseVector& previous, Dense
     spdlog::debug("DC Sweep: no solution from the previous point; solving from the initial guess");
     const SolverStats first = stats;
     continue_from_states_ = true;
-    status = solve(solution, stats);
+    status = solve_operating_point(solution, stats);
     continue_from_states_ = false;
     if (status != ConvergenceStatus::SUCCESS) {
         each_device([](devices::Device& device) { device.restore_state(); });
@@ -1424,13 +1427,15 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
     using namespace std::chrono;
     const auto start_time = high_resolution_clock::now();
 
+    last_solution_.clear();
+    result.points.clear();
+    result.status = ConvergenceStatus::NUMERICAL_ERROR;
+    result.total_iterations = 0;
+    auto overall = ConvergenceStatus::SUCCESS;
+
     // Every device at the circuit temperature (see solve)
     apply_temperature_to_devices(circuit_, config_.temperature, config_.gmin);
     apply_voltage_limiting_option(circuit_, config_);
-
-    result.points.clear();
-    result.status = ConvergenceStatus::SUCCESS;
-    result.total_iterations = 0;
 
     // The loops, the inner one first
     struct Loop {
@@ -1466,7 +1471,9 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
                                        : "TEMP is the temperature");
         } else if (sweep->parameter && !config_.read_with_parameters) {
             spdlog::error("DC Sweep: the circuit has no netlist to read with another value of '{}'", sweep->source_name);
-        } else if (loop.values.empty() || !(std::ranges::min(loop.values) > quantity->above)) {
+        } else if (loop.values.empty()) {
+            spdlog::error("DC Sweep: '{}' needs a nonempty grid of finite values", sweep->source_name);
+        } else if (!(std::ranges::min(loop.values) > quantity->above)) {
             spdlog::error("DC Sweep: the values of '{}' must be above {}", sweep->source_name, quantity->above);
         } else {
             loop.rereads = loop.rereads || (util::equals_icase(sweep->source_name, "TEMP") && config_.read_at_temperature);
@@ -1545,12 +1552,13 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
         return &swept;
     };
 
+    DenseVector previous;
     for (std::size_t j = 0; j < outer_points; ++j) {
         // Each inner sweep starts anew, as in ngspice, so that a circuit
         // with hysteresis does not enter it in the state the sweep before
         // ended in; its other points go on from the one before them
         // (solve_sweep_point)
-        DenseVector previous;
+        previous.clear();
         const Swept* last = nullptr;
         for (std::size_t i = 0; i < inner.values.size(); ++i) {
             DCSweepPoint point;
@@ -1602,7 +1610,7 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
             } else {
                 spdlog::warn("DC Sweep: Failed to converge at {} = {}{}", config.source_name, point.sweep_value,
                              outer ? fmt::format(", {} = {}", outer->sweep.source_name, *point.nested_sweep_value) : "");
-                result.status = point.status;
+                overall = point.status;
                 previous.clear();
             }
             result.points.push_back(std::move(point));
@@ -1612,94 +1620,44 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
     const std::chrono::duration<Real> elapsed = high_resolution_clock::now() - start_time;
     spdlog::info("DC Sweep completed: {} points, {} total iterations ({:.3f} ms)", result.points.size(),
                  result.total_iterations, elapsed.count() * 1000.0);
-    return result.status;
+    if (overall == ConvergenceStatus::SUCCESS) last_solution_ = std::move(previous);
+    return result.status = overall;
 }
 
 ConvergenceStatus DCSolver::solve_temp_sweep(TemperatureSweepResult& result) {
-    using namespace std::chrono;
-    auto start_time = high_resolution_clock::now();
-
-    spdlog::info("Starting Temperature Sweep analysis: {} temperature points",
-                config_.temp_sweep.temperatures.size());
-
-    // Save original temperature
-    Real original_temp = config_.temperature;
-
-    // Initialize result
+    last_solution_.clear();
     result.points.clear();
-    result.status = ConvergenceStatus::SUCCESS;
+    result.status = ConvergenceStatus::NUMERICAL_ERROR;
     result.total_iterations = 0;
-    if (config_.read_at_temperature) {
+    if (config_.read_at_temperature && !config_.temp_sweep.temperatures.empty()) {
         spdlog::error("Temperature Sweep: values of the netlist read TEMPER, for which a DC sweep of TEMP "
                       "(solve_sweep) reads it again");
-        return result.status = ConvergenceStatus::NUMERICAL_ERROR;
+        return result.status;
     }
 
-    DenseVector x_prev;  // the last temperature's solution; empty without one
-
-    // Temperature sweep loop
-    for (std::size_t i = 0; i < config_.temp_sweep.temperatures.size(); ++i) {
-        Real temp = config_.temp_sweep.temperatures[i];
-
-        // Update configuration temperature
-        config_.temperature = temp;
-
-        // Update temperature for all temperature-dependent devices
-        apply_temperature_to_devices(circuit_, temp);
-
-        spdlog::debug("Temperature Sweep: Point {}/{} T={:.2f}K ({:.2f}°C)",
-                     i + 1, config_.temp_sweep.temperatures.size(),
-                     temp, temp - 273.15);
-
-        // Solve DC operating point
+    DenseVector previous;
+    result.status = run_temperature_sweep(circuit_, config_, [&](Real temp) {
+        apply_temperature_to_devices(circuit_, temp, config_.gmin);
         DenseVector solution;
         SolverStats stats;
-
-        ConvergenceStatus status = solve_sweep_point(x_prev, solution, stats);
-
-        // Store results
-        TemperatureSweepPoint point;
+        const auto status = solve_sweep_point(previous, solution, stats);
+        auto& point = result.points.emplace_back();
         point.temperature = temp;
+        point.status = status;
+        point.iterations = stats.total_iterations;
+        result.total_iterations += point.iterations;
         if (status == ConvergenceStatus::SUCCESS) {
             point.node_voltages.assign(solution.begin(), solution.begin() + mna_.num_nodes);
             point.branch_currents = extract_all_branch_currents(solution);
-        }
-
-        point.status = status;
-        point.iterations = stats.total_iterations;
-
-        result.points.push_back(point);
-        result.total_iterations += stats.total_iterations;
-
-        // Check convergence
-        if (status != ConvergenceStatus::SUCCESS) {
-            spdlog::warn("Temperature Sweep: Failed to converge at T={:.2f}K ({:.2f}°C)",
-                        temp, temp - 273.15);
-            result.status = status;
-            // Continue to next temperature (don't fail entire sweep)
-        }
-
-        if (status == ConvergenceStatus::SUCCESS) {
-            x_prev = std::move(solution);
+            previous = std::move(solution);
         } else {
-            x_prev.clear();
+            spdlog::warn("Temperature Sweep: Failed to converge at T={:.2f}K ({:.2f}°C)", temp, temp - 273.15);
+            previous.clear();
         }
-
-        spdlog::debug("Temperature Sweep: Point {}/{} T={:.2f}K converged in {} iterations",
-                     i + 1, config_.temp_sweep.temperatures.size(), temp, stats.total_iterations);
-    }
-
-    // Restore original temperature
-    config_.temperature = original_temp;
-    apply_temperature_to_devices(circuit_, original_temp);
-
-    auto end_time = high_resolution_clock::now();
-    std::chrono::duration<Real> elapsed = end_time - start_time;
-
-    spdlog::info("Temperature Sweep completed: {} points, {} total iterations ({:.3f} ms)",
-                result.points.size(), result.total_iterations, elapsed.count() * 1000.0);
-
-    return result.all_converged() ? ConvergenceStatus::SUCCESS : result.status;
+        return status;
+    });
+    if (result.status == ConvergenceStatus::SUCCESS) last_solution_ = std::move(previous);
+    return result.status;
 }
 
 // ============================================================================

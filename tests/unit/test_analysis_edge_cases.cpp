@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 #include "kirimaspice/analysis/monte_carlo_executor.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/devices/resistor.hpp"
+#include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/output/wav_writer.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
@@ -162,6 +164,176 @@ TEST(DCBranchCurrents, IncludesVoltageBehavioralSources) {
     ASSERT_EQ(solver.solve_sweep(sweep, result), ConvergenceStatus::SUCCESS);
     ASSERT_EQ(result.points[0].branch_currents.size(), 2u);
     EXPECT_NEAR(result.points[0].branch_currents[1], -0.002, 1e-9);
+}
+
+TEST(DCBranchCurrents, AFailedSweepClearsTheLastOperatingPointAndTheNextRunStartsFresh) {
+    circuit::CircuitGraph graph;
+    graph.add_voltage_source("V1", "in", "0", 2.0);
+    graph.add_resistor("R1", "in", "0", 1000.0);
+    solvers::DCSolver solver(graph, {});
+    DenseVector solution;
+    SolverStats stats;
+    ASSERT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(solver.get_branch_current("V1").value(), -0.002, 1e-12);
+
+    DCSweepConfig sweep;
+    sweep.source_name = "V1";
+    sweep.start_value = sweep.stop_value = sweep.step_value = 1.0;
+    DCSweepResult result;
+    EXPECT_FALSE(result.all_converged());
+    for (int run = 0; run < 2; ++run) {
+        sweep.source_name = "missing";
+        ASSERT_EQ(solver.solve_sweep(sweep, result), ConvergenceStatus::NUMERICAL_ERROR);
+        EXPECT_TRUE(result.points.empty());
+        EXPECT_FALSE(result.all_converged());
+        EXPECT_EQ(result.total_iterations, 0u);
+        EXPECT_FALSE(solver.get_branch_current("V1"));
+
+        sweep.source_name = "V1";
+        ASSERT_EQ(solver.solve_sweep(sweep, result), ConvergenceStatus::SUCCESS);
+        ASSERT_TRUE(result.all_converged());
+        ASSERT_EQ(result.points.size(), 1u);
+        EXPECT_NEAR(result.points[0].node_voltages.at(0), 1.0, 1e-12);
+        EXPECT_NEAR(solver.get_branch_current("V1").value(), -0.001, 1e-12);
+    }
+    ASSERT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
+    EXPECT_NEAR(solution.at(0), 2.0, 1e-12);
+    EXPECT_NEAR(solver.get_branch_current("V1").value(), -0.002, 1e-12);
+}
+
+TEST(TemperatureSweepBoundaries, AnEmptyRequestSucceedsWithoutLeavingAnOldCurrent) {
+    circuit::CircuitGraph graph;
+    graph.add_voltage_source("V1", "in", "0", 2.0);
+    graph.add_resistor("R1", "in", "0", 1000.0);
+    SimulationConfig config;
+    solvers::DCSolver solver(graph, config);
+    DenseVector solution;
+    SolverStats stats;
+    ASSERT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
+    ASSERT_TRUE(solver.get_branch_current("V1"));
+    TemperatureSweepResult result;
+    ASSERT_EQ(solver.solve_temp_sweep(result), ConvergenceStatus::SUCCESS);
+    EXPECT_TRUE(result.all_converged());
+    EXPECT_TRUE(result.points.empty());
+    EXPECT_FALSE(solver.get_branch_current("V1"));
+    solvers::TransientTemperatureSweepResult transient;
+    ASSERT_EQ(solvers::TransientSolver(graph, config).solve_temp_sweep(0, 1e-9, 1e-10, transient), ConvergenceStatus::SUCCESS);
+    EXPECT_TRUE(transient.all_converged());
+    EXPECT_TRUE(transient.points.empty());
+}
+
+TEST(TemperatureSweepBoundaries, RejectAnInvalidListBeforeSolvingEvenItsFirstPoint) {
+    circuit::CircuitGraph graph;
+    graph.add_voltage_source("V1", "in", "0", 2.0);
+    graph.add_resistor("R1", "in", "0", 1000.0);
+    SimulationConfig config;
+    config.temp_sweep.temperatures = {300.15};
+    TemperatureSweepResult dc;
+    solvers::TransientTemperatureSweepResult tran;
+    EXPECT_FALSE(dc.all_converged());
+    EXPECT_FALSE(tran.all_converged());
+    ASSERT_EQ(solvers::DCSolver(graph, config).solve_temp_sweep(dc), ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(solvers::TransientSolver(graph, config).solve_temp_sweep(0, 1e-9, 1e-10, tran), ConvergenceStatus::SUCCESS);
+    ASSERT_TRUE(dc.all_converged());
+    ASSERT_TRUE(tran.all_converged());
+    ASSERT_EQ(dc.points.size(), 1u);
+    ASSERT_EQ(tran.points.size(), 1u);
+    EXPECT_NEAR(dc.points[0].branch_currents.at(0), -0.002, 1e-12);
+    ASSERT_FALSE(tran.points[0].result.timepoints.empty());
+    EXPECT_NEAR(tran.points[0].result.timepoints.back().node_voltages.at(0), 2.0, 1e-12);
+
+    for (const auto& temperatures : std::vector<std::vector<Real>>{
+             {0.0}, {-1.0}, {300.15, std::numeric_limits<Real>::quiet_NaN()},
+             {300.15, std::numeric_limits<Real>::infinity()}}) {
+        config.temp_sweep.temperatures = temperatures;
+        solvers::DCSolver solver(graph, config);
+        DenseVector solution;
+        SolverStats stats;
+        ASSERT_EQ(solver.solve(solution, stats), ConvergenceStatus::SUCCESS);
+        ASSERT_EQ(solver.solve_temp_sweep(dc), ConvergenceStatus::NUMERICAL_ERROR);
+        EXPECT_FALSE(solver.get_branch_current("V1"));
+        EXPECT_FALSE(dc.all_converged());
+        EXPECT_TRUE(dc.points.empty());
+        EXPECT_EQ(dc.total_iterations, 0u);
+        int reads = 0;
+        config.read_at_temperature = [&](Real) { ++reads; return NetlistReading{}; };
+        solvers::TransientSolver transient(graph, config);
+        EXPECT_EQ(transient.solve_temp_sweep(0, 1e-9, 1e-10, tran), ConvergenceStatus::NUMERICAL_ERROR);
+        EXPECT_FALSE(tran.all_converged());
+        EXPECT_TRUE(tran.points.empty());
+        EXPECT_EQ(reads, 0);
+        config.read_at_temperature = {};
+    }
+}
+
+TEST(TemperatureSweepBoundaries, RestoreTheOriginalTemperatureOnExceptionAndAllowReuse) {
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string("t\nV1 in 0 2\nR1 in 0 1k TC1=0.01\n.end\n");
+    auto& config = parsed.config;
+    auto resistor = std::dynamic_pointer_cast<devices::Resistor>(parsed.circuit->get_device("R1"));
+    ASSERT_TRUE(resistor);
+    config.temperature = 300.15;
+    config.temp_sweep.temperatures = {350.15, 400.15};
+    bool fail = true;
+    config.read_at_temperature = [&](Real temp) {
+        if (fail && temp > 375) throw std::runtime_error("the second reading failed");
+        return NetlistReading{};
+    };
+    solvers::TransientSolver solver(*parsed.circuit, config);
+    solvers::TransientTemperatureSweepResult result;
+    EXPECT_THROW(solver.solve_temp_sweep(0, 1e-9, 1e-10, result), std::runtime_error);
+    ASSERT_EQ(result.points.size(), 1u);
+    EXPECT_EQ(result.points.front().result.status, ConvergenceStatus::SUCCESS);
+    EXPECT_FALSE(result.all_converged());
+    EXPECT_NEAR(resistor->resistance(), 1000, 1e-9);
+
+    fail = false;
+    ASSERT_EQ(solver.solve_temp_sweep(0, 1e-9, 1e-10, result), ConvergenceStatus::SUCCESS);
+    EXPECT_TRUE(result.all_converged());
+    ASSERT_EQ(result.points.size(), 2u);
+    // R(T) = 1000 (1 + 0.01 (T - 300.15)) ohm.
+    for (const auto& point : result.points) {
+        const auto resistance = 1000 * (1 + 0.01 * (point.temperature - 300.15));
+        ASSERT_FALSE(point.result.timepoints.empty());
+        EXPECT_NEAR(point.result.timepoints.back().branch_currents.at(0), -2 / resistance, 1e-12);
+    }
+    EXPECT_NEAR(resistor->resistance(), 1000, 1e-9);
+}
+
+TEST(DCBoundaryConditions, InvalidValuesInAListNeverReachTheSource) {
+    circuit::CircuitGraph graph;
+    graph.add_voltage_source("V1", "in", "0", 2.0);
+    graph.add_resistor("R1", "in", "0", 1000.0);
+    solvers::DCSolver solver(graph, {});
+    DCSweepConfig sweep;
+    sweep.source_name = "V1";
+    sweep.sweep_type = StepType::LIST;
+    DCSweepResult result;
+    for (Real invalid : {std::numeric_limits<Real>::quiet_NaN(), std::numeric_limits<Real>::infinity()}) {
+        sweep.list_values = {1.0, invalid};
+        EXPECT_EQ(solver.solve_sweep(sweep, result), ConvergenceStatus::NUMERICAL_ERROR);
+        EXPECT_FALSE(result.all_converged());
+        EXPECT_TRUE(result.points.empty());
+        EXPECT_FALSE(solver.get_branch_current("V1"));
+        EXPECT_DOUBLE_EQ(std::dynamic_pointer_cast<devices::VoltageSource>(graph.get_device("V1"))->dc_value(), 2.0);
+    }
+}
+
+TEST(DCBoundaryConditions, CheckTheGridBeforeConvertingItsSizeToAnInteger) {
+    DCSweepConfig sweep;
+    sweep.start_value = 2;
+    sweep.stop_value = 4;
+    sweep.step_value = 0;
+    EXPECT_EQ(sweep.values(), (std::vector<Real>{2}));
+    sweep.step_value = 1;
+    for (Real invalid : {std::numeric_limits<Real>::quiet_NaN(), std::numeric_limits<Real>::infinity()}) {
+        sweep.stop_value = invalid;
+        EXPECT_EQ(sweep.num_points(), 0u);
+        EXPECT_TRUE(sweep.values().empty());
+    }
+    sweep.start_value = -std::numeric_limits<Real>::max();
+    sweep.stop_value = std::numeric_limits<Real>::max();
+    EXPECT_THROW(sweep.values(), std::length_error);
 }
 
 class AnalysisDeckTest : public ::testing::Test {

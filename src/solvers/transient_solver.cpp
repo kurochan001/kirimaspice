@@ -1322,77 +1322,21 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
 // Transient temperature sweep implementation
 ConvergenceStatus TransientSolver::solve_temp_sweep(Real t_start, Real t_stop, Real timestep,
                                                       TransientTemperatureSweepResult& result) {
-    using namespace std::chrono;
-    auto start_time = high_resolution_clock::now();
-
-    // Preserve original temperature to restore after sweep
-    const Real original_temp = config_.temperature;
-
-    spdlog::info("Starting Transient Temperature Sweep: {} temperature points, t=[{}, {}], dt={}",
-                config_.temp_sweep.temperatures.size(), t_start, t_stop, timestep);
-
-    // Save original temperature to restore after sweep
-    const Real original_temperature = config_.temperature;
-
-    // Initialize result
     result.points.clear();
-    result.status = ConvergenceStatus::SUCCESS;
-
-    // Temperature sweep loop
-    for (std::size_t i = 0; i < config_.temp_sweep.temperatures.size(); ++i) {
-        Real temp = config_.temp_sweep.temperatures[i];
-
-        // Create a new configuration with the current temperature
-        SimulationConfig temp_config = config_;
-        temp_config.temperature = temp;
-        // Values of the netlist that read TEMPER are other ones there
+    result.status = ConvergenceStatus::NUMERICAL_ERROR;
+    result.status = run_temperature_sweep(circuit_, config_, [&](Real temp) {
+        // Values that read TEMPER need the netlist at this temperature.
         const auto netlist = config_.read_at_temperature ? config_.read_at_temperature(temp) : NetlistReading{};
-
-        spdlog::debug("Temperature Sweep: Point {}/{} T={:.2f}K ({:.2f}°C)",
-                     i + 1, config_.temp_sweep.temperatures.size(),
-                     temp, temp - 273.15);
-
-        // Create a new TransientSolver for this temperature
-        // (This ensures clean state for each temperature point)
-        TransientSolver temp_solver(netlist.circuit ? *netlist.circuit : circuit_, temp_config, execution_);
-
-        // Run transient analysis at this temperature
-        TransientResult tran_result = temp_solver.solve(t_start, t_stop, timestep);
-
-        // Store results
-        TransientTemperatureSweepPoint point;
-        point.temperature = temp;
-        point.result = std::move(tran_result);
-
-        result.points.push_back(std::move(point));
-
-        // Check convergence
-        if (tran_result.status != ConvergenceStatus::SUCCESS) {
-            spdlog::warn("Temperature Sweep: Transient analysis failed at T={:.2f}K ({:.2f}°C)",
-                        temp, temp - 273.15);
-            result.status = tran_result.status;
-            // Continue to next temperature (don't fail entire sweep)
+        TransientSolver solver(netlist.circuit ? *netlist.circuit : circuit_, config_, execution_);
+        auto transient = solver.solve(t_start, t_stop, timestep);
+        const auto status = transient.status;
+        result.points.push_back({temp, std::move(transient)});
+        if (status != ConvergenceStatus::SUCCESS) {
+            spdlog::warn("Temperature Sweep: Transient analysis failed at T={:.2f}K ({:.2f}°C)", temp, temp - 273.15);
         }
-
-        spdlog::debug("Temperature Sweep: Point {}/{} T={:.2f}K completed",
-                     i + 1, config_.temp_sweep.temperatures.size(), temp);
-    }
-
-    // Restore original temperature to avoid polluting subsequent analyses
-    apply_temperature_to_devices(circuit_, original_temperature);
-    spdlog::debug("Temperature Sweep: Restored original temperature {:.2f}K ({:.2f}°C)",
-                 original_temperature, original_temperature - 273.15);
-
-    auto end_time = high_resolution_clock::now();
-    std::chrono::duration<Real> elapsed = end_time - start_time;
-
-    spdlog::info("Transient Temperature Sweep completed: {} points ({:.3f} ms)",
-                result.points.size(), elapsed.count() * 1000.0);
-
-    // Restore device temperatures to original value to avoid contaminating subsequent analyses
-    apply_temperature_to_devices(circuit_, original_temp);
-
-    return result.all_converged() ? ConvergenceStatus::SUCCESS : result.status;
+        return status;
+    });
+    return result.status;
 }
 
 } // namespace kirimaspice::solvers

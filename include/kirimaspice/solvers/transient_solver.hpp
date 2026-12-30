@@ -6,6 +6,7 @@
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/core/matrix_types.hpp"
 #include "kirimaspice/solvers/convergence_checker.hpp"
 #include "kirimaspice/solvers/isparse_solver.hpp"
 #include "kirimaspice/solvers/solver_factory.hpp"
@@ -99,14 +100,11 @@ struct TransientTemperatureSweepPoint {
 /// Collection of transient results at multiple temperatures
 struct TransientTemperatureSweepResult {
     std::vector<TransientTemperatureSweepPoint> points;  ///< Results at each temperature
-    ConvergenceStatus status;                            ///< Overall status
+    ConvergenceStatus status = ConvergenceStatus::NUMERICAL_ERROR;
 
     /// Check if all temperature points converged successfully
     bool all_converged() const {
-        return std::all_of(points.begin(), points.end(),
-            [](const TransientTemperatureSweepPoint& p) {
-                return p.result.status == ConvergenceStatus::SUCCESS;
-            });
+        return sweep_converged(status, points, [](const auto& point) { return point.result.status; });
     }
 };
 

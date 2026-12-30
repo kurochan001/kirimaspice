@@ -4,6 +4,8 @@
 // src/solvers/temperature_utils.cpp
 #include "kirimaspice/solvers/temperature_utils.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/core/constants.hpp"
+#include <spdlog/spdlog.h>
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
 #include <algorithm>
@@ -25,6 +27,34 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
             throw devices::DeviceEvaluationError(device->name() + ": " + e.what());
         }
     }
+}
+
+ConvergenceStatus run_temperature_sweep(const circuit::CircuitGraph& circuit, SimulationConfig& config,
+                                        const std::function<ConvergenceStatus(Real)>& solve_point) {
+    const auto& values = config.temp_sweep.temperatures;
+    if (values.empty()) return ConvergenceStatus::SUCCESS;
+    if (!std::ranges::all_of(values, core::valid_kelvin)) {
+        spdlog::error("Temperature sweep needs finite temperatures above absolute zero");
+        return ConvergenceStatus::NUMERICAL_ERROR;
+    }
+    const Real original = config.temperature;
+    const auto restore = [&] {
+        config.temperature = original;
+        apply_temperature_to_devices(circuit, original, config.gmin);
+    };
+    auto status = ConvergenceStatus::SUCCESS;
+    try {
+        for (const auto kelvin : values) {
+            config.temperature = kelvin;
+            const auto point = solve_point(kelvin);
+            if (point != ConvergenceStatus::SUCCESS) status = point;
+        }
+    } catch (...) {
+        restore();
+        throw;
+    }
+    restore();
+    return status;
 }
 
 }  // namespace kirimaspice::solvers

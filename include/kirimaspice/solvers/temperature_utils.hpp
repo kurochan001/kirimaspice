@@ -12,6 +12,7 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include <functional>
 #include <optional>
 
 namespace kirimaspice::circuit {
@@ -30,5 +31,10 @@ void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real tem
 /// from .OPTIONS GMIN (Device::set_junction_gmin).
 void apply_temperature_to_devices(const circuit::CircuitGraph& circuit, Real temp_K,
                                   std::optional<Real> junction_gmin);
+
+/// Validate all points before the first evaluation and restore the circuit
+/// temperature even when evaluation throws.
+ConvergenceStatus run_temperature_sweep(const circuit::CircuitGraph& circuit, SimulationConfig& config,
+                                        const std::function<ConvergenceStatus(Real)>& solve_point);
 
 }  // namespace kirimaspice::solvers

@@ -172,16 +172,22 @@ struct DCSweepPoint {
     std::shared_ptr<const std::map<std::string, Real>> parameters{};
 };
 
+/// Interrupted runs must fail even if every point collected so far
+/// succeeded. An empty temperature list is a successful no-op.
+inline bool sweep_converged(ConvergenceStatus status, const auto& points, auto point_status) {
+    return status == ConvergenceStatus::SUCCESS &&
+           std::ranges::all_of(points, [](auto value) { return value == ConvergenceStatus::SUCCESS; }, point_status);
+}
+
 /// DC sweep analysis results
 struct DCSweepResult {
     std::vector<DCSweepPoint> points;  ///< All sweep points
-    ConvergenceStatus status;          ///< Overall convergence status
-    std::uint64_t total_iterations;    ///< Total iterations across all points
+    ConvergenceStatus status = ConvergenceStatus::NUMERICAL_ERROR;
+    std::uint64_t total_iterations = 0;    ///< Total iterations across all points
 
     /// Check if all points converged
     bool all_converged() const {
-        return std::all_of(points.begin(), points.end(),
-            [](const DCSweepPoint& p) { return p.status == ConvergenceStatus::SUCCESS; });
+        return !points.empty() && sweep_converged(status, points, &DCSweepPoint::status);
     }
 };
 
@@ -202,13 +208,12 @@ struct TemperatureSweepPoint {
 /// Contains results for each temperature point from .TEMP directive
 struct TemperatureSweepResult {
     std::vector<TemperatureSweepPoint> points;  ///< All temperature points
-    ConvergenceStatus status;                   ///< Overall convergence status
-    std::uint64_t total_iterations;             ///< Total iterations across all temperatures
+    ConvergenceStatus status = ConvergenceStatus::NUMERICAL_ERROR;
+    std::uint64_t total_iterations = 0;             ///< Total iterations across all temperatures
 
     /// Check if all temperature points converged
     bool all_converged() const {
-        return std::all_of(points.begin(), points.end(),
-            [](const TemperatureSweepPoint& p) { return p.status == ConvergenceStatus::SUCCESS; });
+        return sweep_converged(status, points, &TemperatureSweepPoint::status);
     }
 };
 
