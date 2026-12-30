@@ -416,9 +416,8 @@ commit.
   `device_utils::capacitor_companion`** (S): the inductors through its
   dual, `inductor_companion`, so that the companion of each method is
   written once.
-- [x] **Compiler warnings** (S): none left in kirimaspice's own sources
-  with GCC 15.2.0 and clang 20.1.8 on Linux and with GCC 16.2.0 on macOS;
-  clang on macOS is not confirmed
+- [x] **Compiler warnings** (S). No warnings in kirimaspice's own sources
+  with GCC 15.2.0 and Clang 20.1.8 on Linux or GCC 16.2.0 and Clang 23.1.4 on macOS
   ([source code](KNOWN_ISSUES.md#source-code)).
 - [x] **Comments in Japanese** to English (S): in `src/`, `include/`,
   `tests/` and `CMakeLists.txt`.

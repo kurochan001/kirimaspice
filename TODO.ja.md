@@ -316,8 +316,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **コンデンサ、インダクタ、相互インダクタンスに `device_utils::capacitor_companion` を通す**（S）。
   インダクタと相互インダクタンスは、その双対の `inductor_companion` を通します。各積分法のコンパニオンの式は
   1 か所になりました。
-- [x] **コンパイラの警告**（S）。Linux の GCC 15.2.0 と clang 20.1.8 でも、macOS の GCC 16.2.0 でも、
-  kirimaspice 自身のソースに残っていません。macOS の clang では確かめていません
+- [x] **コンパイラの警告**（S）。Linux の GCC 15.2.0 と Clang 20.1.8、macOS の GCC 16.2.0 と
+  Clang 23.1.4 で、kirimaspice 自身のソースに警告は出ませんでした
   （[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
 - [x] **日本語のコメントを英語にする**（S）。`src/`、`include/`、`tests/`、`CMakeLists.txt` の分です。
 - [x] **補助のディレクトリを 1 つにする**（S）。`utils/` を `util/` に入れました。

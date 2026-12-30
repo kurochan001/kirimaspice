@@ -659,12 +659,12 @@ says otherwise.
 
 Counted on 2026-12-06 at commit `60c52d5`, where no other date is given.
 
-- **Compiler warnings.** With GCC 15.2.0 and with clang 20.1.8 on Linux
-  x86-64 (counted on 2026-11-29), and with GCC 16.2.0 on macOS arm64, the
-  library and the program build without a warning in kirimaspice's own
-  sources. Before, GCC gave them at 125 places and clang at 138 on Linux,
-  and GCC 16.2.0 at 150 on macOS (2026-11-21). Clang on macOS is not
-  confirmed: build with it and count the `warning:` lines under `src/` and
-  `include/`. The warning flags are set for the library; `src/main.cpp`,
+- **Compiler warnings.** On 2026-12-30, separate clean Release builds of
+  `a37065ef` on macOS arm64 with GCC 16.2.0 and Clang 23.1.4 gave no warnings
+  in `src/` or `include/`. Boost still gave warnings. On Linux x86-64,
+  GCC 15.2.0 and Clang 20.1.8 gave no warnings in the project's own sources
+  on 2026-11-29. On 2026-11-21 there were warnings at 125 places with GCC and
+  138 with Clang on Linux, and at 150 with GCC on macOS. The library uses
+  `-Wall -Wextra -Wpedantic`. The program entry point (`src/main.cpp`),
   the C interface (`src/solvers/transient_c.cpp`) and the tests are
   compiled without them.
