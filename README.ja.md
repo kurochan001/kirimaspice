@@ -88,10 +88,10 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 | 2 | [SCR・TRIAC の動作点](docs/notes/status-plan.ja.md#devices) | 完了。保持電流を下回る場合の式を追加し、解を受け入れるときにラッチを確定する。 |
 | 3 | [過渡解析の性能](docs/notes/status-plan.ja.md#performance) | 調査完了。積分係数を共有すると BSIM4 リングと RC ラダーが遅くなったため、現行の実装を維持。 |
 | 4 | [大きなファイルの分割](docs/notes/status-plan.ja.md#files) | 完了。5本を責務ごとに分け、テストと代表回路の出力が一致することを確認。 |
-| 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | macOS arm64 で M0〜M3 の分圧回路の 1.65 V とダイオードの DC 掃引を検証済み。 |
+| 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | macOS arm64 と Linux x86-64 で M0〜M3 の分圧回路の 1.65 V とダイオードの DC 掃引を検証済み。 |
 | 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | 周期が既知の外部駆動回路で、1周期の始点と終点の状態が一致する解を求める。 |
 | 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | [任意のアーカイブ出力](docs/notes/hdf5-output.ja.md)で波形を倍精度で保存し、必要な区間を読み出す。 |
-| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | macOS arm64 で AC・過渡解析と混在解析での状態復元を検証済み。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルで ngspice 47 と照合済み。 |
+| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | macOS arm64 と Linux x86-64 で AC・過渡解析と混在解析での状態復元を検証済み。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルを両方で ngspice 47 と照合済み。 |
 
 ## 扱えるもの
 

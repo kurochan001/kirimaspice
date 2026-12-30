@@ -16,10 +16,10 @@ OSDI の段階を終えても Status の残り件数は変わりません。
 | 2 | [SCR・TRIAC の動作点](#devices) | 完了。遷移領域を設け、解を受け入れるときにラッチを確定。 | 4 |
 | 3 | [過渡解析の性能](#performance) | 調査完了。試作は採用基準を満たさず。 | 3 |
 | 4 | [大きなファイルの分割](#files) | 完了。5本を分割。 | 2 |
-| 5 | [OSDI の単独試験と DC 解析](#osdi-dc)（別管理） | macOS arm64 で M0〜M3 を検証済み | 2 |
+| 5 | [OSDI の単独試験と DC 解析](#osdi-dc)（別管理） | macOS arm64 と Linux x86-64 で M0〜M3 を検証済み | 2 |
 | 6 | [周期定常解析（PSS）](#pss) | 完了。周期を指定する解析と検証済み波形の保存 | 1 |
 | 7 | [HDF5 出力](#hdf5) | 完了。任意の出力に採用し、既定では無効 | 0 |
-| 8 | [OSDI の対応拡大](#osdi-more)（別管理） | macOS arm64 で M4〜M7 を検証済み | 0 |
+| 8 | [OSDI の対応拡大](#osdi-more)（別管理） | macOS arm64 と Linux x86-64 で M4〜M7 を検証済み | 0 |
 
 残り件数は新規項目が増えない場合の見込みです。[既知の問題](../../KNOWN_ISSUES.ja.md)は別に管理します。
 着手順は提案です。仕様、採用基準、依存関係の承認は項目ごとに行います。
@@ -149,9 +149,8 @@ raw の日付を除き分割前と一致しました。サブ回路、DC 掃引�
 
 ## 5　OSDI で最初の DC 回路を解く（別管理）
 
-**macOS arm64 で検証済み**　[OSDI 0.5 の分圧回路](verilog-a-osdi-plan.ja.md#run)で
+**macOS arm64 と Linux x86-64 で検証済み**　[OSDI 0.5 の分圧回路](verilog-a-osdi-plan.ja.md#run)で
 1.65 V と −1.65 mA を再現し、ダイオードの DC 掃引は 2 温度で解析式と一致しました。
-Linux での確認は残っています。
 
 <a id="pss"></a>
 
@@ -187,9 +186,9 @@ Linux での確認は残っています。
 
 ## 8　OSDI の対応を解析ごとに広げる（別管理）
 
-[OSDI 計画](verilog-a-osdi-plan.ja.md)の M4 と M5 は macOS arm64 で AC 利得、過渡解析、棄却時の復元の試験に合格しました。
+[OSDI 計画](verilog-a-osdi-plan.ja.md)の M4 と M5 は macOS arm64 と Linux x86-64 で AC 利得、過渡解析、棄却時の復元の試験に合格しました。
 M6 は電荷モデルを使った固定刻みの C++ セッションで、巻き戻し後の再実行が連続実行とビット単位で一致しました。
-M7 は BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルで ngspice 47 との比較に合格しました。
+M7 は BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルで、macOS arm64 と Linux x86-64 の両方で ngspice 47 との比較に合格しました。
 
 ## 完了を記録する手順
 

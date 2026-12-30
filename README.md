@@ -97,10 +97,10 @@ Issues affecting existing simulation results come first. The proposed order comb
 | 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Done. The model covers currents below the holding current and commits the latch on acceptance. |
 | 3 | [Transient performance](docs/notes/status-plan.md#performance) | Investigation complete. Sharing charge integration coefficients slowed the BSIM4 ring and the RC ladder. |
 | 4 | [Split large files](docs/notes/status-plan.md#files) | Done. Five files were split by responsibility. Tests and representative circuit outputs agree. |
-| 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | M0–M3 verified on macOS arm64, including a 1.65 V divider and a diode DC sweep. |
+| 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | M0–M3 verified on macOS arm64 and Linux x86-64, including a 1.65 V divider and a diode DC sweep. |
 | 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | Find a state that repeats after one period in a driven circuit with a known period. |
 | 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | [Optional archives](docs/notes/hdf5-output.md) preserve double precision and support partial reads. |
-| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | AC, transient and session rollback tests passed on macOS arm64. BSIM-CMG 112.1.0 matched ngspice 47 in DC, AC, transient and noise spectrum tests. |
+| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | AC, transient and session rollback tests passed on macOS arm64 and Linux x86-64. BSIM-CMG 112.1.0 matched ngspice 47 in DC, AC, transient and noise spectrum tests on both platforms. |
 
 ## What it handles
 

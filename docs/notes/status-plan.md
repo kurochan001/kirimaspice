@@ -16,10 +16,10 @@ Its two entries below show scheduling only. Neither changes the number of open S
 | 2 | [SCR and TRIAC operating points](#devices) | Done. The transition covers the gap and the latch commits on acceptance. | 4 |
 | 3 | [Transient performance](#performance) | Done. The prototype missed the timing criteria. | 3 |
 | 4 | [Large files](#files) | Done. All five files were split. | 2 |
-| 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 verified on macOS arm64 | 2 |
+| 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 verified on macOS arm64 and Linux x86-64 | 2 |
 | 6 | [Periodic steady-state analysis (PSS)](#pss) | Done. Known drive period and verified waveform output. | 1 |
 | 7 | [HDF5 output](#hdf5) | Done. Optional waveform archives, disabled by default. | 0 |
-| 8 | [Extend OSDI support](#osdi-more) (separate) | M4–M7 verified on macOS arm64 | 0 |
+| 8 | [Extend OSDI support](#osdi-more) (separate) | M4–M7 verified on macOS arm64 and Linux x86-64 | 0 |
 
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
@@ -159,9 +159,9 @@ measurements, transmission lines, SCR phase control, fixed and adaptive rings an
 
 ## 5. Solve a first DC circuit with OSDI (tracked separately)
 
-**Verified on macOS arm64.** The [OSDI 0.5 divider](verilog-a-osdi-plan.md#run)
+**Verified on macOS arm64 and Linux x86-64.** The [OSDI 0.5 divider](verilog-a-osdi-plan.md#run)
 gave 1.65 V and −1.65 mA. The diode sweep passed the analytic checks
-at two temperatures. Linux testing is pending.
+at two temperatures.
 
 <a id="pss"></a>
 
@@ -200,9 +200,9 @@ protection of existing files.
 
 ## 8. Extend OSDI support by analysis (tracked separately)
 
-[M4 and M5](verilog-a-osdi-plan.md) passed the AC gain, transient and step rejection tests on macOS arm64.
+[M4 and M5](verilog-a-osdi-plan.md) passed the AC gain, transient and step rejection tests on macOS arm64 and Linux x86-64.
 M6 reproduced the continuous run bit for bit after rollback in fixed-step C++ sessions with charge models.
-M7 passed DC, AC, transient and noise spectrum comparisons for BSIM-CMG 112.1.0 with ngspice 47.
+M7 passed DC, AC, transient and noise spectrum comparisons for BSIM-CMG 112.1.0 with ngspice 47 on macOS arm64 and Linux x86-64.
 
 ## Record completion
 
