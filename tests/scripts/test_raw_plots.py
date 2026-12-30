@@ -18,7 +18,7 @@ BINARY = None
 
 
 def plots(path):
-    """[(name of the plot, {variable: (quantity, values)})] of a raw file of real numbers"""
+    """Read real and complex plots in order, with each variable's quantity and values."""
     data, at, found = path.read_bytes(), 0, []
     while data[at:].strip():
         end = min(k for k in (data.find(mark, at) for mark in (b"\nBinary:\n", b"\nValues:\n")) if k >= 0)
@@ -27,13 +27,20 @@ def plots(path):
         names = [line.split("\t")[1:4] for line in variables.splitlines()]
         points, width = int(fields["No. Points"]), len(names)
         binary, at = data[end:].startswith(b"\nBinary:\n"), end + 9
+        pairs = "complex" in fields["Flags"].split()
         if binary:
-            values = struct.unpack(f"={points * width}d", data[at:at + 8 * points * width])
-            at += 8 * points * width
+            count = points * width * (2 if pairs else 1)
+            values = struct.unpack_from(f"={count}d", data, at)
+            if pairs:
+                values = list(map(complex, values[::2], values[1::2]))
+            at += 8 * count
         else:
             stop = data.find(b"\nTitle: ", at)
             words = data[at:stop if stop >= 0 else len(data)].split()
-            values = [float(word) for k, word in enumerate(words) if k % (width + 1)]  # Without the numbers of the points
+            if len(words) != points * (width + 1):
+                raise ValueError("Unexpected ASCII raw point count")
+            samples = [word for k, word in enumerate(words) if k % (width + 1)]
+            values = [complex(*map(float, word.split(b","))) if pairs else float(word) for word in samples]
             at = stop + 1 if stop >= 0 else len(data)
         found.append((fields["Plotname"], {name: (quantity, list(values[k::width])) for k, (_, name, quantity) in enumerate(names)}))
     return found
@@ -93,6 +100,34 @@ class RawPlots(unittest.TestCase):
                     self.assertAlmostEqual(math.hypot(first, second) / whole, 1, delta=1e-12)
             for _, signals in found[1::2]:
                 self.assertIn("v(inoise_total_r2_thermal)", signals)
+
+    def test_ac_phasors_and_selection_between_real_plots(self):
+        cutoff = 1 / (2 * math.pi * 1e-3)
+        circuit = ("AC response\nV1 in 0 DC 0 AC 1\nR1 in out 1k\nC1 out 0 1u\n"
+                   ".save v(out) i(V1)\n.control\nop\n"
+                   f"ac lin 3 {0.5 * cutoff} {1.5 * cutoff}\n"
+                   "tran 1u 2u\nac lin 1 1k 1k\n.endc\n.end\n")
+        for found in self.both(circuit):
+            self.assertEqual([title for title, _ in found],
+                             ["DC Operating Point", "AC Analysis", "Transient Analysis", "AC Analysis"])
+            self.assertEqual(found[2][1]["time"][1], [0.0, 1e-6, 2e-6])
+            for i, grid in ((1, [0.5 * cutoff, cutoff, 1.5 * cutoff]), (3, [1e3])):
+                columns = found[i][1]
+                self.assertEqual({k: q for k, (q, _) in columns.items()},
+                                 {"frequency": "frequency", "v(out)": "voltage", "i(v1)": "current"})
+                for k, f in enumerate(grid):
+                    frequency = columns["frequency"][1][k]
+                    self.assertIsInstance(frequency, complex)
+                    self.assertEqual(frequency.imag, 0)
+                    self.assertAlmostEqual(frequency.real, f, delta=1e-9)
+                    voltage = 1 / (1 + 1j * f / cutoff)
+                    self.assertAlmostEqual(columns["v(out)"][1][k], voltage, delta=1e-10)
+                    self.assertAlmostEqual(columns["i(v1)"][1][k], (voltage - 1) / 1000, delta=1e-13)
+
+    def test_ac_frequency_alone(self):
+        deck = "Scale only\nV1 in 0 AC 1\nR1 in 0 1k\n.save none\n.ac lin 2 5 10\n.end\n"
+        for found in self.both(deck):
+            self.assertEqual(found, [("AC Analysis", {"frequency": ("frequency", [5 + 0j, 10 + 0j])})])
 
     def test_integrate_thermal_and_flicker_power_separately(self):
         # Unity gain. A 1 mA bias through 1 kOhm gives an independent

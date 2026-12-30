@@ -20,6 +20,8 @@ import sys
 import tempfile
 import unittest
 
+from test_raw_plots import plots as raw_plots
+
 BINARY = None
 COPIES = 3
 
@@ -193,15 +195,8 @@ INNER = ".subckt inner p n\nR1 p x 200\nD1 x n dm\nV1 x y 0.1\nF1 p n V1 0.1\nR2
 
 def read_raw(path):
     """The plots of an ASCII raw file, {plot name: {vector: [values]}}"""
-    plots = {}
-    for part in path.read_text().split("Title:")[1:]:
-        header, values = part.split("\nValues:")
-        header, variables = header.split("\nVariables:")
-        names = [line.split()[1].lower() for line in variables.splitlines() if line.strip()]
-        words, width = values.split(), len(names) + 1  # each point is its index and the values
-        plots[header.split("Plotname:")[1].splitlines()[0].strip()] = {
-            name: [float(word) for word in words[k::width]] for k, name in enumerate(names, 1)}
-    return plots
+    return {title: {name.lower(): values for name, (_, values) in columns.items()}
+            for title, columns in raw_plots(path)}
 
 
 def run_deck(text):

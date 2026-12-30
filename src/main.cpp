@@ -682,7 +682,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     // The plot that an analysis adds to the binary raw file
     const auto next_plot = [&](Kind kind) {
-        const bool has_plot = raw_binary_output_file && (kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::NOISE);
+        const bool has_plot = raw_binary_output_file &&
+            (kind == Kind::OP || kind == Kind::DC || kind == Kind::TRAN || kind == Kind::AC || kind == Kind::NOISE);
         return has_plot ? std::optional(raw_binary_plots) : std::nullopt;
     };
 
@@ -894,6 +895,17 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         }
     };
 
+    // Keep a single append order for all plots, including complex AC sweeps
+    // and the two real plots of a noise analysis.
+    const auto append_raw_plot = [&](const output::RawPlotKind& kind, const output::DataTable& table) {
+        const auto add = [&](const std::string& path, bool ascii, bool append) {
+            DataFileRequest to{.form = DataFileRequest::Form::RAW, .append = append, .ascii = ascii};
+            output::write_raw_plot(path, to, "kirimaspice " + kind.name, kind, table);
+        };
+        if (raw_output_file) add(*raw_output_file, true, std::exchange(raw_append_mode, true));
+        if (raw_binary_output_file) add(*raw_binary_output_file, false, raw_binary_plots++ > 0);
+    };
+
     // The plots of such results in the files of --raw-out and --raw-binary-out
     const auto add_named_plots = [&](const AnalysisRequest& request, const solvers::RequestedAnalysis& result) {
         if (!raw_output_file && !raw_binary_output_file && !files.hdf5) return;
@@ -903,12 +915,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             const auto scale = named_scale(plots[k], titles.at(k));
             output::DataTable table{scale.name, scale.values, {}};
             for (const auto& name : plots[k].names()) table.columns.push_back(named_column(*plots[k].find(name)));
-            const auto add = [&](const std::string& path, bool ascii, bool append) {
-                DataFileRequest to{.form = DataFileRequest::Form::RAW, .append = append, .ascii = ascii};
-                output::write_raw_plot(path, to, "kirimaspice " + titles[k], scale.raw, table);
-            };
-            if (raw_output_file) add(*raw_output_file, true, std::exchange(raw_append_mode, true));
-            if (raw_binary_output_file) add(*raw_binary_output_file, false, raw_binary_plots++ > 0);
+            append_raw_plot(scale.raw, table);
             if (files.hdf5) files.hdf5->noise(scale.raw, table);
         }
     };
@@ -1099,11 +1106,20 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                         measure::ac_measures(measures, *circuit, result, measure_names, request.waveforms));
         FileScale frequencies{"frequency", {}, {solvers::plot_title(Kind::AC), "frequency", "frequency", true}};
         for (const auto& point : result.frequency_points) frequencies.values.push_back(point.frequency);
-        write_data_files(request.data_files, request.waveforms, files, *circuit, saved_for(request), frequencies, [&](const std::string& signal) {
+        const auto saved = saved_for(request);
+        const auto column_of = [&](const std::string& signal) {
             return small_signal_column(
                 solvers::read_analysis_signal("AC", signal, *circuit, config, &result.operating_point, request.waveforms),
                 result.frequency_points.size(), [&](std::size_t k) -> const auto& { return result.frequency_points[k].solution; });
-        });
+        };
+        write_data_files(request.data_files, request.waveforms, files, *circuit, saved, frequencies, column_of);
+        if (raw_output_file || raw_binary_output_file) {
+            output::DataTable table{frequencies.name, std::move(frequencies.values), {}};
+            for (const auto& signal : kept_signals({"all"}, saved, true)) {
+                table.columns.push_back(column_of(signal));
+            }
+            append_raw_plot(frequencies.raw, table);
+        }
         if (last) {
             spdlog::info("Writing AC results to CSV: {}", files.ac_csv);
             if (files.hdf5) files.hdf5->check_other_path(files.ac_csv);
@@ -1111,6 +1127,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             writer.write(result, circuit->title());
             spdlog::info("AC CSV file written successfully");
         }
+        if (control && !request.derived) control->complete(result.frequency_points.size());
         return true;
     };
 
@@ -1226,7 +1243,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return false;
         }();
         if (!success) return kExitAnalysisFailed;
-        if (control && own && request.kind != Kind::OP && request.kind != Kind::DC && request.kind != Kind::TRAN) control->complete();
+        if (control && own && request.kind != Kind::OP && request.kind != Kind::DC &&
+            request.kind != Kind::TRAN && request.kind != Kind::AC) control->complete();
         if (!request.measures.empty()) {
             const auto title = "Measurements for " + solvers::plot_title(request.kind);
             const auto results = measure::command_measures(request.measures, measure_names, request.waveforms);
