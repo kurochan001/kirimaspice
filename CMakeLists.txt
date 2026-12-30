@@ -289,6 +289,9 @@ add_library(kirimaspice_lib STATIC
     src/parser/current_probes.cpp  # 0 V sources that read the currents of elements
     src/parser/definitions.cpp
     src/parser/directives.cpp
+    src/parser/optimization_directives.cpp
+    src/parser/option_directives.cpp
+    src/parser/output_directives.cpp
     src/parser/element_words.cpp  # Which words of a line are its nodes and its model
     src/parser/elements.cpp
     src/parser/given_values.cpp  # Values in place of those of the netlist (--set)
