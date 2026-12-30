@@ -62,13 +62,13 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Development roadmap](#development-roadmap) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-29, `60f1a7ae` passed all 2,555 CTest tests on macOS.
+On 2026-12-30, `7f187da7` passed all 2,575 CTest tests on macOS.
 Regular Ubuntu CI skips the one test that runs ngspice because those jobs omit ngspice.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64, GCC 16.2.0, ngspice 47 (`60f1a7ae`, local) | 2,555 | 2,555 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC or Clang, per job ([`60f1a7ae`](https://github.com/kurochan001/kirimaspice/actions/runs/52329748268)) | 2,555 | 2,554 | 0 | 1 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`7f187da7`, local) | 2,575 | 2,575 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([`7f187da7`](https://github.com/kurochan001/kirimaspice/actions/runs/52738076096)) | 2,575 | 2,574 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.5](https://github.com/kurochan001/kirimaspice/actions/runs/52318526316)) | 2,554 | 2,553 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)) | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC, ngspice 42 ([v0.0.3, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)) | 2,424 | 2,424 | 0 | 0 | 0 |
