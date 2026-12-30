@@ -82,7 +82,7 @@ struct OutputFiles {
     std::optional<std::string> output_base;  // -o, before stripping the extension
     std::string ac_csv;
     std::string disto_csv;
-    std::string touchstone;  // without its extension, .s<ports>p
+    std::string touchstone;
     std::string suffix;      // for the files of wrdata and write
     std::optional<std::string> raw;
     std::optional<std::string> raw_binary;
@@ -93,6 +93,7 @@ struct OutputFiles {
     std::shared_ptr<std::map<std::filesystem::path, std::size_t>> begun = {};
     std::shared_ptr<output::RunResult> result = {};  // of --result
     output::Hdf5Writer* hdf5 = nullptr;
+    const output::OutputPaths* reserved = nullptr;  // for commands of this run
 };
 
 // The signals with `all` written out
@@ -216,11 +217,9 @@ static output::DataTable::Column named_column(const ComputedWaveform& result) {
 static std::optional<std::string> refused_file(const std::string& path, const OutputFiles& files) {
     if (files.hdf5) files.hdf5->check_other_path(path);
     if (const auto why = output::refused_data_file(path, files.netlist)) return why;
-    const auto place = output::output_path(path);
-    for (const auto& [option, own] : {std::pair{"--raw-out", files.raw}, {"--raw-binary-out", files.raw_binary}}) {
-        if (own && output::same_file(output::output_path(*own), place)) return fmt::format("it is the file of {}", option);
+    if (files.reserved) {
+        if (const auto other = files.reserved->owner(output::output_path(path))) return "it is the file of " + *other;
     }
-    if (files.result && output::same_file(output::output_path(files.result->path()), place)) return "it is the file of --result";
     return std::nullopt;
 }
 
@@ -1138,8 +1137,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         if (!last) return true;
         using output::TouchstoneWriter;
         const auto& sparam = std::get<SParameterResult>(computed.values);
-        const std::string path =
-            files.touchstone + TouchstoneWriter::get_extension(static_cast<std::uint32_t>(sparam.ports.size()));
+        const auto& path = files.touchstone;
         if (files.hdf5) files.hdf5->check_other_path(path);
         if (!TouchstoneWriter::write(path, sparam, TouchstoneWriter::Format::RI)) {
             throw output::OutputFileError("Failed to write " + path);
@@ -1522,9 +1520,13 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
         parser::NetlistParser parser;
         if (osdi) parser.open_trusted_osdi(*osdi);
         parser.set_given_values(given);
-        if (asked.result || control) parser.on_file_read([&](const std::string& path, const std::string& sha256) {
+        output::OutputPaths paths(netlist_file, raw_output_file, raw_binary_output_file,
+                                  asked.result ? std::optional(asked.result->path()) : std::nullopt);
+        if (osdi) paths.add_input("--osdi", *osdi);
+        parser.on_file_read([&](const std::string& path, const std::string& sha256) {
             if (asked.result) asked.result->read(path, sha256);
             if (control) control->read(path, sha256);
+            paths.add_input("included file", path);
         });
         auto parse_result = parser.parse_file(netlist_file);
 
@@ -1551,9 +1553,6 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
             }
         }
         const std::string base = output::path_stem(output_base ? *output_base : netlist_file);
-        output::OutputPaths paths(netlist_file, raw_output_file, raw_binary_output_file,
-                                  asked.result ? std::optional(asked.result->path()) : std::nullopt);
-        paths.add("--osdi", osdi);
         for (const auto& reading : parse_result.config.control_sweeps.before_reset) {
             paths.check_sweep(*reading.config, base, wav_output_file, step_name, step_values);
         }
@@ -1639,7 +1638,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
 
                 // These repeat the analyses of the netlist's lines, not the
                 // commands of a .CONTROL block with their alterations
-                const bool monte_carlo = config.directives_read.count(".MC") || config.directives_read.count(".MONTECARLO");
+                const bool monte_carlo = output::requests_monte_carlo(config);
                 for (const auto& [directive, asked] : {std::pair{".MC", monte_carlo}, {".WCASE", config.wcase.enabled},
                                                        {".OPTIMIZE", config.optimizer.enabled}}) {
                     if (first_step && asked && config.control_block) {
@@ -1687,17 +1686,12 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                         if (asked.result) asked.result->at(step, temp);
                         if (control) control->at(step, temp);
                     }
-                    // The AC CSV is <base>_ac.csv, <base> being the -o path or the
-                    // netlist path without the extension of its last component
-                    // and the Touchstone file <base>.s2p for two ports;
-                    // that of .DISTO is <base>_disto.csv
                     // Reading a step again can change the active analyses and temperatures.
-                    paths.check_run(config, base, wav_output_file, suffix);
-                    const std::string ac_csv = *output::with_suffix(base + "_ac.csv", suffix);
-                    const std::string disto_csv = *output::with_suffix(base + "_disto.csv", suffix);
-                    const OutputFiles files{netlist_file, std::nullopt, ac_csv, disto_csv, base + suffix, suffix,
-                                            raw_output_file, raw_binary_output_file, output::with_suffix(wav_output_file, suffix),
-                                            asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files, asked.result, asked.hdf5};
+                    const auto reserved = paths.for_run(config, base, wav_output_file, suffix);
+                    const OutputFiles files{netlist_file, std::nullopt, reserved.ac_csv, reserved.disto_csv, reserved.touchstone, suffix,
+                                            raw_output_file, raw_binary_output_file, reserved.wav,
+                                            asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files, asked.result, asked.hdf5,
+                                            &reserved};
                     if (files.hdf5 && files.wav) files.hdf5->check_other_path(*files.wav);
                     if (reading == 0) write_text_files(first_files, files);
                     // Values that read TEMPER belong to the first temperature
@@ -1721,7 +1715,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     if (step_value) request.parameters[step_name] = *step_value;
                     int failure = 0;
                     if (monte_carlo) {
-                        const auto csv = *output::with_suffix(base + "_mc.csv", suffix);
+                        const auto& csv = reserved.mc_csv;
                         if (files.hdf5) files.hdf5->check_other_path(csv);
                         failure = run_monte_carlo(request, config.monte_carlo, csv);
                     }

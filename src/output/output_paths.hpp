@@ -5,12 +5,14 @@
 
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/output/output_error.hpp"
+#include "kirimaspice/output/touchstone_writer.hpp"
 
 #include <fmt/format.h>
 
 #include <charconv>
 #include <filesystem>
 #include <limits>
+#include <map>
 #include <optional>
 #include <string>
 #include <utility>
@@ -82,51 +84,95 @@ inline bool same_file(const std::filesystem::path& left, const std::filesystem::
     return left == right || std::filesystem::equivalent(left, right, error);
 }
 
+inline bool requests_monte_carlo(const SimulationConfig& config) {
+    return config.directives_read.contains(".MC") || config.directives_read.contains(".MONTECARLO");
+}
+
 // The inputs and outputs of one run. Check before opening any writer.
 class OutputPaths {
 public:
     OutputPaths(const std::string& netlist, const std::optional<std::string>& raw,
                 const std::optional<std::string>& binary, const std::optional<std::string>& result) {
-        add("netlist", netlist);
+        add_input("netlist", netlist);
         add("--raw-out", raw);
         add("--raw-binary-out", binary);
         add("--result", result);
     }
 
-    void add(const std::string& name, const std::optional<std::string>& path) {
-        if (!path) return;
-        const auto place = output_path(*path);
-        for (const auto& [other, file] : paths_) {
+    // An include can occur more than once or under several names. Only
+    // sharing a path with an output is an error.
+    void add_input(const std::string& name, const std::string& path) {
+        const auto place = output_path(path);
+        if (inputs_.contains(place)) return;
+        for (const auto& [other, file] : outputs_) {
             if (same_file(file, place)) throw OutputFileError(other + " and " + name + " name the same file");
         }
-        paths_.emplace_back(name, place);
+        inputs_.emplace(place, name);
     }
 
-    void check_run(const SimulationConfig& config, const std::string& base, const std::optional<std::string>& wav,
-                   const std::string& suffix) const {
+    std::optional<std::string> owner(const std::filesystem::path& place) const {
+        for (const auto& [file, name] : inputs_) if (same_file(file, place)) return name;
+        for (const auto& [name, file] : outputs_) if (same_file(file, place)) return name;
+        return std::nullopt;
+    }
+
+    // The writers use the same names as the sweep preflight, including
+    // temperature and parameter suffixes before the file extension.
+    std::string ac_csv, disto_csv, mc_csv, touchstone;
+    std::optional<std::string> wav;
+
+    OutputPaths for_run(const SimulationConfig& config, const std::string& base, const std::optional<std::string>& wav,
+                        const std::string& suffix) const {
         auto paths = *this;
-        if (config.ac_requested) paths.add("AC CSV", with_suffix(base + "_ac.csv", suffix));
-        paths.add("--wav-out", with_suffix(wav, suffix));
+        if (config.ac_requested) {
+            paths.ac_csv = base + "_ac" + suffix + ".csv";
+            paths.add("AC CSV", paths.ac_csv);
+        }
+        if (config.distortion.enabled) {
+            paths.disto_csv = base + "_disto" + suffix + ".csv";
+            paths.add("DISTO CSV", paths.disto_csv);
+        }
+        if (!config.control_block && requests_monte_carlo(config)) {
+            paths.mc_csv = base + "_mc" + suffix + ".csv";
+            paths.add("Monte Carlo CSV", paths.mc_csv);
+        }
+        if (config.sparam.enabled) {
+            const auto ports = static_cast<std::uint32_t>(config.sparam.ports.size());
+            paths.touchstone = base + suffix + TouchstoneWriter::get_extension(ports);
+            paths.add("Touchstone", paths.touchstone);
+        }
+        paths.wav = with_suffix(wav, suffix);
+        paths.add("--wav-out", paths.wav);
+        return paths;
     }
 
     // An early step writes to the shared raw file. Check the names of
     // later steps as well before it can truncate any of their files.
     void check_sweep(const SimulationConfig& config, const std::string& base, const std::optional<std::string>& wav,
                      const std::string& name, const std::vector<std::optional<Real>>& steps) const {
-        if (!config.ac_requested && !wav) return;
+        if (!config.ac_requested && !config.distortion.enabled && !config.sparam.enabled &&
+            !requests_monte_carlo(config) && !wav) return;
         const auto& temperatures = config.temp_sweep.temperatures;
         for (const auto& step : steps) {
             const auto suffix = step_tag(name, step);
             if (config.temp_sweep.enabled && temperatures.size() > 1) {
-                for (const auto temp : temperatures) check_run(config, base, wav, suffix + temperature_tag(temp));
+                for (const auto temp : temperatures) for_run(config, base, wav, suffix + temperature_tag(temp));
             } else {
-                check_run(config, base, wav, suffix);
+                for_run(config, base, wav, suffix);
             }
         }
     }
 
 private:
-    std::vector<std::pair<std::string, std::filesystem::path>> paths_;
+    void add(const std::string& name, const std::optional<std::string>& path) {
+        if (!path) return;
+        const auto place = output_path(*path);
+        if (const auto other = owner(place)) throw OutputFileError(*other + " and " + name + " name the same file");
+        outputs_.emplace_back(name, place);
+    }
+
+    std::map<std::filesystem::path, std::string> inputs_;
+    std::vector<std::pair<std::string, std::filesystem::path>> outputs_;
 };
 
 }  // namespace kirimaspice::output

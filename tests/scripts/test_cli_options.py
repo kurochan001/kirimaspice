@@ -33,6 +33,77 @@ class CliOptions(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn(text, result.stdout + result.stderr)
 
+    def test_outputs_cannot_replace_included_files(self):
+        # Include the same parameter definitions twice through a nested file.
+        nested = self.directory / "parts"
+        nested.mkdir()
+        params = nested / "values.inc"
+        values = ".param resistance=2k\n"
+        params.write_text(values)
+        (nested / "load.inc").write_text(".include values.inc\nRload in 0 {resistance}\n")
+        deck = self.directory / "deck.cir"
+        deck.write_text("Nested inputs\nV1 in 0 1\n.include parts/values.inc\n.include parts/load.inc\n.op\n.end\n")
+        alias = self.directory / "alias"
+        os.link(params, alias)
+        for option in ("--raw-out", "--raw-binary-out"):
+            for name in ("parts/values.inc", "alias", "parts/load.inc"):
+                with self.subTest(option=option, name=name):
+                    target = self.directory / name
+                    old = target.read_bytes()
+                    try:
+                        self.assert_rejected(self.run_cli(deck, option, name), "name the same file")
+                        self.assertEqual(target.read_bytes(), old)
+                    finally:
+                        target.write_bytes(old)
+        result = self.run_cli(deck, "--raw-out", "separate.raw")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Operating Point", (self.directory / "separate.raw").read_text())
+
+    def test_automatic_outputs_do_not_share_raw_paths(self):
+        port = "R1 a 0 100\n.port 1 a 0\n"
+        drive = "V1 a 0 0 DISTOF1\nR1 a 0 1k\n"
+        for circuit, name, label in (
+                (port + ".op\n.sp lin 3 10k 1meg", "out.s1p", "Touchstone"),
+                (port + ".port 2 b 0\nR2 b 0 20\n.op\n.sp lin 3 10k 1meg\n.temp 25 50",
+                 "out_50C.s2p", "Touchstone"),
+                ("I1 0 n 1m\nR1 n 0 {unif(1k,0.1)}\n.op\n.mc 2 dc seed=7", "out_mc.csv", "Monte Carlo"),
+                (drive + ".op\n.disto lin 3 10k 1meg", "out_disto.csv", "DISTO"),
+                (drive + ".op\n.disto lin 3 10k 1meg\n.step param r list 1 2",
+                 "out_disto_r_2.csv", "DISTO")):
+            deck = self.directory / "deck.cir"
+            deck.write_text("Reserved outputs\n" + circuit + "\n.end\n")
+            target = self.directory / name
+            for option in ("--raw-out", "--raw-binary-out"):
+                with self.subTest(option=option, name=name):
+                    target.write_text("previous run")
+                    self.assert_rejected(self.run_cli(deck, "-o", "out.sp", option, "./" + name), label)
+                    self.assertEqual(target.read_text(), "previous run")
+            target.unlink()
+        self.assertEqual(list(self.directory.glob("out*")), [])
+
+    @unittest.skipIf(os.name == "nt", "creating a symlink can require privileges on Windows")
+    def test_generated_output_cannot_follow_a_link_to_an_included_file(self):
+        included = self.directory / "parts.inc"
+        original = "R1 a 0 2k\n"
+        (self.directory / "deck.cir").write_text(
+            "Linked output\n.include parts.inc\nV1 a 0 1 AC 1\n.ac lin 3 10 100\n.end\n")
+        (self.directory / "deck_ac.csv").symlink_to(included.name)
+        included.write_text(original)
+        self.assert_rejected(self.run_cli("deck.cir", "--raw-out", "new.raw"), "AC CSV")
+        self.assertEqual(included.read_text(), original)
+        self.assertFalse((self.directory / "new.raw").exists())
+
+    def test_control_cannot_write_over_an_included_file(self):
+        included = self.directory / "parts.inc"
+        original = "R1 in 0 1k\n"
+        included.write_text(original)
+        (self.directory / "deck.cir").write_text(
+            "Control output\nV1 in 0 1\n.include parts.inc\n.control\necho text > parts.inc\nop\n.endc\n.end\n")
+        result = self.run_cli("deck.cir", "--log-level", "warning")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("not written", result.stderr + result.stdout)
+        self.assertEqual(included.read_text(), original)
+
     def test_raw_output_cannot_overwrite_the_input_or_another_output(self):
         original = self.directory / "deck.cir"
         alias = self.directory / "linked.cir"
