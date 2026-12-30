@@ -35,16 +35,6 @@
 namespace kirimaspice::devices {
 namespace {
 
-inline int node_index(NodeId node) {
-    return (node == NODE_GND) ? -1 : static_cast<int>(node - 1);
-}
-
-inline void add_entry_if_valid(MNASystem& mna, int row, int col, Real value) {
-    if (row >= 0 && col >= 0 && value != 0.0) {
-        mna.G.add_entry(row, col, value);
-    }
-}
-
 // Jacobian of I = G(Vgs,Vds,Vbs) * (Ve - Vg), entering the electrode.
 // The negative row goes to the intrinsic gate.
 std::array<Real, 5> input_current_slopes(const BSIM4OperatingPoint& op, Real drop) {
