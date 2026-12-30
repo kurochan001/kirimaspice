@@ -120,12 +120,19 @@
 
 [任意の HDF5 出力](docs/notes/hdf5-output.ja.md)を追加し、進捗図の 146 項目を完了した。OSDI は別管理。
 
-## 次の候補
+## 12月30日の検証結果
 
 | 順 | 項目 | 状態 |
 | --- | --- | --- |
 | 1 | OSDI の単独試験と各解析 | [M0～M7](docs/notes/verilog-a-osdi-plan.ja.md) を macOS arm64 で検証。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルで ngspice 47 と照合。Linux での動作は未確認。 |
 | 2 | AC などの結果を raw ファイルに書く | [AC の複素数出力](docs/spec/AC_RAW.ja.md)を両形式で実装。ngspice 47 で読み戻し、Python API からもプロットを選べる。出力先が入力や AC の CSV と重なる指定はエラー。 |
+| 3 | 解析解との照合と失敗後の再利用 | [検証計画](docs/VALIDATION_PLAN.ja.md)の優先項目 3・4 を検証。DC 掃引の失敗後に古い枝電流が残る問題を `dae05c9a` で修正。 |
+
+## 次の候補
+
+Linux x86-64 で OSDI を有効にし、モジュールの単体試験と本体の結合試験を実行する。
+外部コンパイラを使える場合は、上記の BSIM-CMG も同じ条件で比較する。
+通常の CI では OSDI を無効にしている。
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。
 拡張機能の側の状況は、[kirimasim-vscode の引き継ぎ](https://github.com/kurochan001/kirimasim-vscode/blob/main/HANDOFF.ja.md)にある。

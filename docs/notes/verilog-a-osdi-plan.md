@@ -305,7 +305,8 @@ This proposal leaves dependencies, existing expected values and CI settings unch
 
 - On Linux x86-64 and macOS arm64, record the compiler, ABI, model, parameters, analysis conditions
   and reference tool version. Check compilation and loading separately.
-  Distinguish tests that have yet to run from unsupported cases and failures. Operation on both platforms is unconfirmed.
+  Distinguish tests that have yet to run from unsupported cases and failures.
+  The M0–M7 results above are for macOS arm64. Linux x86-64 remains untested.
 - Set absolute and relative tolerances in advance for voltage, current and charge in their respective units.
   Compare transient waveforms at the same observation times. Record the maximum error and its time,
   the first point outside tolerance and the number of rejected steps.
