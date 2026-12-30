@@ -210,8 +210,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
   ngspice の BSIM1（その `LEVEL` 4）は移植していません。
 - [x] **FinFET**（M）。しきい値で跳ばない 1 つの式、`TFIN` を含むフィンのまわりのゲートの幅、`VSAT` です
   （[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md#finfetlevel12)）。
-- [ ] **保持電流より下の SCR と TRIAC の動作点**（M）。導通と阻止の間に、モデルの状態がありません。
-  ラッチは Newton 法の反復の途中の値で入ったり切れたりします（[デバイスモデル](KNOWN_ISSUES.ja.md#デバイスモデル)）。
+- [x] **保持電流より下の SCR と TRIAC の動作点**（M）。点弧点と保持点を[遷移領域](docs/spec/THYRISTOR.ja.md)で結び、
+  解を受け入れるときにラッチを確定します。
 - [x] **Statz MESFET の電圧依存の端子電荷**（M）。`CGS`、`CGD`、`PB` が Statz のゲート電荷を決めます。
   容量と過渡解析の波形が ngspice-47 と一致します。
 - [x] **ノイズ**（S）。GaN HEMT は 4kT·(2/3)·g<sub>m</sub> を、レベル 3、MESFET、SCR、TRIAC の

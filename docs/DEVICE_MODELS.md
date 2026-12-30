@@ -347,9 +347,11 @@ In normal use the gate junctions are reverse biased. A gate above about
 
 ![Left: a 20 V, 50 Hz sine and the voltage on a load behind an SCR, which follows the sine from the gate pulse at 4 ms to the zero crossing. Right: the collector current of an IGBT decays exponentially after the gate goes low.](figures/device-switching.svg)
 
-**The SCR (`S`) and the TRIAC (`Y`)** are switches with a memory. A gate
-current of at least `IGT` turns them on, and they stay on until the current
-falls below `IH`. In the figure the load gets the sine less the on-voltage of
+**The SCR (`S`) and the TRIAC (`Y`)** latch when they turn on and carry at
+least `IH`. Below `IH`, a gate current of at least `IGT` can maintain conduction
+while the main voltage in the conducting direction exceeds `VTM`. Without gate
+drive, [the model](spec/THYRISTOR.md) allows a transition between breakover
+and holding. In the figure the load gets the sine less the on-voltage of
 1.25 V (18.75 V of the 20 V) and turns off at 9.8 ms, just before the source
 crosses zero. An SCR blocks the negative half; a TRIAC conducts in both
 directions.
@@ -439,7 +441,7 @@ sweeps. They say nothing about other parameters.
 | A current far smaller than expected | `L` was left out: 100 µm at levels 1 and 3, 5 µm for BSIM3 and BSIM4 | Write `W` and `L` on the element line |
 | An edge without any delay | No capacitance on the card: `TOX` at level 1, `CJO`, `CJE`, `TF` … | Give the capacitances |
 | A transient stops with `no capacitance holds V(x)` | A node between level 1 or level 3 MOSFETs has none | Add the load, or `.OPTIONS CSHUNT` ([FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit)) |
-| An SCR circuit without an operating point | The supply cannot give the holding current `IH` | Lower the series resistance or `IH` ([KNOWN_ISSUES](../KNOWN_ISSUES.md#device-models)) |
+| An SCR turns off when the gate pulse ends | The load current is below `IH` | Check the load line against the [holding point](spec/THYRISTOR.md) |
 | A warning names a parameter as not used | The model does not have it; the run goes on without it | Compare the list in the [Reference Manual](REFERENCE_MANUAL.md#models) |
 | A current that differs from ngspice | A `LEVEL` that means another device, level 3 | [Side by side](PORTING.md#side-by-side) |
 

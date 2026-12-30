@@ -110,6 +110,7 @@
 | `.control`：`setplot new`、`destroy`、`unlet`、`compose`、`strcmp`、`display`、`print line`、`> file` | `7540b41`、`947d53b` |
 | `.control`：`noise`、`tf`、`pz`、`sens`、`sp`、`disto` の結果、`meas sp`、`psd`、`spec`、`setscale`、`load`、`wrs2p` | `6ec383a`〜`a60c7c2` |
 | ネットリストの回路を JSON で出す `inspect` | `c8febb5`、`b0b1e20` |
+| SCR と TRIAC の保持電流付近の動作点とラッチの復元 | `6c41f651`、`57c75c89` |
 
 ## 次の候補
 
@@ -117,7 +118,6 @@
 | --- | --- | --- |
 | 1 | 過渡解析の速さの残り：積分の式をトランジスタの全電荷について 1 回にまとめる | まだ試していない。[KNOWN_ISSUES](KNOWN_ISSUES.ja.md#解析) に測定がある。効果を測り、案を示してから |
 | 2 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、雑音 |
-| 保留 | SCR と TRIAC の、保持電流より下での式 | モデル式や方針を決めてから着手する |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。
 拡張機能の側の状況は、[kirimasim-vscode の引き継ぎ](https://github.com/kurochan001/kirimasim-vscode/blob/main/HANDOFF.ja.md)にある。

@@ -86,6 +86,7 @@ Earlier measurements retain the version or commit used for the run.
 
 The documents under [spec/](spec/) are decisions; each gives its status.
 
+- [SCR and TRIAC operating regions](spec/THYRISTOR.md) covers breakover, holding and latch history.
 - [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md): where SPICE dialects
   differ, the rules in which kirimaspice follows ngspice. Rules 1–5 were
   approved on 2026-11-14. Rule 6, on the mixed-signal boundary elements,

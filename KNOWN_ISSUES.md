@@ -434,24 +434,13 @@ says otherwise.
   above it. The transient stops there, as ngspice-47's does (an RC charged
   through 1 kΩ that its own switch discharges, `VT=5`, run 2026-12-24). Give
   `VH`.
-- **An SCR or TRIAC that has fired in a circuit that cannot supply its
-  holding current has no operating point.** The model conducts only while
-  its current is at least `IH`, and blocks only below `VBF` (`VBO` of the
-  TRIAC) with a gate current below `IGT`; where neither holds, the DC
-  solve fails after 100 iterations. With 5 V, `VBF=3` (or `VBO=3`) and the
-  default `IH` of 10 mA, a series resistor of 340 Ω gives 10.29 mA, and
-  one of 360 Ω, which would give 9.7 mA, fails (run on 2026-11-28 at
-  `2b15f94`).
-- **The SCR and the TRIAC decide their latch inside the Newton
-  iteration.** Each stamp sets and clears it from the iterate, so an
-  iterate that passes the trigger or falls under IH on the way to a
-  solution leaves the latch changed where the solution itself does
-  neither (read in the code on 2026-11-29). A time step that is given up
-  leaves the latch as it was when the step began, since 2026-11-29, as
-  the other devices with a history do (`DeviceStateRestore` in the tests,
-  on the devices' stamps). A transient in which a step fails was not run
-  for these two or for the other devices of that test; to check, run one
-  whose step fails and compare it with a run of a smaller fixed step.
+- **The SCR and TRIAC use a static approximation below the holding current.**
+  If blocking reaches breakover and the on current would fall below `IH`
+  without gate drive, the [model](docs/spec/THYRISTOR.md) joins the breakover
+  and holding points by a straight line. With 5 V, 360 Ω, 3 V breakover, a
+  grounded gate and the other parameters at their defaults, this gives
+  9.51928 mA. AC sees a negative slope there. The model does not predict
+  the stability of this operating point, switching time or stored charge.
 - **BSIM3 (`LEVEL` 8 and 49) gives every card the equations of BSIM3v3.3.**
   They are written from Berkeley's manual. Against ngspice-47 (run on
   2026-12-24, `tests/unit/test_bsim3_reference.cpp`) the drain current, its

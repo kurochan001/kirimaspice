@@ -85,7 +85,7 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 | 順 | 開発項目 | 目標 |
 | ---: | --- | --- |
 | 1 | [既定の時間刻み](docs/notes/status-plan.ja.md#step) | 完了。既定は固定刻みを維持し、`ADAPTIVE_STEP=1` で可変刻みを選ぶ。 |
-| 2 | [SCR・TRIAC の動作点](docs/notes/status-plan.ja.md#devices) | 保持電流を下回るときのモデル式と、ラッチ状態を確定する条件を決める。 |
+| 2 | [SCR・TRIAC の動作点](docs/notes/status-plan.ja.md#devices) | 完了。保持電流を下回る場合の式を追加し、解を受け入れるときにラッチを確定する。 |
 | 3 | [過渡解析の性能](docs/notes/status-plan.ja.md#performance) | BSIM3・BSIM4 の電荷計算で重複する処理をまとめ、速度と精度を比較する。 |
 | 4 | [大きなファイルの分割](docs/notes/status-plan.ja.md#files) | `circuit_graph.cpp` と `directives.cpp` から機能ごとに分け、解析結果が変わらないことを確認する。 |
 | 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | M0〜M3 でコンパイル済みの Verilog-A モデルを読み込み、分圧回路の 1.65 V とダイオードの DC 掃引を検証する。 |

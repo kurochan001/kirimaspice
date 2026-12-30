@@ -93,7 +93,7 @@ Issues affecting existing simulation results come first. The proposed order comb
 | Order | Task | Goal |
 | ---: | --- | --- |
 | 1 | [Default time step](docs/notes/status-plan.md#step) | Done. Fixed steps remain the default. Set `ADAPTIVE_STEP=1` to opt in to adaptive steps. |
-| 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Decide which equations apply below the holding current and when to commit the latch state. |
+| 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Done. The model covers currents below the holding current and commits the latch on acceptance. |
 | 3 | [Transient performance](docs/notes/status-plan.md#performance) | Compare speed and accuracy before and after reducing repeated work in BSIM3 and BSIM4 charge calculations. |
 | 4 | [Split large files](docs/notes/status-plan.md#files) | Split `circuit_graph.cpp` and `directives.cpp` by responsibility first and check that results stay the same. |
 | 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | In M0–M3, load compiled Verilog-A models, reproduce 1.65 V in a voltage divider and verify a diode DC sweep. |

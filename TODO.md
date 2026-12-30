@@ -276,10 +276,9 @@ commit.
 - [x] **The FinFET** (M): one equation without a jump at the threshold, the
   gate's width around the fins with `TFIN`, and `VSAT`
   ([reference manual](docs/REFERENCE_MANUAL.md#finfet-level12)).
-- [ ] **An operating point for an SCR or TRIAC below its holding current**
-  (M). Between conducting and blocking the model has no state, and the
-  iterates of a Newton iteration set and clear the latch
-  ([device models](KNOWN_ISSUES.md#device-models)).
+- [x] **An operating point for an SCR or TRIAC below its holding current**
+  (M). The [transition region](docs/spec/THYRISTOR.md) connects breakover
+  and holding. Only an accepted solution can set the latch.
 - [x] **Voltage-dependent terminal charge in Statz MESFETs** (M). `CGS`,
   `CGD` and `PB` give Statz's gate charge. The capacitances and transients
   agree with ngspice-47.

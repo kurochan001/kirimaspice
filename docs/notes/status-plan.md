@@ -5,7 +5,7 @@
 **Proposal · 2026-12-29** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
 The English version takes precedence if the two versions differ.
 
-The [README status chart](../../README.md#status) shows **141 of 146 tasks complete, with five open**.
+The [README status chart](../../README.md#status) shows **142 of 146 tasks complete, with four open**.
 Address issues affecting existing analyses first. Separate measurements from structural changes before adding features.
 The [Verilog-A support plan through OSDI](verilog-a-osdi-plan.md) is tracked separately.
 Its two entries below show scheduling only. Neither changes the number of open Status items.
@@ -13,7 +13,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 | Order | Task | Decision or check | Open after completion |
 |---|---|---|---:|
 | 1 | [Default time step](#step) | Done. Fixed steps remain the default. | 5 |
-| 2 | [SCR and TRIAC operating points](#devices) | Equations below the holding current and when to commit the latch state | 4 |
+| 2 | [SCR and TRIAC operating points](#devices) | Done. The transition covers the gap and the latch commits on acceptance. | 4 |
 | 3 | [Transient performance](#performance) | Accept the prototype or decide when to end the investigation | 3 |
 | 4 | [Large files](#files) | Include the fifth file and approve moving existing tests | 2 |
 | 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 through the first voltage divider | 2 |
@@ -24,8 +24,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
 
-**Sequence.** With the default step confirmed, address the missing SCR and TRIAC operating points.
-While the model equations await a decision, collect the transient baseline. The two ring benchmarks differed from
+**Sequence.** The default step and SCR and TRIAC operating points are settled. The two ring benchmarks differed from
 ngspice-47 by about 1% or less, so limit optimization to a trial that shares coefficient calculations.
 Evaluate it before splitting files. Start with `circuit_graph.cpp` and `directives.cpp`,
 where new devices and analysis directives will be added. Use DC to assess external model support
@@ -61,29 +60,24 @@ See the [comparison across circuits](../TRANSIENT_ANALYSIS.md#fixed-or-adaptive-
 
 <a id="devices"></a>
 
-## 2. Define SCR and TRIAC behavior near the holding current
+## 2. SCR and TRIAC behavior near the holding current
 
-We reproduced the [known limitation](../../KNOWN_ISSUES.md#device-models) with a 5 V supply, 3 V breakover,
-`IH=10m` and a grounded gate.
+The [static model](../spec/THYRISTOR.md) joins breakover and holding with a straight line.
+Previously a grounded gate, 5 V supply, 3 V breakover and 360 Ω series resistor
+gave no operating point. Blocking reached breakover and conduction fell below
+`IH=10m`. The new region provides a solution without raising the iteration limit.
 
-| Series resistance | SCR | TRIAC |
-|---|---|---|
-| 340 Ω | Converges at about 10.29 mA | Converges at about 10.29 mA |
-| 360 Ω | Fails to converge, exit 1 | Fails to converge, exit 1 |
+| Series resistance | Current magnitude for SCR and both TRIAC directions | Region |
+|---|---:|---|
+| 340 Ω | 10.29109 mA | On |
+| 349.9 Ω | 10 mA | Holding point |
+| 360 Ω | 9.51928 mA | Transition |
 
-At 360 Ω the conducting equation yields a current below the holding current.
-Blocking raises the voltage to the trigger condition.
-
-1. Distinguish trial latch states from committed states in the [SCR](../../include/kirimaspice/devices/scr.hpp)
-   and [TRIAC](../../src/devices/triac.cpp). Tabulate transitions for DC, transient steps, rejection and retry.
-2. Prefer a model that defines an operating point below the holding current. Compare it with retaining the present
-   model and diagnosing cases with no solution. Show the basis of the equations, limits and effect on existing results.
-   Closing on diagnostics alone requires an agreed change to the original objective.
-3. Test 340 Ω and 360 Ω, points just below, at and above the holding current, gate triggering, turn-off and both TRIAC polarities.
-   Include an intermediate Newton iterate that crosses a threshold alone and a rejected transient step followed by a retry.
-
-**Completion.** Match the values and transitions from the approved equations. Verify that a rejected step restores
-the previous latch state. Compare the transient with a small fixed-step reference. Increasing the iteration limit alone is insufficient.
+**Verification.** The [tests](../../tests/unit/test_thyristor.cpp) check the load line on either side
+of the holding point, AC slope, noise, polarity reversal, gate thresholds and turn-off.
+An intermediate Newton iterate cannot set the latch. A rejected step and retry agree
+at the same times with a 0.25 µs fixed-step run. The [phase control example](../DEVICE_MODELS.md)
+retained all 2,007 timestamps and values. See the [limits of the model](../../KNOWN_ISSUES.md#device-models).
 
 <a id="performance"></a>
 
