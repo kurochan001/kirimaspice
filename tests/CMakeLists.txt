@@ -46,6 +46,14 @@ add_test(NAME cli_raw_plots
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_executable(run_netlist_driver support/run_netlist_driver.cpp)
+target_link_libraries(run_netlist_driver PRIVATE kirimaspice_lib)
+add_test(NAME library_cli_paths
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_library_cli.py
+        --binary $<TARGET_FILE:kirimaspice>
+        --library-driver $<TARGET_FILE:run_netlist_driver>
+)
+
 add_test(NAME cli_linear_raw
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_linear_raw.py
         --binary $<TARGET_FILE:kirimaspice>
