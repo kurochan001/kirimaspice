@@ -164,6 +164,10 @@ public:
 
 private:
     friend class TransientSession;
+    friend class PeriodicSolver;
+    // Installed only for an evaluation of the one-period map. Runs after
+    // reset, with temperature and source times set, before the first step.
+    std::function<void(DenseVector&)> initialize_period_;
     /// The end of a part of the run between two breakpoints, whether the integration
     /// starts again there, and how long the part is
     struct SegmentEnd { Real time; bool restart; Real length = 0.0; };

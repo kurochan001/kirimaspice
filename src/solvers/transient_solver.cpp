@@ -922,7 +922,10 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
 
     // Without a device that stores charge or flux, no initial condition
     // outlasts time 0, so UIC starts from the operating point too
-    if (config_.transient.use_initial_conditions && check_has_dynamic_devices()) {
+    if (initialize_period_) {
+        initialize_period_(solution);
+        result.timepoints.push_back(time_point(t_start, solution));
+    } else if (config_.transient.use_initial_conditions && check_has_dynamic_devices()) {
         initialize_uic_mode(result, t_start, solution, timestep);
     } else {
         initialize_dc_mode(result, t_start, solution);  // sets the status when it fails

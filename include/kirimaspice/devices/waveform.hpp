@@ -34,6 +34,10 @@ public:
     }
     virtual const Waveform& reference_shape() const { return *this; }
 
+    /// A cycle that repeats indefinitely from phase zero. Finite trains,
+    /// delayed starts and unspecified shapes have no such period.
+    virtual std::optional<Real> steady_period() const { return std::nullopt; }
+
     /// Evaluate waveform at given time
     /// @param time Simulation time (seconds)
     /// @return The value at time t
@@ -114,6 +118,11 @@ public:
         , length_(cycles > 0.0 && frequency > 0.0 ? cycles / frequency : std::numeric_limits<Real>::infinity())
     {}
 
+    std::optional<Real> steady_period() const override {
+        if (frequency_ > 0 && delay_ == 0 && damping_ == 0 && std::isinf(length_)) return 1.0 / frequency_;
+        return std::nullopt;
+    }
+
     Real evaluate(Real time) const override {
         if (time < delay_) {
             return offset_ + amplitude_ * std::sin(phase_);
@@ -179,6 +188,12 @@ public:
         , period_(period)
         , pulses_(pulses)
     {}
+
+    std::optional<Real> steady_period() const override {
+        if (delay_ == 0 && pulses_ == 0 && period_ > 0 && rise_time_ >= 0 && fall_time_ >= 0 &&
+            pulse_width_ >= 0 && rise_time_ + pulse_width_ + fall_time_ <= period_) return period_;
+        return std::nullopt;
+    }
 
     /// The value at a time. On a corner the value is the one from before
     /// it (the left limit), as PWL's is on a time given twice: with TR = 0

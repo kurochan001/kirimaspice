@@ -383,6 +383,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/transient_session.cpp
     src/solvers/transient_solver.cpp
     src/solvers/transient_integration.cpp
+    src/solvers/periodic_solver.cpp
     src/solvers/ac_solver.cpp
     src/solvers/noise_solver.cpp
     src/solvers/parameter_sweep.cpp
