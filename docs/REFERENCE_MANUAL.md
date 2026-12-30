@@ -3248,8 +3248,11 @@ line with the point index.
 Each AC sweep has its own plot. Each value is a pair `real,imaginary`, including the frequency with zero imaginary part.
 As for `write all` in AC, `.SAVE` and `.PROBE` select voltages and currents. Device operating values are omitted.
 With `.SAVE none` only the frequency remains. The separate CSV still holds the last sweep of each run.
-Give the two raw files, the netlist, the AC CSV and the files of `--result` and `--wav-out` distinct paths.
-A collision with a raw file gives exit code 2.
+Give the two raw files, `--result` and `--wav-out` distinct paths. Keep raw output separate from
+the netlist and its included files, the AC, distortion and Monte Carlo CSV files, and Touchstone files.
+A collision with a raw file gives exit code 2. The check includes hard links and the file names
+generated for `.STEP` and `.TEMP`. If a `.control` command would write over an included file, the
+program issues a warning and skips that write.
 
 The plots of a noise analysis have the names and quantities (`voltage-density`) of ngspice-47 (run 2026-12-28), and with
 `<points per summary>` on the `.NOISE` line also the part of each element (`onoise_r1`, `onoise_r1_thermal`), without the kinds of
