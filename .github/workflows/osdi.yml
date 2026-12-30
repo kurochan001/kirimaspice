@@ -89,9 +89,17 @@ jobs:
           dpkg-deb --field reference.deb Version
           "$compiler/bin/openvaf-r" --version
           "$compiler/bin/openvaf-r" -o cmg.osdi code/bsimcmg.va
-      - name: Build with OSDI and compare DC, AC, transient and noise
+          for model in devices internal noise; do
+            "$compiler/bin/openvaf-r" -o "$model.osdi" "$GITHUB_WORKSPACE/modules/osdi/tests/$model.va"
+          done
+      - name: Build with OSDI and test the compiled Verilog-A devices
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DKIRIMASPICE_WITH_OSDI=ON
           cmake --build build --target kirimaspice --parallel 4
+          python3 -B tests/scripts/test_cli_osdi.py -v --binary build/kirimaspice \
+            --library "$RUNNER_TEMP/devices.osdi" --series "$RUNNER_TEMP/internal.osdi" \
+            --noise "$RUNNER_TEMP/noise.osdi"
+      - name: Compare BSIM-CMG DC, AC, transient and noise
+        run: |
           python3 -B tests/scripts/compare_osdi_cmg.py --binary build/kirimaspice \
             --library "$RUNNER_TEMP/cmg.osdi" --ngspice "$RUNNER_TEMP/usr/bin/ngspice"
