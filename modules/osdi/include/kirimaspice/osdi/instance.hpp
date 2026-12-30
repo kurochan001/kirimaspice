@@ -5,6 +5,7 @@
 
 #include "kirimaspice/osdi/catalog.hpp"
 
+#include <optional>
 #include <span>
 
 namespace kirimaspice::osdi {
@@ -12,7 +13,13 @@ namespace kirimaspice::osdi {
 struct Setting {
     std::string name;
     double value;
-    Scope scope;
+    std::optional<Scope> scope = {};  // Omit to use the parameter's declared scope.
+};
+
+struct Collapse {
+    std::uint32_t first;
+    std::optional<std::uint32_t> second;  // Empty for global ground.
+    bool operator==(const Collapse&) const = default;
 };
 
 struct Derivative {
@@ -40,6 +47,9 @@ public:
     Instance& operator=(Instance&&) noexcept;
 
     [[nodiscard]] std::size_t node_count() const noexcept;
+    /// The host supplies identical potentials at merged nodes and sums
+    /// their contributions, omitting ground from the assembled equations.
+    [[nodiscard]] const std::vector<Collapse>& collapsed() const noexcept;
     /// Result is valid until the next evaluation of this instance.
     /// A limited result cannot converge. Honor stop/finish only at convergence.
     [[nodiscard]] const Evaluation& evaluate(std::span<const double> potentials);

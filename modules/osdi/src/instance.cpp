@@ -79,7 +79,7 @@ std::size_t parameter_index(const Model& model, const Setting& setting) {
     for (std::size_t i = 0; i < model.parameters.size(); ++i) {
         const auto& p = model.parameters[i];
         if (!matches(p.name) && !std::ranges::any_of(p.aliases, matches)) continue;
-        if (setting.scope != p.scope || p.type != ParameterType::real || p.length ||
+        if ((setting.scope && *setting.scope != p.scope) || p.type != ParameterType::real || p.length ||
             !std::isfinite(setting.value)) {
             throw std::invalid_argument("Invalid OSDI setting for " + setting.name);
         }
@@ -97,6 +97,7 @@ struct Instance::Data {
     Storage instance;
     std::vector<double> solution;
     Evaluation result{};
+    std::vector<Collapse> collapsed;
     // Empty, null-terminated lists for the $simparam callbacks.
     char* end = nullptr;
     abi::Parameters parameters{&end, nullptr, &end, nullptr};
@@ -112,7 +113,7 @@ struct Instance::Data {
             !d.currents || !d.charges || !d.conductance || !d.capacitance) {
             throw std::runtime_error("Missing OSDI evaluation function");
         }
-        if (d.state_count || d.collapse_count || !d.node_count) {
+        if (d.state_count || !d.node_count) {
             throw std::runtime_error("Unsupported OSDI state or node layout");
         }
         for (Word i = 0; i < d.node_count; ++i) {
@@ -128,7 +129,8 @@ struct Instance::Data {
             if (!seen.insert(id).second) {
                 throw std::invalid_argument("Duplicate OSDI setting " + setting.name);
             }
-            const Word flags = set_value | (setting.scope == Scope::instance ? set_instance : 0);
+            const auto scope = owner->models[index].parameters[i].scope;
+            const Word flags = set_value | (scope == Scope::instance ? set_instance : 0);
             void* target = d.access(instance.get(), model.get(), id, flags);
             if (!target) throw std::runtime_error("Cannot set OSDI parameter " + setting.name);
             std::memcpy(target, &setting.value, sizeof(double));
@@ -139,7 +141,28 @@ struct Instance::Data {
         d.setup_instance(this, instance.get(), model.get(), kelvin, d.terminal_count,
                          &parameters, &instance_setup);
         check_setup(instance_setup, "instance");
+        read_connections();
         connect();
+    }
+
+    void read_connections() {
+        if (d.collapse_count == 0) return;
+        if (!d.pairs || d.collapsed_offset >= d.instance_bytes ||
+            d.collapse_count > d.instance_bytes - d.collapsed_offset) {
+            throw std::runtime_error("Invalid OSDI collapse table");
+        }
+        const auto* active = static_cast<const unsigned char*>(instance.get()) + d.collapsed_offset;
+        for (Word i = 0; i < d.collapse_count; ++i) {
+            const auto pair = d.pairs[i];
+            if (pair.first >= d.node_count || (pair.second != absent && pair.second >= d.node_count)) {
+                throw std::runtime_error("Invalid OSDI node pair");
+            }
+            if (active[i]) {
+                Collapse connection{pair.first, {}};
+                if (pair.second != absent) connection.second = pair.second;
+                collapsed.push_back(connection);
+            }
+        }
     }
 
     template<class T>
@@ -217,6 +240,8 @@ Instance::Instance(Instance&&) noexcept = default;
 Instance& Instance::operator=(Instance&&) noexcept = default;
 
 std::size_t Instance::node_count() const noexcept { return data_->d.node_count; }
+
+const std::vector<Collapse>& Instance::collapsed() const noexcept { return data_->collapsed; }
 
 const Evaluation& Instance::evaluate(std::span<const double> potentials) {
     return data_->evaluate(potentials);

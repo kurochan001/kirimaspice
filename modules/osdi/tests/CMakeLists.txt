@@ -49,3 +49,5 @@ add_executable(test_osdi_instance instance.cpp)
 target_link_libraries(test_osdi_instance PRIVATE kirimaspice_osdi)
 add_dependencies(test_osdi_instance osdi_callbacks)
 add_test(NAME osdi_instance COMMAND test_osdi_instance $<TARGET_FILE:osdi_callbacks>)
+
+osdi_fixture(ohmic ohmic.cpp)

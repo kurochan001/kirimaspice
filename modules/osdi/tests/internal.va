@@ -1,0 +1,17 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+`include "disciplines.vams"
+
+module k_series(p, n);
+    inout p, n;
+    electrical p, n, mid;
+    parameter real r = 1000 from (0:inf);
+    parameter real lead = 0 from [0:inf);
+    analog begin
+        if (lead == 0)
+            V(p,mid) <+ 0;
+        else
+            I(p,mid) <+ V(p,mid) / lead;
+        I(mid,n) <+ V(mid,n) / r;
+    end
+endmodule
