@@ -337,6 +337,7 @@ add_library(kirimaspice_lib STATIC
     src/devices/mosfet_sic.cpp      # Unified SiC MOSFET template
     src/devices/finfet.cpp          # Unified FinFET template
     src/devices/jfet_level2.cpp     # JFET level 2 (Parker-Skellern)
+    src/devices/thyristor.cpp
     src/devices/triac.cpp           # TRIAC (Triode for Alternating Current)
     # JFET, GaN HEMT, VDMOS, IGBT, SCR and MESFET are header-only templates
     # (jfet.hpp, gan_hemt.hpp, vdmos.hpp, igbt.hpp, scr.hpp, mesfet.hpp).

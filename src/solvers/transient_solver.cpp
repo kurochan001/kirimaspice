@@ -4,6 +4,7 @@
 // src/solvers/transient_solver.cpp
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kcl_residual.hpp"
+#include "thyristor_point.hpp"
 #include "kirimaspice/solvers/factorization_failure.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/parser/transient_options.hpp"
@@ -127,6 +128,7 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit, const Sim
     std::vector<devices::Device*> couplings;
     for (const auto& device : circuit_.get_devices()) {
         if (!device->is_linear()) nonlinear_.push_back(device);
+        if (auto* latch = dynamic_cast<devices::Thyristor*>(device.get())) thyristors_.push_back(latch);
         if (device->is_static()) continue;
         (device->type() == DeviceType::MUTUAL_INDUCTANCE ? couplings : moving_).push_back(device.get());
     }
@@ -697,6 +699,7 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
     unsettled_nodes_.clear();
     DenseVector x_old = solution, x_new;
 
+    ThyristorPoint latches(thyristors_);
     // Newton-Raphson iteration: check_convergence leaves the circuit
     // linearized at x_new, the system of the next iteration
     stamp_devices_transient(x_old, timestep, method, bdf_coef, tr_bdf2_coef);
@@ -725,8 +728,13 @@ ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
 
         // Check convergence
         if (check_convergence(x_new, x_old, iter)) {
-            solution = std::move(x_new);
-            return ConvergenceStatus::SUCCESS;
+            if (latches.settled(x_new)) {
+                latches.finish(true);
+                solution = std::move(x_new);
+                return ConvergenceStatus::SUCCESS;
+            }
+            // check_convergence stamped the old region. Solve the new one.
+            stamp_devices_transient(x_new, timestep, method, bdf_coef, tr_bdf2_coef);
         }
 
         if (iter + 1 == config_.transient.max_iterations) {

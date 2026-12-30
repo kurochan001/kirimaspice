@@ -6,6 +6,7 @@
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/element_value.hpp"
 #include "kcl_residual.hpp"
+#include "thyristor_point.hpp"
 #include "kirimaspice/solvers/factorization_failure.hpp"
 
 // Only the device headers used directly here are included
@@ -71,7 +72,9 @@ DCSolver::DCSolver(const circuit::CircuitGraph& circuit, const SimulationConfig&
 
     // Resize MNA system (append internal nodes after external nodes)
     mna_.resize(total_nodes, num_branches);
-
+    for (const auto& device : circuit_.get_devices()) {
+        if (auto* latch = dynamic_cast<devices::Thyristor*>(device.get())) thyristors_.push_back(latch);
+    }
 
     spdlog::info("DCSolver created: {} nodes, {} branches, total size {}",
                  total_nodes, num_branches, mna_.size());
@@ -335,6 +338,7 @@ bool DCSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_
 ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& stats,
                                            const DenseVector* initial_guess,
                                            std::uint32_t min_iterations) {
+    ThyristorPoint latches(thyristors_);
     auto start_time = std::chrono::high_resolution_clock::now();
 
     // Initialize statistics
@@ -485,7 +489,8 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
         }
 
         // Check convergence
-        if (iter + 1 >= min_iterations && check_convergence(x_new, x_old, applied_gmin)) {
+        if (iter + 1 >= min_iterations && check_convergence(x_new, x_old, applied_gmin) &&
+            latches.settled(x_new)) {
             if (applied_gmin > 0.0) {
                 // Converged with the dynamic shunt: go on without it
                 dynamic_gmin_enabled = false;
@@ -493,7 +498,7 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
                 spdlog::debug("Dynamic Gmin removed after convergence (iter {})", iter);
                 continue;
             }
-            // Converged!
+            latches.accept_dc();
             solution = x_new;
             last_solution_ = x_new;  // Store for branch current extraction
 
@@ -899,6 +904,7 @@ void DCSolver::set_source_scale_factor(Real scale) {
 }
 
 ConvergenceStatus DCSolver::solve_with_source_stepping(DenseVector& solution, SolverStats& stats) {
+    ThyristorPoint latches(thyristors_);
     auto start_time = std::chrono::high_resolution_clock::now();
 
     // Initialize statistics
@@ -1007,7 +1013,7 @@ ConvergenceStatus DCSolver::solve_with_source_stepping(DenseVector& solution, So
                          iter, max_residual, max_change);
 
             // Check convergence
-            if (check_convergence(x_new, x_old)) {
+            if (check_convergence(x_new, x_old) && latches.settled(x_new)) {
                 // Converged for this step
                 x_current = x_new;
                 step_converged = true;
@@ -1030,6 +1036,7 @@ ConvergenceStatus DCSolver::solve_with_source_stepping(DenseVector& solution, So
     }
 
     // Source stepping completed successfully
+    latches.accept_dc();
     solution = x_current;
     last_solution_ = x_current;  // Store for branch current extraction
 
@@ -1061,6 +1068,7 @@ void DCSolver::add_gmin_to_nodes(Real gmin) {
 }
 
 ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, SolverStats& stats) {
+    ThyristorPoint latches(thyristors_);
     auto start_time = std::chrono::high_resolution_clock::now();
 
     // Initialize statistics
@@ -1166,7 +1174,7 @@ ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, Solv
                          iter, max_residual, max_change);
 
             // Check convergence
-            if (check_convergence(x_new, x_old, gmin)) {
+            if (check_convergence(x_new, x_old, gmin) && latches.settled(x_new)) {
                 // Converged for this step
                 x_current = x_new;
                 step_converged = true;
@@ -1198,6 +1206,8 @@ ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, Solv
         }
     }
 
+    // The artificial shunt cannot set the final latch.
+    latches.finish(false);
     // The steps end with gmin_end from every node to ground; the solution is
     // that of the circuit itself, so a last Newton solve starts from the
     // last step without the extra gmin, as SPICE ends gmin stepping

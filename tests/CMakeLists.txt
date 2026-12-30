@@ -674,7 +674,7 @@ target_link_libraries(test_igbt PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_igbt PROPERTIES TIMEOUT 1200)
 
 # SCR (Silicon Controlled Rectifier / Thyristor) devices
-add_executable(test_scr unit/test_scr.cpp)
+add_executable(test_scr unit/test_scr.cpp unit/test_thyristor.cpp)
 target_link_libraries(test_scr PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_scr PROPERTIES TIMEOUT 1200)
 

@@ -18,6 +18,10 @@
 #include <utility>
 #include <vector>
 
+namespace kirimaspice::devices {
+class Thyristor;
+}
+
 namespace kirimaspice::solvers {
 
 // Forward declaration
@@ -172,6 +176,7 @@ private:
     const circuit::CircuitGraph& circuit_;
     SimulationConfig config_;
     SolverExecution execution_;
+    std::vector<devices::Thyristor*> thyristors_;
     MNASystem mna_;
     std::unique_ptr<ISparseLinearSolver> lin_solver_;
     std::unique_ptr<KclResidual> residual_;  ///< Of check_convergence

@@ -22,6 +22,7 @@
 
 namespace kirimaspice::devices {
 class HeatPath;
+class Thyristor;
 }
 
 namespace kirimaspice::solvers {
@@ -98,6 +99,7 @@ private:
     const circuit::CircuitGraph& circuit_;  ///< Circuit reference
     SimulationConfig config_;               ///< Simulation configuration
     SolverExecution execution_;
+    std::vector<devices::Thyristor*> thyristors_;
     MNASystem mna_;                         ///< MNA system
     std::unique_ptr<ISparseLinearSolver> lin_solver_;  ///< Linear solver (selectable backend)
     DenseVector last_solution_;             ///< Last solved solution
