@@ -9,7 +9,6 @@ import bisect
 import csv
 import math
 from pathlib import Path
-import struct
 import subprocess
 import tempfile
 
@@ -44,16 +43,11 @@ def real_plot(path, noise=False):
 
 
 def complex_plot(path):
-    header, body = path.read_bytes().split(b"\nBinary:\n", 1)
-    fields, variables = header.decode().split("\nVariables:\n")
-    if "Flags: complex" not in fields:
-        raise ValueError("Expected one complex ngspice AC plot")
-    names = [line.split()[1].lower() for line in variables.splitlines()]
-    width = len(names)
-    data = [complex(*z) for z in struct.iter_unpack("=dd", body)]
-    if len(data) != width * 25:
-        raise ValueError("Unexpected AC plot size")
-    return {key: data[i::width] for i, key in enumerate(names)}
+    ((_, columns),) = plots(path)
+    if not columns or any(len(values) != 25 or not isinstance(values[0], complex)
+                          for _, values in columns.values()):
+        raise ValueError("Expected one complex AC plot of 25 points")
+    return {key.lower(): values for key, (_, values) in columns.items()}
 
 
 def interpolate(times, values, grid):
@@ -80,7 +74,7 @@ def run(args, circuit, ac=False, noise=False):
         reference = deck.replace(model, prefix + model.replace("bsimcmg_va", "external"))
         (work / "deck.sp").write_text(deck)
         (work / "reference.cir").write_text(reference)
-        output = [] if ac else ["--raw-binary-out", "deck.raw"]
+        output = ["--raw-binary-out", "deck.raw"]
         for command in ([args.binary, "--osdi", args.library, "deck.sp", *output],
                         [args.ngspice, "-n", "-b", "-r", "ref.raw", "reference.cir"]):
             proc = subprocess.run(command, cwd=work, stdin=subprocess.DEVNULL, text=True,
@@ -90,7 +84,7 @@ def run(args, circuit, ac=False, noise=False):
         if ac:
             with (work / "deck_ac.csv").open() as data:
                 rows = list(csv.DictReader(line for line in data if not line.startswith("#")))
-            return rows, complex_plot(work / "ref.raw")
+            return rows, complex_plot(work / "ref.raw"), complex_plot(work / "deck.raw")
         return real_plot(work / "deck.raw", noise), real_plot(work / "ref.raw", noise)
 
 
@@ -113,12 +107,14 @@ STAGE = "Vd supply 0 0.8\nR1 supply drain 1k\nC1 drain 0 1p\n.temp 26.85\n"
 
 
 def ac(args):
-    actual, ref = run(args, STAGE + "Vg gate 0 DC 0.5 AC 1\n.ac dec 4 1k 1g\n", ac=True)
+    actual, ref, raw = run(args, STAGE + "Vg gate 0 DC 0.5 AC 1\n.ac dec 4 1k 1g\n", ac=True)
     grid = [float(row["frequency"]) for row in actual]
     compare("AC sweep", grid, grid, [1e3 * 10 ** (i / 4) for i in range(25)], 0, 1e-10)
     compare("AC Hz", grid, grid, [x.real for x in ref["frequency"]], 0, 1e-10)
     gain = [complex(float(r["v(drain)_real"]), float(r["v(drain)_imag"])) for r in actual]
     compare("AC gain", grid, gain, ref["v(drain)"], 1e-8, 1e-6)
+    compare("AC raw Hz", grid, raw["frequency"], grid, 0, 1e-10)
+    compare("AC raw gain", grid, raw["v(drain)"], ref["v(drain)"], 1e-8, 1e-6)
 
 
 def transient(args):
