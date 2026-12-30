@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cerrno>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <iterator>
@@ -118,9 +119,9 @@ inline bool is_number_with_unit(std::string_view text) {
 //   the others as 1.5, 1.2k and 2k). A token that is not a number may be an
 //   expression, which the caller evaluates.
 // - Handles scientific notation (1e-3) and leading +/-, trims surrounding whitespace.
-// - The scale factor multiplies the number in double precision. IEEE 754
-//   rounds the product correctly, so its relative error is one rounding,
-//   plus that of the factor itself, whatever the factor's exponent.
+// - Combine powers of ten with the decimal exponent before conversion.
+//   Rounding 1e-6 to double and then multiplying by 5 gives the neighbour
+//   of 5e-6, so 5u would differ from the default BSIM width and length.
 inline Real parse_value_with_unit(std::string_view str) {
     // Trim whitespace
     auto l = str.find_first_not_of(" \t\r\n");
@@ -133,9 +134,6 @@ inline Real parse_value_with_unit(std::string_view str) {
     std::string s(str);
 
     // Split numeric and suffix at the first non-number/non-exponent character
-    std::string num_part;
-    std::string suffix_part;
-
     bool in_exponent = false;
     bool at_start = true;  // Track if we're at the start of the number
     auto it = s.begin();
@@ -163,11 +161,47 @@ inline Real parse_value_with_unit(std::string_view str) {
         break;
     }
 
-    num_part.assign(s.begin(), it);
-    suffix_part.assign(it, s.end());
+    std::string num_part(s.begin(), it);
+    const auto suffix = upper_letters(str.substr(num_part.size()));
 
     if (num_part.empty()) {
         throw std::runtime_error("Invalid number format: '" + s + "' has no digits");
+    }
+
+    int power = 0;
+    const bool mil = suffix.starts_with("MIL");
+    if (suffix.starts_with("MEG")) {
+        power = 6;
+    } else if (!suffix.empty() && !mil) {
+        switch (suffix.front()) {
+            case 'T': power = 12; break;
+            case 'G': power = 9; break;
+            case 'K': power = 3; break;
+            case 'M': power = -3; break;
+            case 'U': power = -6; break;
+            case 'N': power = -9; break;
+            case 'P': power = -12; break;
+            case 'F': power = -15; break;
+            case 'A': power = -18; break;
+        }
+    }
+    if (power != 0) {
+        // strtod leaves trailing E's as letters, not part of the exponent.
+        while (num_part.ends_with('e') || num_part.ends_with('E')) num_part.pop_back();
+        int exponent = 0;
+        if (const auto e = num_part.find_first_of("eE"); e != std::string::npos) {
+            // from_chars takes a minus sign but not a leading plus.
+            const char* first = num_part.data() + e + 1;
+            const char* last = num_part.data() + num_part.size();
+            if (first != last && *first == '+') ++first;
+            const auto [end, error] = std::from_chars(first, last, exponent);
+            if (error != std::errc{} || end != last) {
+                throw std::runtime_error("Invalid exponent in number: " + s);
+            }
+            num_part.resize(e);
+        }
+        num_part += 'e';
+        num_part += std::to_string(static_cast<long long>(exponent) + power);
     }
 
     // Add strtod error checking for overflow/underflow
@@ -185,7 +219,7 @@ inline Real parse_value_with_unit(std::string_view str) {
     // What strtod leaves of the numeric part ("1.5.3" leaves ".3"; "1e"
     // leaves "e") belongs with the suffix, and only letters may follow the
     // number: a scale factor and a unit
-    const std::string rest = std::string(endptr) + suffix_part;
+    const std::string rest = std::string(endptr) + suffix;
     if (!std::all_of(rest.begin(), rest.end(),
                      [](unsigned char c) { return std::isalpha(c) != 0; })) {
         if (const auto decimal = with_decimal_point(s)) {
@@ -195,34 +229,8 @@ inline Real parse_value_with_unit(std::string_view str) {
                                  "' (only a scale factor and a unit, letters, may follow the number)");
     }
 
-    Real scale_factor = 1.0;
-
-    if (!suffix_part.empty()) {
-        std::transform(suffix_part.begin(), suffix_part.end(), suffix_part.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-
-        if (suffix_part.rfind("MEG", 0) == 0) {
-            scale_factor = 1e6;
-        } else if (suffix_part.rfind("MIL", 0) == 0) {
-            scale_factor = 25.4e-6;
-        } else {
-            switch (suffix_part.front()) {
-                case 'T': scale_factor = 1e12; break;   // tera
-                case 'G': scale_factor = 1e9;  break;   // giga
-                case 'K': scale_factor = 1e3;  break;   // kilo
-                case 'M': scale_factor = 1e-3; break;   // milli
-                case 'U': scale_factor = 1e-6; break;   // micro
-                case 'N': scale_factor = 1e-9; break;   // nano
-                case 'P': scale_factor = 1e-12; break;  // pico
-                case 'F': scale_factor = 1e-15; break;  // femto
-                case 'A': scale_factor = 1e-18; break;  // atto
-                default: break;  // not a scale factor: ignored
-            }
-        }
-        value *= scale_factor;
-    }
-
-    return value;
+    // MIL is the only scale factor that is not a power of ten.
+    return mil ? value * 25.4e-6 : value;
 }
 
 // The value of a .PARAM assignment: an expression in braces; a number with

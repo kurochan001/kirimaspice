@@ -16,6 +16,24 @@
 using kirimaspice::Real;
 using kirimaspice::util::parse_value_with_unit;
 
+// NETLIST_CONVENTIONS rule 1. Equivalent decimal spellings must give
+// exactly the same device input, including the default BSIM dimensions.
+TEST(UnitsParse, DecimalScaleMatchesScientificNotation) {
+    for (const char* text : {"5u", "5UM", "5000n", "0.005m", "5u0", "5E+6p", "5e-3m"}) {
+        EXPECT_EQ(parse_value_with_unit(text), 5e-6) << text;
+    }
+    EXPECT_EQ(parse_value_with_unit("100u"), 100e-6);
+    EXPECT_EQ(parse_value_with_unit("-4.7pF"), -4.7e-12);
+    EXPECT_EQ(parse_value_with_unit("+1.1meg"), 1.1e6);
+    EXPECT_EQ(parse_value_with_unit("2e-3K"), 2.0);
+}
+
+TEST(UnitsParse, DecimalScalePreservesExponentErrors) {
+    for (const char* text : {"5e+u", "5e1.2u", "5e1e2u", "5e999999999999u"}) {
+        EXPECT_THROW(parse_value_with_unit(text), std::runtime_error) << text;
+    }
+}
+
 TEST(UnitsParse, MilliAmpAndMicroFarad) {
     // 10mA -> 0.01 A
     EXPECT_NEAR(parse_value_with_unit("10mA"), 0.01, 1e-9);
@@ -72,11 +90,7 @@ TEST(UnitsParse, ScaleFactorsFollowNgspice) {
     EXPECT_NEAR(parse_value_with_unit("5V"), 5.0, 1e-12);
 }
 
-// A scale factor multiplies the number in double precision, and IEEE 754
-// rounds the product correctly: the result is within one rounding of the
-// factor and one of the product (together at most the machine epsilon,
-// relative) of the decimal value, however far apart the exponents are. So
-// no scale factor loses precision, and parsing one warns of nothing.
+// Even the smallest scale factors keep double precision without a warning.
 TEST(UnitsParse, ScaleFactorsKeepDoublePrecisionWithoutWarning) {
     std::ostringstream captured;
     auto sink = std::make_shared<spdlog::sinks::ostream_sink_mt>(captured);
