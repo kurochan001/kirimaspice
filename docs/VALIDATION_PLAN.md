@@ -168,19 +168,28 @@ checks constant bias only. These results cover the listed circuits and condition
   k)`, a mix of the base seed and the run, not by seed + k, so two base
   seeds share no run (19 of 20 runs were shared by seeds 12345 and 12346
   before).
-- [ ] Compare equivalent top-level/subcircuit netlists and library/CLI
-  paths where the CLI implements that analysis. Include relative includes
-  in parameter sweeps.
-- [ ] Cover zero/one-point boundaries, invalid and non-finite inputs,
-  unknown nodes/sources, convergence failure and repeated solver use.
-  `DCBoundaryConditions.NonFiniteDeviceValueDoesNotReportSuccess` covers a
-  NaN device value (commit `4be4e38`).
-- [ ] Verify that failures propagate to the caller, temporary source and
-  parameter changes are restored as specified, and old or partial results
-  cannot be mistaken for a successful new run.
+- [x] Compare the CLI with `analysis::run_netlist` for OP, DC, AC and
+  transient results. `library_cli_paths` (`ae8f19ae`) runs the same 3 V
+  divider both flat and in a subcircuit under a relative include. At each
+  of two resistance settings it checks output voltage, signed source
+  current, DC maximum, AC gain and transient mean to 1e−12 against the
+  divider equation and 1e−14 between the two paths. Both report a
+  missing sweep source.
+- [x] Test boundaries and reuse. `test_analysis_edge_cases` covers a
+  singular AC point, a missing source, an invalid output node, DC
+  nonconvergence, a nonfinite device value, invalid grids and the
+  [sweep contract](spec/SWEEP_RESULTS.md) (`dae05c9a`). An empty
+  temperature list succeeds without producing results. A failed sweep
+  cannot report full convergence or leave a previous branch current.
+- [x] Check state after errors. A failed nested sweep restores the source.
+  A transient temperature sweep interrupted on its second point restores
+  the original resistance and succeeds on retry. The command-line
+  checks (`67dc66c7`) reject temperatures at or below absolute zero
+  before writing the first plot. The checks apply to these cases.
 
-Completion evidence: grounded regression cases that exercise the relevant
-paths and verify both numerical results and failure-state handling.
+On macOS arm64, 2026-12-30, the full Clang build with OSDI enabled passed
+2,583 cases. To run the relevant checks in a configured build, use
+`ctest --test-dir build -R 'library_cli_paths|BoundaryConditions|TemperatureSweepBoundaries|DCBranchCurrents|cli_(options|linear_raw|device_bias)' --output-on-failure`.
 
 ### 5. Make every future fix reviewable
 
