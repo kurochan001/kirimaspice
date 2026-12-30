@@ -5,6 +5,7 @@
 #pragma once
 
 #include "kirimaspice/output/data_table_writer.hpp"
+#include "kirimaspice/output/signal_names.hpp"
 
 #include <string>
 
@@ -18,6 +19,9 @@ struct RawPlotKind {
     std::string scale_quantity;  ///< time, voltage
     bool complex = false;        ///< that of AC, also when every signal is real
 };
+
+/// Signal spelling and quantity shared by raw plots and waveform archives.
+FileSignal plot_signal(const DataTable::Column& column);
 
 /// The Date: line of a raw file, for now
 std::string raw_file_date();

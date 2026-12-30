@@ -20,6 +20,7 @@
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/solvers/requested_analysis.hpp"
 #include "kirimaspice/util/expression_names.hpp"
+#include "output/hdf5_writer.hpp"
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/ac_csv_writer.hpp"
 #include "kirimaspice/output/data_table_writer.hpp"
@@ -88,6 +89,7 @@ struct OutputFiles {
     // Those of wrdata and write, with the DataFileRequest::file that has begun each
     std::shared_ptr<std::map<std::filesystem::path, std::size_t>> begun = {};
     std::shared_ptr<output::RunResult> result = {};  // of --result
+    output::Hdf5Writer* hdf5 = nullptr;
 };
 
 // The path without the extension of its last component
@@ -242,6 +244,7 @@ static output::DataTable::Column named_column(const ComputedWaveform& result) {
 
 // Why a command of the netlist may not write a file, or nothing when it may
 static std::optional<std::string> refused_file(const std::string& path, const OutputFiles& files) {
+    if (files.hdf5) files.hdf5->check_other_path(path);
     if (const auto why = output::refused_data_file(path, files.netlist)) return why;
     const auto place = [](const std::string& of) { return std::filesystem::weakly_canonical(std::filesystem::absolute(of)); };
     for (const auto& [option, own] : {std::pair{"--raw-out", files.raw}, {"--raw-binary-out", files.raw_binary}}) {
@@ -747,7 +750,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                          [](const auto& point) { return point.sweep_value; }, [](const auto&) { return 0.0; });
 
         const auto saved = saved_for(request);
-        if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+        if ((raw_output_file || raw_binary_output_file || files.hdf5) && !saved.keeps_all()) {
             sweep_result = saved.apply(std::move(sweep_result));
         }
         if (raw_output_file) {
@@ -777,6 +780,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                               sweep_result);
             if (!sweep_result.points.empty()) ++raw_binary_plots;
         }
+        if (files.hdf5) files.hdf5->sweep(saved, sweep, sweep_result);
         if (control) control->complete(sweep_result.points.size());
         return true;
     };
@@ -856,6 +860,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                        saved.branches(point.branch_currents, point.device_values));
             ++raw_binary_plots;
         }
+        if (files.hdf5) files.hdf5->operating_point(saved, point);
         if (control) control->complete(1);
         return true;
     };
@@ -888,7 +893,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
 
     // The plots of such results in the files of --raw-out and --raw-binary-out
     const auto add_named_plots = [&](const AnalysisRequest& request, const solvers::RequestedAnalysis& result) {
-        if (!raw_output_file && !raw_binary_output_file) return;
+        if (!raw_output_file && !raw_binary_output_file && !files.hdf5) return;
         const auto plots = solvers::named_results(*circuit, config, request, result);
         const auto titles = solvers::plot_titles(config, control_sweeps, request);
         for (std::size_t k = 0; k < plots.size(); ++k) {
@@ -901,6 +906,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             };
             if (raw_output_file) add(*raw_output_file, true, std::exchange(raw_append_mode, true));
             if (raw_binary_output_file) add(*raw_binary_output_file, false, raw_binary_plots++ > 0);
+            if (files.hdf5) files.hdf5->noise(scale.raw, table);
         }
     };
 
@@ -1039,7 +1045,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         // WAV uses the complete result. The other formats share one selection.
         const auto saved = saved_for(request);
         std::optional<solvers::TransientResult> filtered;
-        if ((raw_output_file || raw_binary_output_file) && !saved.keeps_all()) {
+        if ((raw_output_file || raw_binary_output_file || files.hdf5) && !saved.keeps_all()) {
             filtered.emplace(final_plot && wav_output_file ? saved.apply(result) : saved.apply(std::move(result)));
         }
         const auto& file_result = filtered ? *filtered : result;
@@ -1058,6 +1064,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             ++raw_binary_plots;
         }
 
+        if (files.hdf5) files.hdf5->transient(saved, file_result);
         if (final_plot && wav_output_file) {
             output::WavWriter wav_writer(*wav_output_file, wav_sample_rate, wav_bits_per_sample);
             // Every node of the netlist, also with .SAVE
@@ -1096,6 +1103,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         });
         if (last) {
             spdlog::info("Writing AC results to CSV: {}", files.ac_csv);
+            if (files.hdf5) files.hdf5->check_other_path(files.ac_csv);
             output::ACCSVWriter writer(files.ac_csv, *circuit);
             writer.write(result, circuit->title());
             spdlog::info("AC CSV file written successfully");
@@ -1125,7 +1133,10 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
                                            phasors.size(), [&](std::size_t k) -> const auto& { return phasors[k]; });
             });
         }
-        if (last) output::write_distortion_csv(files.disto_csv, *circuit, result);
+        if (last) {
+            if (files.hdf5) files.hdf5->check_other_path(files.disto_csv);
+            output::write_distortion_csv(files.disto_csv, *circuit, result);
+        }
         return true;
     };
 
@@ -1142,6 +1153,7 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         const auto& sparam = std::get<SParameterResult>(computed.values);
         const std::string path =
             files.touchstone + TouchstoneWriter::get_extension(static_cast<std::uint32_t>(sparam.ports.size()));
+        if (files.hdf5) files.hdf5->check_other_path(path);
         if (!TouchstoneWriter::write(path, sparam, TouchstoneWriter::Format::RI)) {
             throw output::OutputFileError("Failed to write " + path);
         }
@@ -1429,6 +1441,8 @@ static void print_usage(std::ostream& os, const char* program) {
        << "                              (does not write a waveform to this path)\n"
        << "  --raw-out <file>            Write SPICE3 ASCII raw for OP, DC, TRAN, PSS and NOISE\n"
        << "  --raw-binary-out <file>     Write the same plots in SPICE3 binary raw\n"
+       << "  --hdf5-out <file>           Save OP, DC, TRAN and NOISE in a new HDF5 file\n"
+       << "                              (requires KIRIMASPICE_WITH_HDF5=ON)\n"
        << "  --wav-out <file>            Write transient waveforms as WAV audio\n"
        << "  --wav-sample-rate <Hz>      Set the sample rate (default 44100)\n"
        << "  --wav-bits <N>              Set the bit depth to 8, 16, 24 or 32 (default 16)\n"
@@ -1685,13 +1699,18 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
                     const OutputFiles files{netlist_file, std::nullopt, ac_csv, disto_csv, base + suffix, suffix,
                                             raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
-                                            asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files, asked.result};
+                                            asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files, asked.result, asked.hdf5};
+                    if (files.hdf5 && files.wav) files.hdf5->check_other_path(*files.wav);
                     if (reading == 0) write_text_files(first_files, files);
                     // Values that read TEMPER belong to the first temperature
                     NetlistReading again;
                     if (temperature && *temperature != config.temperature && config.read_at_temperature) {
                         again = config.read_at_temperature(*temperature);
                         run_config = *again.config;
+                    }
+                    if (files.hdf5) {
+                        const auto step = step_value ? std::optional(std::pair(step_name, *step_value)) : std::nullopt;
+                        files.hdf5->begin_run(std::stod(sweep_label(run_config.temperature, 273.15)), step);
                     }
                     const int code = run_analyses(again.circuit ? *again.circuit : *circuit, run_config,
                                                   again.config ? again.config->control_sweeps : control_sweeps,
@@ -1704,7 +1723,9 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     if (step_value) request.parameters[step_name] = *step_value;
                     int failure = 0;
                     if (monte_carlo) {
-                        failure = run_monte_carlo(request, config.monte_carlo, *with_suffix(base + "_mc.csv", suffix));
+                        const auto csv = *with_suffix(base + "_mc.csv", suffix);
+                        if (files.hdf5) files.hdf5->check_other_path(csv);
+                        failure = run_monte_carlo(request, config.monte_carlo, csv);
                     }
                     for (const auto& line : config.earlier_wcase) {
                         if (failure == 0) failure = run_worst_case(request, line);
@@ -1806,6 +1827,8 @@ int main(int argc, char* argv[]) {
     std::string netlist_file;
     std::optional<std::string> output_base;
     std::optional<std::string> raw_output_file;
+    std::optional<std::string> hdf5_path;
+    std::unique_ptr<output::Hdf5Writer> archive;
     std::optional<std::string> raw_binary_output_file;
     std::optional<std::string> wav_output_file;
     std::optional<std::string> result_file;
@@ -1819,7 +1842,7 @@ int main(int argc, char* argv[]) {
     // option the program does not know, or one without its value, is an
     // error, not ignored
     static const std::set<std::string> kValueOptions = {
-        "-o", "--raw-out", "--raw-binary-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
+        "-o", "--raw-out", "--raw-binary-out", "--hdf5-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
         "--log-level", "--control", "--set", "--probe", "--result"};
     try {
         for (int i = 1; i < argc; ++i) {
@@ -1866,6 +1889,9 @@ int main(int argc, char* argv[]) {
                 raw_output_file = *value;
             } else if (name == "--raw-binary-out") {
                 raw_binary_output_file = *value;
+            } else if (name == "--hdf5-out") {
+                if (hdf5_path) throw std::invalid_argument("only one --hdf5-out is allowed");
+                hdf5_path = *value;
             } else if (name == "--wav-out") {
                 wav_output_file = *value;
             } else if (name == "--wav-sample-rate") {
@@ -1881,8 +1907,15 @@ int main(int argc, char* argv[]) {
         if (netlist_file.empty()) {
             throw std::invalid_argument("no netlist given");
         }
+        if (hdf5_path) {
+            if (controlled) throw std::invalid_argument("--hdf5-out is unavailable with --control");
+            archive = output::open_hdf5(*hdf5_path);
+            archive->check_other_path(netlist_file);
+            if (result_file) archive->check_other_path(*result_file);
+        }
         for (const auto& [option, other] : {std::pair{"-o", output_base}, {"--raw-out", raw_output_file},
                                             {"--raw-binary-out", raw_binary_output_file}, {"--wav-out", wav_output_file}}) {
+            if (archive && other && option != std::string_view("-o")) archive->check_other_path(*other);
             if (result_file && other == result_file) throw std::invalid_argument(fmt::format("--result and {} name the same file", option));
         }
     } catch (const std::exception& e) {
@@ -1931,8 +1964,10 @@ int main(int argc, char* argv[]) {
     }
 
     const OutputFiles files{.netlist = netlist_file, .output_base = output_base, .raw = raw_output_file, .raw_binary = raw_binary_output_file,
-                            .wav = wav_output_file, .wav_sample_rate = wav_sample_rate, .wav_bits_per_sample = wav_bits_per_sample, .result = result};
-    const int code = controlled ? run_controlled(files, given) : run_netlist(files, given, nullptr);
+                            .wav = wav_output_file, .wav_sample_rate = wav_sample_rate, .wav_bits_per_sample = wav_bits_per_sample, .result = result,
+                            .hdf5 = archive.get()};
+    int code = controlled ? run_controlled(files, given) : run_netlist(files, given, nullptr);
+    if (archive && code == 0 && !write_result([&] { archive->finish(); })) code = kExitInputError;
     if (result && !write_result([&] { result->finish(code); }) && code == 0) return kExitInputError;
     return code;
 }

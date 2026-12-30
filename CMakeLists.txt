@@ -19,6 +19,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 # Build options
 option(BUILD_TESTS "Build tests" ON)
 option(KIRIMASPICE_WITH_OSDI "Build the experimental standalone OSDI module" OFF)
+option(KIRIMASPICE_WITH_HDF5 "Enable optional HDF5 waveform archives" OFF)
 option(BUILD_BENCHMARKS "Build benchmarks" OFF)
 option(ENABLE_COVERAGE "Enable coverage" OFF)
 option(SANITIZE_ADDRESS "Enable AddressSanitizer" OFF)
@@ -501,6 +502,12 @@ endif()
 
 add_executable(kirimaspice src/main.cpp)
 target_link_libraries(kirimaspice PRIVATE kirimaspice_lib)
+if(KIRIMASPICE_WITH_HDF5)
+    find_package(HDF5 REQUIRED COMPONENTS C)
+    target_sources(kirimaspice PRIVATE src/output/hdf5_writer.cpp)
+    target_link_libraries(kirimaspice PRIVATE HDF5::HDF5)
+    target_compile_definitions(kirimaspice PRIVATE KIRIMASPICE_WITH_HDF5=1)
+endif()
 
 #==============================================================================
 # Tests

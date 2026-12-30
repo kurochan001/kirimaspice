@@ -58,6 +58,22 @@ static std::string raw_quantity(const std::string& name) {
     return "notype";
 }
 
+FileSignal plot_signal(const DataTable::Column& column) {
+    auto name = raw_name(column.name);
+    auto quantity = column.quantity;
+    if (quantity.empty()) {
+        quantity = raw_quantity(name);
+    } else if ((quantity == "voltage" || quantity == "current") && !name.contains('(')) {
+        name = fmt::format("{}({})", quantity == "voltage" ? 'v' : 'i', name);  // v(onoise_total), as in ngspice-47
+    }
+    std::string unit;
+    if (quantity == "voltage") unit = "V";
+    if (quantity == "current") unit = "A";
+    if (quantity == "voltage-density") unit = "V/sqrt(Hz)";
+    if (quantity == "current-density") unit = "A/sqrt(Hz)";
+    return {name, quantity, unit};
+}
+
 void write_raw_plot(const std::string& path, const DataFileRequest& request, const std::string& title,
                     const RawPlotKind& kind, const DataTable& table) {
     std::vector<const DataTable::Column*> columns;
@@ -87,15 +103,9 @@ void write_raw_plot(const std::string& path, const DataFileRequest& request, con
         variables.push_back({kind.scale, kind.scale_quantity, own ? &own->x : &table.scale, nullptr});
     }
     for (const auto* column : columns) {
-        auto name = raw_name(column->name);
-        auto quantity = column->quantity;
-        if (quantity.empty()) {
-            quantity = raw_quantity(name);
-        } else if ((quantity == "voltage" || quantity == "current") && !name.contains('(')) {
-            name = fmt::format("{}({})", quantity == "voltage" ? 'v' : 'i', name);  // v(onoise_total), as in ngspice-47
-        }
+        const auto signal = plot_signal(*column);
         const auto* imaginary = column->imaginary.empty() ? nullptr : &column->imaginary;
-        variables.push_back({name, quantity, &column->values, imaginary});
+        variables.push_back({signal.name, signal.quantity, &column->values, imaginary});
     }
     if (variables.empty()) return;
     const bool complex = kind.complex || std::ranges::any_of(variables, &Variable::imaginary);
