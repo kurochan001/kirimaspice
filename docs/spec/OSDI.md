@@ -103,3 +103,25 @@ error against the exponential response after the edge. Exercise adaptive
 stepping, breakpoints and rejected trials. At common times require
 `|error| <= a + 1e-6 |reference|` with `a` of 1e-7 V, 1e-10 A or
 1e-13 C. Allow 1e-12 s for matching fixed timestamps.
+
+## Comparisons with an external compact model
+
+Test a locally compiled BSIM-CMG 112.1.0 n-channel device with the
+same library and settings in ngspice. Use L = 30 nm, NFIN = 2, ground
+source, substrate and thermal terminals, and keep all other model and
+device defaults. Do not ship a model, a parameter card or reference output.
+
+Sweep gate bias from 0 to 0.8 V at drain biases 0.05 V and 0.5 V at
+26.85 °C and 100 °C. Compare drain and gate currents at each voltage.
+Use a common-source stage with a 1 kΩ drain load to 0.8 V, 1 pF to ground
+and 0.5 V gate bias to compare complex AC gain from 1 kHz to 1 GHz and a
+transient response to a 100 MHz sinusoid of amplitude 0.15 V at 26.85 °C.
+Use the same bias and temperature for corresponding runs.
+
+For DC allow 1e-11 A plus 1e-6 times the reference magnitude. For complex
+gain use 1e-8 plus 1e-6 times its magnitude. For transients interpolate
+the reference at the simulator's output times. Allow 1e-5 V or 1e-8 A
+plus 1e-4 times the reference magnitude for drain voltage and supply
+current. Record step sizes, peak differences and any failing sample.
+Check the analyses independently. This comparison tests integration
+with the host, not a fit to measured devices.
