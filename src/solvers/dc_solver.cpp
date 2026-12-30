@@ -6,6 +6,9 @@
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/element_value.hpp"
 #include "kcl_residual.hpp"
+#ifdef KIRIMASPICE_WITH_OSDI
+#include "kirimaspice/devices/osdi_device.hpp"
+#endif
 #include "thyristor_point.hpp"
 #include "kirimaspice/solvers/factorization_failure.hpp"
 
@@ -549,7 +552,11 @@ ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
     for (const auto& device : circuit_.get_devices()) {
         if (const auto* path = dynamic_cast<const devices::HeatPath*>(device.get())) heat_paths.push_back(path);
     }
-    return heat_paths.empty() ? solve_circuit(solution, stats) : solve_by_warming(heat_paths, solution, stats);
+    const auto status = heat_paths.empty() ? solve_circuit(solution, stats) : solve_by_warming(heat_paths, solution, stats);
+#ifdef KIRIMASPICE_WITH_OSDI
+    if (status == ConvergenceStatus::SUCCESS) devices::check_osdi_requests(circuit_, solution);
+#endif
+    return status;
 }
 
 ConvergenceStatus DCSolver::solve_circuit(DenseVector& solution, SolverStats& stats) {
@@ -1389,6 +1396,9 @@ ConvergenceStatus DCSolver::solve_sweep_point(const DenseVector& previous, Dense
     each_device([](devices::Device& device) { device.save_state(); });
     auto status = solve_standard(solution, stats, &previous, 2);
     if (status == ConvergenceStatus::SUCCESS) {
+#ifdef KIRIMASPICE_WITH_OSDI
+        devices::check_osdi_requests(circuit_, solution);
+#endif
         return status;
     }
     each_device([](devices::Device& device) { device.restore_state(); });

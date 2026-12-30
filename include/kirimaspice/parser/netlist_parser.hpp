@@ -64,6 +64,10 @@ public:
     NetlistParser();
     ~NetlistParser();
 
+    /// Opening an OSDI library may execute arbitrary native code immediately.
+    /// Only the host may provide this absolute path to an explicitly trusted file.
+    void open_trusted_osdi(const std::string& absolute_path);
+
     /// Values that every reading of the netlist takes in place of its own, also
     /// those of .STEP, of a temperature and of the commands `reset` and `alterparam`
     void set_given_values(std::shared_ptr<const GivenValues> given);

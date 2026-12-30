@@ -4,6 +4,10 @@
 // src/parser/elements.cpp
 #include "elements.hpp"
 
+#ifdef KIRIMASPICE_WITH_OSDI
+#include "element_words.hpp"
+#include "kirimaspice/osdi/instance.hpp"
+#endif
 #include "directives.hpp"
 #include "semiconductors.hpp"
 
@@ -1566,6 +1570,25 @@ static void parse_bridge_device(const std::vector<std::string>& tokens, const st
     state.circuit->add_bridge(name, pins[0], pins[1], *model);
 }
 
+#ifdef KIRIMASPICE_WITH_OSDI
+static void parse_osdi_device(const std::vector<std::string>& tokens, const std::string& name,
+                              ParseState& state) {
+    const auto module = osdi_module_index(tokens, state.line_number);
+    const std::vector<std::string> terminals(tokens.begin() + 1, tokens.begin() + module);
+    std::vector<osdi::Setting> settings;
+    for (std::size_t i = module + 1; i < tokens.size(); ++i) {
+        const auto& token = tokens[i];
+        const auto eq = token.find('=');
+        if (eq == std::string::npos || !eq || eq + 1 == token.size()) {
+            throw ParseError("Expected an OSDI parameter=value", state.line_number);
+        }
+        settings.push_back({token.substr(0, eq), read_element_value(token.substr(eq + 1), state)});
+    }
+    state.circuit->add_osdi(name, *state.config->osdi_catalog, tokens[module],
+                            terminals, settings, state.config->temperature);
+}
+#endif
+
 // The letters of the elements the program simulates; an element of another
 // letter is not dropped, since the circuit would then be another one
 static bool is_element_letter(char letter) {
@@ -1623,7 +1646,7 @@ static CommonOptions take_common_options(std::vector<std::string>& tokens, char 
         });
         rest.push_back(fmt::format("M={:.17g}", copies));
     }
-    if (state.instance_copies != 1.0 && (letter == 'A' || letter == 'Y' || (letter == 'S' && !is_switch_line(rest)))) {
+    if (state.instance_copies != 1.0 && (letter == 'A' || letter == 'N' || letter == 'Y' || (letter == 'S' && !is_switch_line(rest)))) {
         throw ParseError(fmt::format("{}: a subcircuit instance with M cannot hold this element; write M instances", name),
                          state.line_number);
     }
@@ -1638,7 +1661,7 @@ static CommonOptions take_common_options(std::vector<std::string>& tokens, char 
 void parse_element(const std::vector<std::string>& line_tokens, char dev_type,
                    const std::string& dev_name, const std::string& line,
                    ParseState& state) {
-    if (!is_element_letter(dev_type)) {
+    if (!is_element_letter(dev_type) && !(dev_type == 'N' && state.config->osdi_catalog)) {
         throw unknown_element_letter(dev_type, dev_name, state.line_number);
     }
     try {
@@ -1649,6 +1672,9 @@ void parse_element(const std::vector<std::string>& line_tokens, char dev_type,
         const auto behavioral = circuit::behavioral_form(tokens, dev_type);
         if (behavioral) parse_behavioral_device(tokens, *behavioral, dev_name, state);
         else switch (dev_type) {
+#ifdef KIRIMASPICE_WITH_OSDI
+            case 'N': parse_osdi_device(tokens, dev_name, state); break;
+#endif
             case 'A': parse_bridge_device(tokens, dev_name, state); break;
             case 'R': case 'C': case 'L': parse_passive_device(tokens, dev_type, dev_name, state); break;
             case 'B': throw ParseError("a B line needs V=<expression> or I=<expression> after its two nodes",

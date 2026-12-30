@@ -17,6 +17,8 @@
 
 namespace kirimaspice::parser {
 
+std::size_t osdi_module_index(const std::vector<std::string>& tokens, std::size_t line_number);
+
 struct ElementWords {
     char type = 0;                      ///< the letter of the element, in upper case
     /// The line; the POLY form and the pins of an A element in words of their own

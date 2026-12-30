@@ -21,6 +21,9 @@
 #include "kirimaspice/solvers/requested_analysis.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "output/hdf5_writer.hpp"
+#ifdef KIRIMASPICE_WITH_OSDI
+#include "kirimaspice/devices/osdi_device.hpp"
+#endif
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/ac_csv_writer.hpp"
 #include "kirimaspice/output/data_table_writer.hpp"
@@ -1441,6 +1444,7 @@ static void print_usage(std::ostream& os, const char* program) {
        << "                              (does not write a waveform to this path)\n"
        << "  --raw-out <file>            Write SPICE3 ASCII raw for OP, DC, TRAN, PSS and NOISE\n"
        << "  --raw-binary-out <file>     Write the same plots in SPICE3 binary raw\n"
+       << "  --osdi <absolute-path>     Open a trusted native OSDI library for N elements\n"
        << "  --hdf5-out <file>           Save OP, DC, TRAN and NOISE in a new HDF5 file\n"
        << "                              (requires KIRIMASPICE_WITH_HDF5=ON)\n"
        << "  --wav-out <file>            Write transient waveforms as WAV audio\n"
@@ -1516,7 +1520,7 @@ static int run_inspect(int argc, char* argv[]) {
 // Runs a netlist with the files of `asked`, which has none for AC and .DISTO
 // yet: their names follow from the others. Returns the exit code.
 static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const parser::GivenValues>& given,
-                       analysis::RunControl* control) {
+                       analysis::RunControl* control, const std::optional<std::string>& osdi = {}) {
     const auto& netlist_file = asked.netlist;
     const auto& output_base = asked.output_base;
     const auto& raw_output_file = asked.raw;
@@ -1531,6 +1535,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
     try {
         // Parse netlist (returns circuit + simulation config)
         parser::NetlistParser parser;
+        if (osdi) parser.open_trusted_osdi(*osdi);
         parser.set_given_values(given);
         if (asked.result || control) parser.on_file_read([&](const std::string& path, const std::string& sha256) {
             if (asked.result) asked.result->read(path, sha256);
@@ -1753,6 +1758,11 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
     } catch (const output::OutputFileError& e) {
         spdlog::error("Error: {}", e.what());
         return kExitInputError;
+#ifdef KIRIMASPICE_WITH_OSDI
+    } catch (const devices::ModelRequestedStop& e) {
+        spdlog::info("OSDI: {}", e.what());
+        return 0;
+#endif
     } catch (const devices::DeviceEvaluationError& e) {
         spdlog::error("Error: {}", e.what());
         return kExitAnalysisFailed;
@@ -1828,6 +1838,7 @@ int main(int argc, char* argv[]) {
     std::optional<std::string> output_base;
     std::optional<std::string> raw_output_file;
     std::optional<std::string> hdf5_path;
+    std::optional<std::string> osdi_path;
     std::unique_ptr<output::Hdf5Writer> archive;
     std::optional<std::string> raw_binary_output_file;
     std::optional<std::string> wav_output_file;
@@ -1842,7 +1853,7 @@ int main(int argc, char* argv[]) {
     // option the program does not know, or one without its value, is an
     // error, not ignored
     static const std::set<std::string> kValueOptions = {
-        "-o", "--raw-out", "--raw-binary-out", "--hdf5-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
+        "-o", "--raw-out", "--raw-binary-out", "--osdi", "--hdf5-out", "--wav-out", "--wav-sample-rate", "--wav-bits",
         "--log-level", "--control", "--set", "--probe", "--result"};
     try {
         for (int i = 1; i < argc; ++i) {
@@ -1889,6 +1900,9 @@ int main(int argc, char* argv[]) {
                 raw_output_file = *value;
             } else if (name == "--raw-binary-out") {
                 raw_binary_output_file = *value;
+            } else if (name == "--osdi") {
+                if (osdi_path) throw std::invalid_argument("only one --osdi is allowed");
+                osdi_path = *value;
             } else if (name == "--hdf5-out") {
                 if (hdf5_path) throw std::invalid_argument("only one --hdf5-out is allowed");
                 hdf5_path = *value;
@@ -1906,6 +1920,15 @@ int main(int argc, char* argv[]) {
         }
         if (netlist_file.empty()) {
             throw std::invalid_argument("no netlist given");
+        }
+        if (osdi_path) {
+            if (controlled) throw std::invalid_argument("--osdi is unavailable with --control");
+            for (const auto& path : {raw_output_file, raw_binary_output_file, result_file, wav_output_file, hdf5_path}) {
+                std::error_code error;
+                if (path && std::filesystem::equivalent(*osdi_path, *path, error)) {
+                    throw std::invalid_argument("An output would overwrite the --osdi library");
+                }
+            }
         }
         if (hdf5_path) {
             if (controlled) throw std::invalid_argument("--hdf5-out is unavailable with --control");
@@ -1966,7 +1989,7 @@ int main(int argc, char* argv[]) {
     const OutputFiles files{.netlist = netlist_file, .output_base = output_base, .raw = raw_output_file, .raw_binary = raw_binary_output_file,
                             .wav = wav_output_file, .wav_sample_rate = wav_sample_rate, .wav_bits_per_sample = wav_bits_per_sample, .result = result,
                             .hdf5 = archive.get()};
-    int code = controlled ? run_controlled(files, given) : run_netlist(files, given, nullptr);
+    int code = controlled ? run_controlled(files, given) : run_netlist(files, given, nullptr, osdi_path);
     if (archive && code == 0 && !write_result([&] { archive->finish(); })) code = kExitInputError;
     if (result && !write_result([&] { result->finish(code); }) && code == 0) return kExitInputError;
     return code;

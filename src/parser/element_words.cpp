@@ -48,6 +48,14 @@ std::string ElementWords::terminal(std::size_t k) const {
     return type == 'D' ? "tj" : std::to_string(k + 1);
 }
 
+// The module is the last positional word. The remaining fields are settings.
+std::size_t osdi_module_index(const std::vector<std::string>& tokens, std::size_t line_number) {
+    std::size_t i = 1;
+    while (i < tokens.size() && tokens[i].find('=') == std::string::npos) ++i;
+    if (i < 3) throw ParseError("An OSDI element needs terminals and a module", line_number);
+    return i - 1;
+}
+
 ElementWords element_words(std::vector<std::string> tokens, const SimulationConfig& config, std::size_t line_number) {
     ElementWords words;
     const char type = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
@@ -68,6 +76,12 @@ ElementWords element_words(std::vector<std::string> tokens, const SimulationConf
         return words;
     }
     switch (type) {
+        case 'N': {
+            if (!config.osdi_catalog) throw unknown_element_letter(type, words.tokens[0], line_number);
+            words.model = osdi_module_index(words.tokens, line_number);
+            nodes(1, words.model - 1);
+            break;
+        }
         case 'A': {
             const auto pins = bridge_pins(words.tokens, line_number);
             std::string card = std::move(words.tokens.back());

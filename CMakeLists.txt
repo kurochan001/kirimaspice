@@ -18,7 +18,7 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Build options
 option(BUILD_TESTS "Build tests" ON)
-option(KIRIMASPICE_WITH_OSDI "Build the experimental standalone OSDI module" OFF)
+option(KIRIMASPICE_WITH_OSDI "Enable experimental trusted OSDI models" OFF)
 option(KIRIMASPICE_WITH_HDF5 "Enable optional HDF5 waveform archives" OFF)
 option(BUILD_BENCHMARKS "Build benchmarks" OFF)
 option(ENABLE_COVERAGE "Enable coverage" OFF)
@@ -459,6 +459,12 @@ target_link_libraries(kirimaspice_lib
         nlohmann_json::nlohmann_json
 )
 
+
+if(KIRIMASPICE_WITH_OSDI)
+    target_sources(kirimaspice_lib PRIVATE src/devices/osdi_device.cpp)
+    target_link_libraries(kirimaspice_lib PRIVATE kirimaspice_osdi)
+    target_compile_definitions(kirimaspice_lib PUBLIC KIRIMASPICE_WITH_OSDI=1)
+endif()
 
 # Backend compile definitions (visible to public headers)
 target_compile_definitions(kirimaspice_lib

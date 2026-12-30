@@ -46,6 +46,15 @@ add_test(NAME cli_raw_plots
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+set(OSDI_CLI_FIXTURES)
+if(KIRIMASPICE_WITH_OSDI)
+    list(APPEND OSDI_CLI_FIXTURES --library $<TARGET_FILE:osdi_ohmic> --callbacks $<TARGET_FILE:osdi_callbacks>)
+endif()
+add_test(NAME cli_osdi
+    COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/scripts/test_cli_osdi.py
+        --binary $<TARGET_FILE:kirimaspice> ${OSDI_CLI_FIXTURES}
+)
+
 add_test(NAME cli_hdf5
     COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/scripts/test_cli_hdf5.py
         --binary $<TARGET_FILE:kirimaspice> --enabled $<BOOL:${KIRIMASPICE_WITH_HDF5}>

@@ -24,6 +24,7 @@
 
 namespace kirimaspice {
 
+namespace osdi { class Catalog; struct Setting; }
 namespace circuit { class CircuitGraph; }
 namespace parser { class ControlAlterations; }
 namespace solvers { struct RequestedAnalysis; }
@@ -115,6 +116,7 @@ enum class DeviceType {
     DRIFT_RESISTANCE,  ///< Its drain resistance with quasi-saturation
     HEATED_ELEMENT,    ///< An element of a device with THERMAL, at the temperature of its junction
     HEAT_PATH,         ///< The thermal resistances and the heat capacity of such a device
+    OSDI,              ///< An explicitly authorized external device model
 };
 
 /// Numerical integration method
@@ -1348,6 +1350,9 @@ struct SimulationConfig {
     std::vector<ACSensitivity> ac_sensitivity;
     std::vector<TF> earlier_tf;        ///< Earlier requests in execution order, followed by tf.
     std::vector<Noise> earlier_noise;  ///< Earlier requests in execution order, followed by noise.
+
+    // Set by the host. A deck can select only a model in this library.
+    std::shared_ptr<const osdi::Catalog> osdi_catalog;
 };
 
 /// Solver convergence status

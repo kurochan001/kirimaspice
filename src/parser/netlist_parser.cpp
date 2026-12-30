@@ -4,6 +4,9 @@
 // src/parser/netlist_parser.cpp
 #include "kirimaspice/parser/netlist_parser.hpp"
 
+#ifdef KIRIMASPICE_WITH_OSDI
+#include "kirimaspice/osdi/catalog.hpp"
+#endif
 #include "binned_models.hpp"
 #include "control_commands.hpp"
 #include "current_probes.hpp"
@@ -754,6 +757,7 @@ public:
     InspectedLines* inspected = nullptr;
 
     std::shared_ptr<const GivenValues> given_values;
+    std::shared_ptr<const osdi::Catalog> osdi_catalog;
     std::function<void(const std::string&, const std::string&)> file_read;
 
     /// `netlist`: a text with all its files (whole_netlist), whose lines come from `source`
@@ -780,6 +784,7 @@ private:
         std::string lines;
         std::shared_ptr<const SourceLines> source;
         std::shared_ptr<const GivenValues> given;
+        std::shared_ptr<const osdi::Catalog> osdi_catalog;
     };
 
     NetlistParseResult parse_lines(const std::string& netlist, const std::shared_ptr<const SourceLines>& source,
@@ -797,7 +802,7 @@ private:
         }
         auto lines = circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(netlist)));
         if (given_values) lines += given_values->lines();
-        const auto content = std::make_shared<const NetlistText>(std::move(lines), source, given_values);
+        const auto content = std::make_shared<const NetlistText>(std::move(lines), source, given_values, osdi_catalog);
         const bool at_temperature =
             circuit::values_read_temperature(content->lines) || commands_at_several_temperatures(content->lines);
         auto result = at_temperature ? parse_at_temperature(content, given, celsius, random)
@@ -1162,6 +1167,7 @@ private:
         auto& circuit = netlist->circuit;
         auto& eval = netlist->evaluator;
         auto& config = netlist->config;
+        config.osdi_catalog = text.osdi_catalog;
         config.global_params.insert(initial_params.begin(), initial_params.end());
         config.random = random;
         if (text.given) config.given_times = text.given->times();
@@ -1190,6 +1196,7 @@ private:
         try {
             preprocessed_content = preprocess_control_blocks(preprocessed_content, control_block);
             if (control_block.enabled) {
+                if (config.osdi_catalog) throw ParseError("OSDI does not support .CONTROL", 0);
                 spdlog::debug(".CONTROL/.ENDC block found with {} commands", control_block.commands.size());
                 config.control_block = control_block;
                 state.pending_source_times = &netlist->pending_source_times;
@@ -1291,6 +1298,21 @@ private:
             line.max_step = own.max_step;
             line.use_initial_conditions = own.use_initial_conditions;
         }
+        if (config.osdi_catalog) {
+            if (config.periodic || config.tran_requested || config.ac_requested || config.tf.enabled ||
+                !config.sensitivity.outputs.empty() || !config.ac_sensitivity.empty() || config.noise.enabled ||
+                config.pz.enabled || config.sparam.enabled || config.distortion.enabled ||
+                config.directives_read.contains(".MC") || config.directives_read.contains(".MONTECARLO") ||
+                config.wcase.enabled || config.optimizer.enabled) {
+                throw ParseError("OSDI supports only .OP and independent-source .DC", 0);
+            }
+            for (const auto& sweep : state.dc_lines) {
+                if (sweep.parameter || sweep.nested_sweep || sweep.source_name.empty() ||
+                    std::string_view("VvIi").find(sweep.source_name.front()) == std::string_view::npos) {
+                    throw ParseError("OSDI requires a single independent source for .DC", 0);
+                }
+            }
+        }
         netlist->lines = LineAnalyses(config, std::move(state.dc_lines), std::move(state.tran_lines),
                                       std::move(state.ac_lines), std::move(state.disto_lines));
         netlist->warned_card_names = std::move(state.warned_card_names);
@@ -1357,6 +1379,16 @@ private:
 NetlistParser::NetlistParser() : pimpl_(std::make_unique<Impl>()) {}
 
 NetlistParser::~NetlistParser() = default;
+
+void NetlistParser::open_trusted_osdi(const std::string& absolute_path) {
+#ifdef KIRIMASPICE_WITH_OSDI
+    if (pimpl_->osdi_catalog) throw std::invalid_argument("Only one OSDI library may be opened");
+    pimpl_->osdi_catalog = std::make_shared<osdi::Catalog>(osdi::Catalog::open_trusted(absolute_path));
+#else
+    (void)absolute_path;
+    throw std::invalid_argument("OSDI is disabled. Build with KIRIMASPICE_WITH_OSDI=ON");
+#endif
+}
 
 void NetlistParser::on_file_read(std::function<void(const std::string&, const std::string&)> use) { pimpl_->file_read = std::move(use); }
 

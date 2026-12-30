@@ -129,6 +129,11 @@ public:
     const std::vector<std::string>& bridge_names() const { return bridge_names_; }
 
     // Device management
+#ifdef KIRIMASPICE_WITH_OSDI
+    void add_osdi(const std::string& name, const osdi::Catalog& catalog, const std::string& module,
+                  const std::vector<std::string>& terminals, const std::vector<osdi::Setting>& settings,
+                  Real kelvin);
+#endif
     /// Add resistor
     /// @param name Device name (e.g., "R1")
     /// @param np Positive node name

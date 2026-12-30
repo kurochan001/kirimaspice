@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+# Copyright (c) 2026 The kirimaspice Authors
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+"""Trusted OSDI inputs. Supply only libraries compiled locally from the indicated tests."""
+
+import argparse
+import math
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from test_raw_plots import plots
+
+DIVIDER = """V1 high 0 3.3
+N1 high out k_resistor r=1k
+R2 out 0 1k
+"""
+
+
+class Circuit(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work = Path(temp.name)
+
+    def run_deck(self, circuit, *options, code=0):
+        (self.work / "deck.sp").write_text("OSDI test\n" + circuit + ".end\n")
+        run = subprocess.run([BINARY, "deck.sp", *options], cwd=self.work, stdin=subprocess.DEVNULL,
+                             capture_output=True, text=True, timeout=20)
+        log = run.stdout + run.stderr
+        self.assertEqual(run.returncode, code, log)
+        return log
+
+    def data(self, deck, library):
+        self.run_deck(deck, "--osdi", library, "--raw-out", "a.raw", "--raw-binary-out", "b.raw")
+        for file in ("a.raw", "b.raw"):
+            (plot,) = plots(self.work / file)
+            yield {name.lower(): column[1] for name, column in plot[1].items()}
+
+    def near(self, actual, expected, absolute):
+        self.assertAlmostEqual(actual, expected, delta=absolute + 1e-6 * abs(expected))
+
+    def divider(self, deck, library, internal=None):
+        for values in self.data(deck + ".op\n", library):
+            self.near(values["v(out)"][0], 1.65, 1e-8)
+            self.near(values["i(v1)"][0], -1.65e-3, 1e-11)
+            if internal is None:
+                self.assertEqual(len(values), 3)
+            else:
+                self.near(values["v(n1#osdi2)"][0], internal, 1e-8)
+
+    def test_explicit_trust(self):
+        self.assertIn("Unknown element letter", self.run_deck(DIVIDER, code=2))
+        log = self.run_deck(DIVIDER, "--osdi", "relative.osdi", code=2)
+        self.assertIn("absolute path" if LIBRARY else "OSDI is disabled", log)
+        self.assertIn("only one --osdi", self.run_deck(DIVIDER, "--osdi=a", "--osdi=b", code=2))
+
+    def test_models(self):
+        self.divider(DIVIDER, LIBRARY)
+        self.divider(DIVIDER.replace("R2 out 0 1k", "N2 0 out K_RESISTOR R=500 scale=2"), LIBRARY)
+        body = ".subckt cell p n params: x=500\nN1 p n k_resistor r={x} scale=2\n.ends\n"
+        self.divider(body + DIVIDER.replace("N1 high out k_resistor r=1k", "X1 high out cell"), LIBRARY)
+        for values in self.data(DIVIDER + ".dc V1 -1 1 0.2\n", LIBRARY):
+            self.assertEqual(len(values["v(out)"]), 11)
+            for k in range(11):
+                voltage = (k - 5) * 0.1
+                self.near(values["v(out)"][k], voltage, 1e-8)
+                self.near(values["i(v1)"][k], -voltage / 1000, 1e-11)
+
+    def test_rejections(self):
+        for model, message in (("missing", "Unknown OSDI model"),
+                               ("k_resistor bad=1", "Unknown OSDI parameter"),
+                               ("k_resistor r=1 R=2", "Duplicate OSDI setting"),
+                               ("extra k_resistor", "terminal count")):
+            with self.subTest(model=model):
+                log = self.run_deck(DIVIDER.replace("k_resistor r=1k", model), "--osdi", LIBRARY, code=2)
+                self.assertIn(message, log)
+        for directive in (".tf v(out) V1", ".dc R2 1 2 1", ".control\nop\n.endc"):
+            with self.subTest(directive=directive):
+                log = self.run_deck(DIVIDER + directive + "\n", "--osdi", LIBRARY, code=2)
+                self.assertIn("OSDI", log)
+        # Test on a private copy so a regression cannot overwrite a build input.
+        path = self.work / "trusted.osdi"
+        original = LIBRARY.read_bytes()
+        path.write_bytes(original)
+        log = self.run_deck(DIVIDER, "--osdi", path, "--raw-out", path, code=2)
+        self.assertIn("overwrite", log)
+        self.assertEqual(path.read_bytes(), original)
+
+    def test_callbacks(self):
+        # In callbacks.cpp the voltage supplies the execution flags.
+        for flag, code, message in ((1, 1, "failed to converge"), (2, 1, "Fatal OSDI"),
+                                    (4, 0, "requested $finish"), (8, 0, "requested $stop")):
+            with self.subTest(flag=flag):
+                deck = f"V1 a 0 {flag}\nN1 a 0 sample gain=1\n.op\n"
+                log = self.run_deck(deck, "--osdi", CALLBACKS, code=code)
+                self.assertIn(message, log)
+                if not code:
+                    self.assertLess(log.index("converged"), log.index(message))
+
+    def test_compiler_output(self):
+        self.divider(DIVIDER.replace("k_resistor", "k_series"), SERIES)
+        self.divider(DIVIDER.replace("k_resistor r=1k", "k_series r=800 lead=200"), SERIES, 2.97)
+        for temp in (26.85, 100.0):
+            deck = f"V1 a 0 0\nN1 a 0 k_diode\n.temp {temp}\n.dc V1 -0.2 0.6 0.1\n"
+            vt = 1.380649e-23 * (temp + 273.15) / 1.602176634e-19
+            for values in self.data(deck, LIBRARY):
+                self.assertEqual(len(values["v(a)"]), 9)
+                for k in range(9):
+                    v = (k - 2) / 10
+                    self.near(values["v(a)"][k], v, 1e-8)
+                    current = values["i(v1)"][k]
+                    self.near(current, -1e-12 * math.expm1(v / vt), 1e-11)
+                    if v:
+                        self.assertLess(current * v, 0)
+
+
+def load_tests(loader, tests, pattern):
+    cases = ["test_explicit_trust"]
+    if LIBRARY:
+        cases += ["test_models", "test_rejections"]
+    if SERIES:
+        cases.append("test_compiler_output")
+    if CALLBACKS:
+        cases.append("test_callbacks")
+    return unittest.TestSuite(Circuit(case) for case in cases)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--library", type=Path, help="trusted output of ohmic.cpp or devices.va")
+    parser.add_argument("--series", type=Path, help="trusted output of internal.va, with devices.va")
+    parser.add_argument("--callbacks", type=Path, help="trusted output of callbacks.cpp")
+    args, rest = parser.parse_known_args()
+    if (args.callbacks or args.series) and not args.library:
+        parser.error("--callbacks and --series require --library")
+    CALLBACKS = args.callbacks.resolve() if args.callbacks else None
+    BINARY = args.binary.resolve()
+    LIBRARY = args.library.resolve() if args.library else None
+    SERIES = args.series.resolve() if args.series else None
+    unittest.main(argv=[sys.argv[0], *rest])

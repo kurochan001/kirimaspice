@@ -1,0 +1,169 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+#include "kirimaspice/circuit/circuit_graph.hpp"
+#include "kirimaspice/core/constants.hpp"
+#include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "kirimaspice/devices/osdi_device.hpp"
+#include "kirimaspice/osdi/instance.hpp"
+
+#include <numeric>
+#include <stdexcept>
+#include <utility>
+
+namespace kirimaspice::devices {
+namespace {
+
+// Merge the local node pairs requested at setup. One extra set represents
+// global ground. Connect external nodes first, then create at most one
+// private circuit node per remaining set.
+std::vector<NodeId> connect(circuit::CircuitGraph& circuit, const std::string& name,
+                            const osdi::Instance& instance, const std::vector<std::string>& pins) {
+    const auto count = instance.node_count();
+    std::vector<std::size_t> parent(count + 1);
+    std::iota(parent.begin(), parent.end(), 0);
+    auto root = [&](std::size_t i) {
+        while (parent[i] != i) {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        return i;
+    };
+    for (const auto& pair : instance.collapsed()) {
+        parent[root(pair.first)] = root(pair.second ? *pair.second : count);
+    }
+    std::vector<std::optional<NodeId>> mapped(count + 1);
+    mapped[root(count)] = NODE_GND;
+    for (std::size_t i = 0; i < pins.size(); ++i) {
+        auto& node = mapped[root(i)];
+        const auto external = circuit.add_node(pins[i]);
+        if (node && *node != external) {
+            throw std::invalid_argument("OSDI collapse would short distinct external nodes");
+        }
+        node = external;
+    }
+    std::vector<NodeId> nodes(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        auto& node = mapped[root(i)];
+        if (!node) {
+            const auto internal = name + "#osdi" + std::to_string(i);
+            if (circuit.has_node(internal)) throw std::invalid_argument("OSDI node collision " + internal);
+            node = circuit.add_node(internal);
+        }
+        nodes[i] = *node;
+    }
+    return nodes;
+}
+
+class OsdiDevice final : public Device {
+public:
+    OsdiDevice(DeviceId id, const std::string& name, const osdi::Catalog& catalog,
+               const std::string& module, const std::vector<osdi::Setting>& settings,
+               Real kelvin, circuit::CircuitGraph& circuit, const std::vector<std::string>& pins)
+        : Device(id, name, DeviceType::OSDI), catalog_(catalog), module_(module), settings_(settings),
+          temperature_(kelvin), instance_(catalog_, module_, temperature_, settings_),
+          nodes_(connect(circuit, name, instance_, pins)), potentials_(nodes_.size()) {}
+
+    const std::vector<NodeId>& nodes() const override { return nodes_; }
+    bool is_linear() const override { return false; }
+    bool is_dynamic() const override { return true; }
+    bool limited_in_last_stamp() const override { return limited_; }
+
+    void set_temperature(Real kelvin) override {
+        if (kelvin == temperature_) return;
+        osdi::Instance next(catalog_, module_, kelvin, settings_);
+        if (next.collapsed() != instance_.collapsed()) {
+            throw std::domain_error("OSDI node collapse changed with temperature");
+        }
+        instance_ = std::move(next);
+        temperature_ = kelvin;
+    }
+
+    void stamp_dc_linear(MNASystem&, const DenseVector&) const override {}
+
+    void stamp_dc_nonlinear(MNASystem& mna, const DenseVector& x) const override {
+        const auto& values = evaluate(x);
+        // J(v) v_next = J(v) v - I(v). A collapsed local row or column
+        // contributes to the same global equation as its representative.
+        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+            if (nodes_[i] != NODE_GND) mna.b[nodes_[i] - 1] -= values.currents[i];
+        }
+        for (const auto& entry : values.jacobian) {
+            const auto row = nodes_[entry.row], column = nodes_[entry.column];
+            if (row == NODE_GND || column == NODE_GND) continue;
+            mna.G.add_entry(row - 1, column - 1, entry.conductance);
+            mna.b[row - 1] += entry.conductance * potentials_[entry.column];
+        }
+    }
+
+    void check_request(const DenseVector& solution) const {
+        const auto& result = evaluate(solution);
+        if (!result.limited && (result.finish_requested || result.stop_requested)) {
+            throw ModelRequestedStop(name() + (result.finish_requested ? " requested $finish" : " requested $stop"));
+        }
+    }
+
+    void stamp_transient(MNASystem&, const DenseVector&, Real, IntegrationMethod,
+                         const BDFCoefficients*, const TR_BDF2_Coefficients*) const override {
+        throw std::invalid_argument(name() + ": OSDI transient analysis is unsupported");
+    }
+
+    void stamp_ac(ComplexMNASystem&, Real, const DenseVector&) const override {
+        throw std::invalid_argument(name() + ": OSDI AC analysis is unsupported");
+    }
+
+private:
+    const osdi::Evaluation& evaluate(const DenseVector& x) const {
+        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+            potentials_[i] = core::safe_get_node_voltage(x, nodes_[i]);
+        }
+        try {
+            const auto& values = instance_.evaluate(potentials_);
+            limited_ = values.limited;
+            return values;
+        } catch (const std::runtime_error& error) {
+            throw DeviceEvaluationError(name() + ": " + error.what());
+        }
+    }
+
+    osdi::Catalog catalog_;
+    std::string module_;
+    std::vector<osdi::Setting> settings_;
+    Real temperature_;
+    mutable osdi::Instance instance_;
+    std::vector<NodeId> nodes_;
+    mutable DenseVector potentials_;
+    mutable bool limited_ = false;
+};
+
+}  // namespace
+
+void check_osdi_requests(const circuit::CircuitGraph& circuit, const DenseVector& solution) {
+    for (const auto& device : circuit.get_devices()) {
+        if (const auto* model = dynamic_cast<const OsdiDevice*>(device.get())) model->check_request(solution);
+    }
+}
+
+}  // namespace kirimaspice::devices
+
+namespace kirimaspice::circuit {
+
+void CircuitGraph::add_osdi(const std::string& name, const osdi::Catalog& catalog, const std::string& module,
+                            const std::vector<std::string>& terminals, const std::vector<osdi::Setting>& settings,
+                            Real kelvin) {
+    if (terminals.size() != catalog.find(module).terminals.size()) {
+        throw std::invalid_argument("Incorrect terminal count for OSDI module " + module);
+    }
+    const auto id = next_device_id_++;
+    auto device = std::make_shared<devices::OsdiDevice>(id, name, catalog, module, settings, kelvin, *this, terminals);
+    register_device(name, device);
+    const auto& nodes = device->nodes();
+    for (std::size_t i = 1; i < nodes.size(); ++i) {
+        if (nodes.front() == nodes[i]) continue;
+        auto [edge, inserted] = boost::add_edge(nodes.front(), nodes[i], graph_);
+        if (inserted) graph_[edge].device_id = id;
+    }
+}
+
+}  // namespace kirimaspice::circuit
