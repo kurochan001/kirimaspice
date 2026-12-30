@@ -33,8 +33,13 @@ def compare(label, axis, actual, expected, absolute, relative):
         raise ValueError(f"{label} outside tolerance")
 
 
-def real_plot(path):
-    (plot,) = plots(path)
+def real_plot(path, noise=False):
+    if noise:
+        plot, integrated = plots(path)
+        if "v(onoise_total)" not in integrated[1]:
+            raise ValueError("Missing integrated noise plot")
+    else:
+        (plot,) = plots(path)
     return {key.lower(): column[1] for key, column in plot[1].items()}
 
 
@@ -63,7 +68,7 @@ def interpolate(times, values, grid):
         yield values[i - 1] + f * (values[i] - values[i - 1])
 
 
-def run(args, circuit, ac=False):
+def run(args, circuit, ac=False, noise=False):
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
         # Keep user-supplied paths out of ngspice control syntax.
@@ -86,7 +91,7 @@ def run(args, circuit, ac=False):
             with (work / "deck_ac.csv").open() as data:
                 rows = list(csv.DictReader(line for line in data if not line.startswith("#")))
             return rows, complex_plot(work / "ref.raw")
-        return real_plot(work / "deck.raw"), real_plot(work / "ref.raw")
+        return real_plot(work / "deck.raw", noise), real_plot(work / "ref.raw", noise)
 
 
 def dc(args):
@@ -127,6 +132,15 @@ def transient(args):
         compare("TRAN " + key, grid, actual[key], expected, atol, 1e-4)
 
 
+def noise(args):
+    actual, ref = run(args, STAGE + "Vg gate 0 DC 0.5 AC 1\n.noise v(drain) Vg dec 4 1 1meg\n", noise=True)
+    grid = actual["frequency"]
+    compare("NOISE sweep", grid, grid, [10 ** (i / 4) for i in range(25)], 0, 1e-10)
+    compare("NOISE Hz", grid, grid, ref["frequency"], 0, 1e-10)
+    for key in ("onoise_spectrum", "inoise_spectrum"):
+        compare(key, grid, actual[key], ref[key], 1e-16, 1e-4)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", type=Path, required=True)
@@ -138,7 +152,7 @@ if __name__ == "__main__":
     args.ngspice = args.ngspice.resolve(strict=True)
     subprocess.run([args.ngspice, "--version"], check=True, timeout=20)
     failed = []
-    for check in (dc, ac, transient):
+    for check in (dc, ac, transient, noise):
         try:
             check(args)
         except (RuntimeError, ValueError) as error:

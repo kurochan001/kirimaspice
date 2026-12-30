@@ -49,7 +49,8 @@ add_test(NAME cli_raw_plots
 set(OSDI_CLI_FIXTURES)
 if(KIRIMASPICE_WITH_OSDI)
     list(APPEND OSDI_CLI_FIXTURES --library $<TARGET_FILE:osdi_ohmic>
-        --callbacks $<TARGET_FILE:osdi_callbacks> --reactive $<TARGET_FILE:osdi_reactive>)
+        --callbacks $<TARGET_FILE:osdi_callbacks> --reactive $<TARGET_FILE:osdi_reactive>
+        --noise $<TARGET_FILE:osdi_ohmic>)
 endif()
 add_test(NAME cli_osdi
     COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/scripts/test_cli_osdi.py

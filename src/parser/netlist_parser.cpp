@@ -1318,11 +1318,11 @@ private:
                 throw ParseError("OSDI requires a DC operating point before .TRAN (no UIC)", 0);
             }
             if (config.periodic || config.tf.enabled ||
-                !config.sensitivity.outputs.empty() || !config.ac_sensitivity.empty() || config.noise.enabled ||
+                !config.sensitivity.outputs.empty() || !config.ac_sensitivity.empty() ||
                 config.pz.enabled || config.sparam.enabled || config.distortion.enabled ||
                 config.directives_read.contains(".MC") || config.directives_read.contains(".MONTECARLO") ||
                 config.wcase.enabled || config.optimizer.enabled) {
-                throw ParseError("OSDI supports only .OP, independent-source .DC, .AC and .TRAN", 0);
+                throw ParseError("OSDI supports only .OP, independent-source .DC, .AC, .TRAN and .NOISE", 0);
             }
             for (const auto& sweep : state.dc_lines) {
                 if (sweep.parameter || sweep.nested_sweep || sweep.source_name.empty() ||

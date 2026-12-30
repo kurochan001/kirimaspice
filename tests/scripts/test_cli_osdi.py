@@ -194,6 +194,49 @@ class Circuit(unittest.TestCase):
                 if len(errors) == 2:
                     self.assertLess(errors[1], errors[0], (method, pins))
 
+    def test_noise(self):
+        for temp in (26.85, 100):
+            for kf in (0.0, 1e-20):
+                for pins in ("in out", "out in"):
+                    with self.subTest(temp=temp, kf=kf, pins=pins):
+                        deck = (f"V1 in 0 DC 0 AC 1\nN1 {pins} k_thermal r=1k kf={kf}\n"
+                                f"C1 out 0 1n\n.temp {temp}\n.noise v(out) V1 dec 4 1 1meg 1\n")
+                        self.run_deck(deck, "--osdi", NOISE, "--raw-binary-out", "noise.raw")
+                        (_, spectrum), (_, totals) = plots(self.work / "noise.raw")
+                        self.assertEqual(len(spectrum["frequency"][1]), 25)
+                        white = 4 * 1.380649e-23 * (temp + 273.15) / 1000
+                        for i, f in enumerate(spectrum["frequency"][1]):
+                            self.assertAlmostEqual(f / 10**(i / 4), 1, delta=1e-12)
+                            gain = 1 / math.hypot(1, 2 * math.pi * f * 1e-6)
+                            referred = 1000 * math.sqrt(white + kf / f)
+                            self.near(spectrum["inoise_spectrum"][1][i], referred, 1e-16)
+                            self.near(spectrum["onoise_spectrum"][1][i], gain * referred, 1e-16)
+                            self.near(spectrum["onoise_n1"][1][i], gain * referred, 1e-16)
+                            parts = [spectrum[f"onoise_n1_osdi{j}"][1][i] for j in (0, 1)]
+                            self.near(math.hypot(*parts), gain * referred, 1e-16)
+                        expected = 1000 * math.sqrt(white * (1e6 - 1) + kf * math.log(1e6))
+                        self.near(totals["v(inoise_total)"][1][0], expected, 1e-16)
+
+    def test_invalid_noise(self):
+        for model, reason in (("k_thermal kf=-1", "density"), ("unwritten", "density"),
+                              ("bad_index", "terminal"), ("no_callback", "callback")):
+            with self.subTest(model=model):
+                deck = f"V1 in 0 AC 1\nN1 in out {model}\n.noise v(out) V1 dec 4 1 1meg\n"
+                log = self.run_deck(deck, "--osdi", NOISE, code=1)
+                self.assertIn("N1:", log)
+                self.assertIn(reason, log)
+                self.assertNotIn("onoise_total =", log)
+
+    def test_ground_noise(self):
+        deck = "I1 0 out DC 0 AC 1\nN1 out k_ground\n.noise v(out) I1 dec 2 1 1meg\n"
+        self.run_deck(deck, "--osdi", NOISE, "--raw-binary-out", "noise.raw")
+        (_, spectrum), _ = plots(self.work / "noise.raw")
+        self.assertEqual(len(spectrum["frequency"][1]), 13)
+        for value in spectrum["onoise_spectrum"][1]:
+            self.near(value, 1e-7, 1e-16)
+        for value in spectrum["inoise_spectrum"][1]:
+            self.near(value, 1e-10, 1e-19)
+
     def test_compiler_output(self):
         self.divider(DIVIDER.replace("k_resistor", "k_series"), SERIES)
         self.divider(DIVIDER.replace("k_resistor r=1k", "k_series r=800 lead=200"), SERIES, 2.97)
@@ -217,6 +260,12 @@ def load_tests(loader, tests, pattern):
         cases += ["test_models", "test_rejections"]
     if SERIES:
         cases += ["test_compiler_output", "test_ac"]
+    if NOISE:
+        cases.append("test_noise")
+        if SERIES:
+            cases.append("test_ground_noise")
+        elif NOISE == LIBRARY:
+            cases.append("test_invalid_noise")
     if REACTIVE:
         cases.append("test_transient")
     if CALLBACKS:
@@ -231,9 +280,11 @@ if __name__ == "__main__":
     parser.add_argument("--series", type=Path, help="trusted output of internal.va, with devices.va")
     parser.add_argument("--callbacks", type=Path, help="trusted output of callbacks.cpp")
     parser.add_argument("--reactive", type=Path, help="trusted output of reactive.cpp")
+    parser.add_argument("--noise", type=Path, help="trusted output of ohmic.cpp, or noise.va with --series")
     args, rest = parser.parse_known_args()
     if (args.callbacks or args.series) and not args.library:
         parser.error("--callbacks and --series require --library")
+    NOISE = args.noise.resolve() if args.noise else None
     CALLBACKS = args.callbacks.resolve() if args.callbacks else None
     BINARY = args.binary.resolve()
     LIBRARY = args.library.resolve() if args.library else None

@@ -24,7 +24,8 @@ using abi::Word;
 constexpr Word absent = std::numeric_limits<Word>::max();
 constexpr Word set_value = 1, set_instance = 4;
 constexpr Word limited = 1, fatal = 2, finish = 4, stop = 8;
-constexpr Word residuals = 1 | 2, derivatives = 4 | 8, dc = 2048, ac = 4096, transient = 8192, static_point = 32768;
+constexpr Word residuals = 1 | 2, derivatives = 4 | 8, calc_noise = 16;
+constexpr Word noise = 1024, dc = 2048, ac = 4096, transient = 8192, static_point = 32768;
 
 struct Release {
     void operator()(void* p) const { std::free(p); }
@@ -97,6 +98,7 @@ struct Instance::Data {
     Storage instance;
     std::vector<double> solution;
     Evaluation result{};
+    std::vector<double> powers, log_powers;
     std::vector<Collapse> collapsed;
     // Empty, null-terminated lists for the $simparam callbacks.
     char* end = nullptr;
@@ -198,7 +200,30 @@ struct Instance::Data {
         }
     }
 
-    const Evaluation& evaluate(std::span<const double> potentials, Analysis analysis, double time) {
+    void load_noise(double frequency) {
+        if (!d.noise_count) return;
+        if (!d.noise || !d.noise_density) throw std::runtime_error("Missing OSDI noise table or callback");
+        for (Word i = 0; i < d.noise_count; ++i) {
+            const auto [p, n] = d.noise[i].nodes;
+            if (p >= d.node_count || (n != absent && n >= d.node_count)) {
+                throw std::runtime_error("Invalid OSDI noise terminal");
+            }
+            result.noise.push_back({p, n == absent ? std::nullopt : std::optional{n}, 0.0});
+        }
+        // A missing write must not return the value from an earlier frequency.
+        powers.assign(d.noise_count, std::numeric_limits<double>::quiet_NaN());
+        log_powers.resize(d.noise_count);
+        d.noise_density(instance.get(), model.get(), frequency, powers.data(), log_powers.data());
+        for (Word i = 0; i < d.noise_count; ++i) {
+            if (!std::isfinite(powers[i]) || powers[i] < 0.0) {
+                throw std::runtime_error("Invalid OSDI noise density");
+            }
+            result.noise[i].power = powers[i];
+        }
+    }
+
+    const Evaluation& evaluate(std::span<const double> potentials, Analysis analysis, double time,
+                               std::optional<double> frequency = {}) {
         if (potentials.size() != d.node_count) throw std::invalid_argument("OSDI node count mismatch");
         check_finite(potentials);
         std::ranges::copy(potentials, solution.begin());
@@ -209,6 +234,7 @@ struct Instance::Data {
             if (d.bound_step_offset != absent) throw std::runtime_error("OSDI $bound_step is unsupported");
             mode = transient;
         }
+        if (frequency) mode = noise | calc_noise;
         abi::Simulation info{parameters, time, solution.data(), nullptr, nullptr,
                              residuals | derivatives | mode};
         void* inst = instance.get();
@@ -219,6 +245,10 @@ struct Instance::Data {
         result.limited = flags & limited;
         result.finish_requested = flags & finish;
         result.stop_requested = flags & stop;
+        result.noise.clear();
+        if (frequency && !result.limited && !result.finish_requested && !result.stop_requested) {
+            load_noise(*frequency);
+        }
 
         std::ranges::fill(result.currents, 0.0);
         std::ranges::fill(result.charges, 0.0);
@@ -252,6 +282,13 @@ const std::vector<Collapse>& Instance::collapsed() const noexcept { return data_
 
 const Evaluation& Instance::evaluate(std::span<const double> potentials, Analysis analysis, double time) {
     return data_->evaluate(potentials, analysis, time);
+}
+
+const Evaluation& Instance::evaluate_noise(std::span<const double> potentials, double frequency) {
+    if (!std::isfinite(frequency) || frequency <= 0.0) {
+        throw std::invalid_argument("Invalid OSDI noise frequency");
+    }
+    return data_->evaluate(potentials, Analysis::ac, 0.0, frequency);
 }
 
 }  // namespace kirimaspice::osdi

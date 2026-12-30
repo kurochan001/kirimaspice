@@ -85,6 +85,10 @@ static std::pair<std::string, std::string> element_and_part(const std::string& s
         {"_shot_ic", "ic"}, {"_shot_ib", "ib"}, {"_shot", "id"}, {"_flicker", "1overf"}, {"_thermal", "thermal"},
         {"_induced_gate", "induced_gate"}, {"_source_partition", "source_partition"}};
     const std::string name = util::to_lower_copy(source);
+    if (const auto part = name.rfind("#osdi"); part != std::string::npos &&
+        part + 5 < name.size() && name.find_first_not_of("0123456789", part + 5) == std::string::npos) {
+        return {name.substr(0, part), name.substr(part + 1)};
+    }
     const auto known = std::ranges::find_if(kParts, [&](const auto& kind) { return name.ends_with(kind.first); });
     if (known == std::end(kParts)) return {name, ""};
     std::string element = name.substr(0, name.size() - known->first.size());

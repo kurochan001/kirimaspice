@@ -32,6 +32,11 @@ struct Pair {
     Word first, second;
 };
 
+struct Noise {
+    const char* name;
+    Pair nodes;
+};
+
 struct Entry {
     Pair nodes;
     Word capacitance_offset, flags;
@@ -72,7 +77,7 @@ struct Descriptor {
     Word collapse_count;
     const Pair* pairs;
     Word collapsed_offset;
-    const void* noise;
+    const Noise* noise;
     Word noise_count;
     Word parameter_count, instance_count, output_count;
     const Field* fields;

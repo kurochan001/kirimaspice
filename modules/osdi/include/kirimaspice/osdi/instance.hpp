@@ -29,10 +29,17 @@ struct Derivative {
 
 enum class Analysis { dc, ac, transient };
 
+struct NoiseDensity {
+    std::uint32_t positive;
+    std::optional<std::uint32_t> negative;  // Disconnected index means global ground.
+    double power;                          // A²/Hz
+};
+
 struct Evaluation {
     std::vector<double> currents;   // A leaving each node
     std::vector<double> charges;    // C leaving each node
     std::vector<Derivative> jacobian;
+    std::vector<NoiseDensity> noise;  // In descriptor order, only for evaluate_noise().
     bool limited;
     bool finish_requested;
     bool stop_requested;
@@ -56,6 +63,8 @@ public:
     /// A limited result cannot converge. Honor stop/finish only at convergence.
     [[nodiscard]] const Evaluation& evaluate(std::span<const double> potentials,
                                              Analysis analysis = Analysis::dc, double time = 0.0);
+    /// Evaluate independent current noise at the given bias and frequency in Hz.
+    [[nodiscard]] const Evaluation& evaluate_noise(std::span<const double> potentials, double frequency);
 
 private:
     struct Data;

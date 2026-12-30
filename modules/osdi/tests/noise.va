@@ -1,0 +1,22 @@
+// Copyright (c) 2026 The kirimaspice Authors
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+`include "disciplines.vams"
+
+module k_thermal(p, n);
+    inout p, n;
+    electrical p, n;
+    parameter real r = 1000 from (0:inf);
+    parameter real kf = 0 from [0:inf);
+    analog begin
+        I(p,n) <+ V(p,n) / r;
+        I(p,n) <+ white_noise(4 * 1.380649e-23 * $temperature / r, "thermal");
+        I(p,n) <+ flicker_noise(kf, 1.0, "flicker");
+    end
+endmodule
+
+module k_ground(p);
+    inout p;
+    electrical p;
+    analog I(p) <+ V(p) / 1000 + white_noise(1.0e-20, "device");
+endmodule

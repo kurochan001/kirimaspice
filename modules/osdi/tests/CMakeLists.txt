@@ -45,10 +45,10 @@ add_executable(test_osdi_equations equations.cpp)
 target_link_libraries(test_osdi_equations PRIVATE kirimaspice_osdi)
 
 osdi_fixture(callbacks callbacks.cpp)
+osdi_fixture(ohmic ohmic.cpp)
 add_executable(test_osdi_instance instance.cpp)
 target_link_libraries(test_osdi_instance PRIVATE kirimaspice_osdi)
-add_dependencies(test_osdi_instance osdi_callbacks)
-add_test(NAME osdi_instance COMMAND test_osdi_instance $<TARGET_FILE:osdi_callbacks>)
+add_dependencies(test_osdi_instance osdi_callbacks osdi_ohmic)
+add_test(NAME osdi_instance COMMAND test_osdi_instance $<TARGET_FILE:osdi_callbacks> $<TARGET_FILE:osdi_ohmic>)
 
-osdi_fixture(ohmic ohmic.cpp)
 osdi_fixture(reactive reactive.cpp)

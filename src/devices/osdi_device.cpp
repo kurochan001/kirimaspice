@@ -145,6 +145,21 @@ public:
         small_signal_ = point.jacobian;
     }
 
+    std::vector<NoiseSource> get_noise_sources(const DenseVector& bias, Real frequency) const override {
+        const auto& point = evaluate(bias, osdi::Analysis::ac, frequency);
+        if (point.limited) throw DeviceEvaluationError(name() + ": limited OSDI noise bias");
+        check_stop(point);
+        std::vector<NoiseSource> sources;
+        sources.reserve(point.noise.size());
+        // Labels are optional and can repeat. Keep a unique part per local source.
+        for (const auto& s : point.noise) {
+            const NodeId negative = s.negative ? nodes_[*s.negative] : NODE_GND;
+            sources.push_back({name() + "#osdi" + std::to_string(sources.size()),
+                               nodes_[s.positive], negative, s.power, true});
+        }
+        return sources;
+    }
+
     void stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector&) const override {
         if (!small_signal_) throw std::logic_error(name() + ": missing OSDI linearization");
         for (const auto& entry : *small_signal_) {
@@ -194,13 +209,15 @@ private:
         }
     }
 
-    const osdi::Evaluation& evaluate(std::span<const Real> x, osdi::Analysis analysis = osdi::Analysis::dc) const {
+    const osdi::Evaluation& evaluate(std::span<const Real> x, osdi::Analysis analysis = osdi::Analysis::dc,
+                                     std::optional<Real> frequency = {}) const {
         for (std::size_t i = 0; i < nodes_.size(); ++i) {
             potentials_[i] = core::safe_get_node_voltage(x.data(), nodes_[i], x.size());
         }
         try {
             const double time = analysis == osdi::Analysis::transient ? state_.time : 0.0;
-            const auto& values = instance_.evaluate(potentials_, analysis, time);
+            const auto& values = frequency ? instance_.evaluate_noise(potentials_, *frequency)
+                                           : instance_.evaluate(potentials_, analysis, time);
             state_.limited = values.limited;
             return values;
         } catch (const std::runtime_error& error) {

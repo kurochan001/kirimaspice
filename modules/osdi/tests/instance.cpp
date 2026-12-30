@@ -42,7 +42,26 @@ void check(Instance& device, double gain, double temperature) {
 
 int main(int argc, char** argv) try {
     using namespace kirimaspice::osdi;
-    if (argc != 2) return 2;
+    if (argc != 3) return 2;
+    const auto thermal = Catalog::open_trusted(argv[2]);
+    const std::array bias{0.0, 0.0};
+    Instance grounded(thermal, "grounded", 300, {{"kf", 1e-20}});
+    const auto& spectra = grounded.evaluate_noise(bias, 10).noise;
+    verify(spectra.size() == 2 && !spectra[0].negative && spectra[1].positive == 1);
+    verify(spectra[0].power > 0 && spectra[1].power == 1e-20 / 10);
+    verify(grounded.evaluate(bias).noise.empty());
+    verify(Instance(thermal, "k_resistor", 300).evaluate_noise(bias, 10).noise.empty());
+    reject([&] { (void)grounded.evaluate_noise(bias, 0); }, "frequency");
+    reject([&] { (void)grounded.evaluate_noise(bias, std::numeric_limits<double>::infinity()); }, "frequency");
+    const auto sample = [&](const char* model, double kf = 0.0) {
+        Instance test(thermal, model, 300, {{"kf", kf}});
+        (void)test.evaluate_noise(bias, 10);
+    };
+    reject([&] { sample("no_callback"); }, "callback");
+    reject([&] { sample("bad_index"); }, "terminal");
+    reject([&] { sample("unwritten"); }, "density");
+    reject([&] { sample("k_thermal", -1); }, "density");
+
     const auto catalog = Catalog::open_trusted(argv[1]);
     constexpr auto scope = Scope::instance;
     Instance original(Catalog::open_trusted(argv[1]), "Sample", 281, {{"K", 3, scope}});
