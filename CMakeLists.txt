@@ -303,6 +303,8 @@ add_library(kirimaspice_lib STATIC
 
     # Circuit
     src/circuit/circuit_graph.cpp
+    src/circuit/add_elements.cpp
+    src/circuit/add_semiconductors.cpp
     src/circuit/behavioral_lines.cpp
     src/circuit/rational_function.cpp
     src/circuit/signal_expression.cpp
