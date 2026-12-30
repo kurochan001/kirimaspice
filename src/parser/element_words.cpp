@@ -25,7 +25,7 @@ std::span<const std::string_view> terminal_names(char letter) {
     static constexpr std::array<std::string_view, 4> controlled = {"+", "-", "c+", "c-"}, field_effect = {"d", "g", "s", "b"},
                                                      bipolar = {"c", "b", "e", "s"}, line = {"1+", "1-", "2+", "2-"};
     switch (letter) {
-        case 'A': case 'K': case 'X': return {};
+        case 'A': case 'K': case 'N': case 'X': return {};
         case 'D': return diode;
         case 'M': case 'J': case 'Z': return field_effect;
         case 'Q': return bipolar;
@@ -53,6 +53,12 @@ std::size_t osdi_module_index(const std::vector<std::string>& tokens, std::size_
     std::size_t i = 1;
     while (i < tokens.size() && tokens[i].find('=') == std::string::npos) ++i;
     if (i < 3) throw ParseError("An OSDI element needs terminals and a module", line_number);
+    for (std::size_t k = i; k < tokens.size(); ++k) {
+        const auto eq = tokens[k].find('=');
+        if (eq == std::string::npos || !eq || eq + 1 == tokens[k].size()) {
+            throw ParseError("Expected an OSDI parameter=value", line_number);
+        }
+    }
     return i - 1;
 }
 
@@ -77,7 +83,6 @@ ElementWords element_words(std::vector<std::string> tokens, const SimulationConf
     }
     switch (type) {
         case 'N': {
-            if (!config.osdi_catalog) throw unknown_element_letter(type, words.tokens[0], line_number);
             words.model = osdi_module_index(words.tokens, line_number);
             nodes(1, words.model - 1);
             break;

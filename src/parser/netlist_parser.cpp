@@ -326,6 +326,15 @@ static void read_model_context(const std::string& content, ParseState& state) {
     state.line_number = 1;
 }
 
+// Inspection needs the connectivity of an external model without constructing
+// an instance. Only a simulation can validate the trusted module and its pins.
+bool inspect_external(const std::vector<std::string>& tokens, std::size_t line) {
+    const auto letter = tokens.front().front();
+    if (letter != 'N' && letter != 'n') return false;
+    osdi_module_index(tokens, line);
+    return true;
+}
+
 void process_line(const std::string& raw_line, ParseState& state) {
     std::string line = raw_line;
 
@@ -445,7 +454,10 @@ void process_line(const std::string& raw_line, ParseState& state) {
     if (tokens.empty()) {
         return;
     }
-    if (state.inspected && !state.resolving_deferred) state.inspected->elements.push_back({line, state.line_number});
+    if (state.inspected && !state.resolving_deferred) {
+        state.inspected->elements.push_back({line, state.line_number});
+        if (inspect_external(tokens, state.line_number)) return;
+    }
 
     // The current probes of the top level, put in when the line is first
     // read: a line deferred for its model comes back as it was rewritten
@@ -514,8 +526,9 @@ public:
     /// `warned` has the warnings that the netlist's own lines gave
     /// (ParseState::warned_card_names); `altered`: ControlledNetlist::altered_models
     BodyLineReader(const SimulationConfig& config, std::set<std::string> warned, std::vector<AlteredModel> altered,
-                   std::shared_ptr<const SourceLines> source)
-        : config_(config), altered_(std::move(altered)), warned_(std::move(warned)), source_(std::move(source)) {
+                   std::shared_ptr<const SourceLines> source, bool inspecting)
+        : config_(config), altered_(std::move(altered)), warned_(std::move(warned)), source_(std::move(source)),
+          inspecting_(inspecting) {
         for (const auto& [name, value] : config_.global_params) {
             evaluator_.set_variable(name, value);
         }
@@ -565,6 +578,7 @@ public:
             }
             return;
         }
+        if (inspecting_ && inspect_external(tokens, line_number)) return;
         SimulationConfig& config = is_altered(instance_name) ? altered_config(subcircuit_name, instance_name)
                                                              : config_for(subcircuit_name);
         // The current probes of this body (read_current_probes): the probe's
@@ -656,6 +670,7 @@ private:
     std::vector<AlteredModel> altered_;
     std::set<std::string> warned_;  ///< over all bodies, so that each line warns once
     std::shared_ptr<const SourceLines> source_;  ///< of the netlist's lines
+    bool inspecting_;
     ExpressionEvaluator evaluator_;
 };
 
@@ -1031,7 +1046,7 @@ private:
 
         std::vector<NetlistReading> before_reset;
         for (auto& netlist : readings) {
-            complete_circuit(*netlist);
+            complete_circuit(*netlist, inspected != nullptr);
             auto& circuit = netlist->circuit;
             auto& config = netlist->config;
 
@@ -1049,12 +1064,12 @@ private:
     }
 
     // What a circuit needs besides its lines
-    static void complete_circuit(ControlledNetlist& netlist) {
+    static void complete_circuit(ControlledNetlist& netlist, bool inspecting = false) {
         netlist.circuit->set_node_shunt_capacitance(netlist.config.cshunt);
         // Subcircuit bodies are read as the top level is, at expansion
         netlist.circuit->set_subcircuit_line_reader(
             std::make_shared<BodyLineReader>(netlist.config, std::move(netlist.warned_card_names), netlist.altered_models,
-                                             netlist.source));
+                                             netlist.source, inspecting));
         if (!netlist.given) return;
         // Those of the subcircuits. An `alter` of the commands comes behind it.
         netlist.circuit->after_expansion([given = netlist.given, own = elements_in(*netlist.circuit, *netlist.given)](circuit::CircuitGraph& circuit) {

@@ -274,6 +274,7 @@ std::string_view kind_of(const ElementWords& words, const SimulationConfig& conf
         case 'K': return "coupling";
         case 'L': return "inductor";
         case 'M': return by_card("mosfet");
+        case 'N': return "osdi";
         case 'O': return "lossy_line";
         case 'Q': return by_card("bjt");
         case 'R': return "resistor";

@@ -1579,9 +1579,6 @@ static void parse_osdi_device(const std::vector<std::string>& tokens, const std:
     for (std::size_t i = module + 1; i < tokens.size(); ++i) {
         const auto& token = tokens[i];
         const auto eq = token.find('=');
-        if (eq == std::string::npos || !eq || eq + 1 == token.size()) {
-            throw ParseError("Expected an OSDI parameter=value", state.line_number);
-        }
         settings.push_back({token.substr(0, eq), read_element_value(token.substr(eq + 1), state)});
     }
     state.circuit->add_osdi(name, *state.config->osdi_catalog, tokens[module],

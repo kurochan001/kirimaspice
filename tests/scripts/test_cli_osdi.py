@@ -5,6 +5,7 @@
 """Trusted OSDI inputs. Supply only libraries compiled locally from the indicated tests."""
 
 import argparse
+import json
 import math
 from pathlib import Path
 import subprocess
@@ -57,6 +58,23 @@ class Circuit(unittest.TestCase):
         log = self.run_deck(DIVIDER, "--osdi", "relative.osdi", code=2)
         self.assertIn("absolute path" if LIBRARY else "OSDI is disabled", log)
         self.assertIn("only one --osdi", self.run_deck(DIVIDER, "--osdi=a", "--osdi=b", code=2))
+
+    def test_inspection(self):
+        # Inspection can describe external pins without loading native code.
+        deck = ("External pins\n.subckt cell a b\nN1 a b absent x=1\n.ends\n"
+                "X1 p 0 cell\nN2 p 0 c missing y=2\n.end\n")
+        result = subprocess.run([BINARY, "inspect", "--stdin", "--format=json", "deck.sp"],
+                                cwd=self.work, input=deck, capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        circuits = json.loads(result.stdout)["circuits"]
+        elements = {e["name"]: e for c in circuits for e in c["elements"]}
+        for name, module, pins in (("N1", "absent", ["a", "b"]), ("N2", "missing", ["p", "0", "c"])):
+            element = elements[name]
+            self.assertEqual(element["kind"], "osdi")
+            self.assertEqual(element["model"]["name"], module)
+            self.assertEqual([t["net"] for t in element["terminals"]], pins)
+            self.assertEqual([t["name"] for t in element["terminals"]],
+                             [str(i + 1) for i in range(len(pins))])
 
     def test_models(self):
         self.divider(DIVIDER, LIBRARY)
@@ -119,7 +137,7 @@ class Circuit(unittest.TestCase):
 
 
 def load_tests(loader, tests, pattern):
-    cases = ["test_explicit_trust"]
+    cases = ["test_explicit_trust", "test_inspection"]
     if LIBRARY:
         cases += ["test_models", "test_rejections"]
     if SERIES:

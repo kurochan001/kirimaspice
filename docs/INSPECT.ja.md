@@ -164,6 +164,7 @@ kirimasim と同じくバイト単位です。`.INCLUDE` や `.LIB` で取り込
 | `Y` | `triac` | `mt2`、`mt1`、`g` |
 | `T`、`O` | `transmission_line`、`lossy_line` | `1+`、`1-`、`2+`、`2-` |
 | `A` | `dac_bridge`、`adc_bridge` | `in1`、`in2`、…、`out1`、`out2`、… |
+| `N` | `osdi` | 接続順に `1`、`2`、…。モジュール名を `model` に記録。検査時はライブラリの読み込みやインターフェースの検証を行わない |
 | `X` | `subcircuit` | サブサーキットのピン |
 
 トランジスタの型は、`LEVEL` にかかわらず、`.MODEL` のカードに書かれた語で決まります。どのインスタンスも使わない

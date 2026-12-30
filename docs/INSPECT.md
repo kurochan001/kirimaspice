@@ -174,6 +174,7 @@ of the instance that stands at its place, and ground and a net of `globals` keep
 | `Y` | `triac` | `mt2`, `mt1`, `g` |
 | `T`, `O` | `transmission_line`, `lossy_line` | `1+`, `1-`, `2+`, `2-` |
 | `A` | `dac_bridge`, `adc_bridge` | `in1`, `in2`, …, `out1`, `out2`, … |
+| `N` | `osdi` | `1`, `2`, … in connection order. The module is reported as `model`. Inspection never loads a library or validates its interface |
 | `X` | `subcircuit` | the pins of the subcircuit |
 
 The type of a transistor is the word on its `.MODEL` card, whatever the `LEVEL`. A
