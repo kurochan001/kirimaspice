@@ -324,4 +324,85 @@ TEST(TransientSession, RollbackRecoversAfterExceedingTheStepLimit) {
     session.rollback();
     EXPECT_EQ(session.point().time, limit);
 }
+
+#ifdef KIRIMASPICE_TEST_OSDI_REACTIVE
+TEST(TransientSession, OsdiReplaysChargeHistoryAcrossMultipleAcceptedPoints) {
+    parser::NetlistParser parser;
+    parser.open_trusted_osdi(KIRIMASPICE_TEST_OSDI_REACTIVE);
+    const std::string waveform = "external capacitor\nV1 in 0 PWL(0 .3 .2m 0 .4m 1 1m 0 3m 1)\nR1 in out 1k\n";
+    const auto external = waveform + "N1 out 0 k_capacitor c=1u\n";
+    for (const std::string method : {"be", "trap", "gear2", "gear3", "ndf2", "tr_bdf2"}) {
+        SCOPED_TRACE(method);
+        const auto options = ".options method=" + method;
+        const auto deck = external + options + " adaptive_step=0\n.tran 13u 5m\n.end\n";
+        const auto reference = solve_once(parser.parse_string(deck));
+        TransientSession session(parser.parse_string(deck));
+        ASSERT_NO_FATAL_FAILURE(exercise_pieces(session, reference));
+
+        // In a one-shot adaptive solve the same waveform forces actual retries.
+        const auto adaptive = options + " adaptive_step=1 reltol=1e-4\n.tran 100u 5m\n.end\n";
+        const auto result = solve_once(parser.parse_string(external + adaptive));
+        parser::NetlistParser builtin;
+        const auto control = solve_once(builtin.parse_string(waveform + "C1 out 0 1u\n" + adaptive));
+        ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        ASSERT_EQ(control.status, ConvergenceStatus::SUCCESS);
+        EXPECT_GT(result.stats.timestep_rejects, 0u);
+        EXPECT_EQ(result.stats.timestep_rejects, control.stats.timestep_rejects);
+    }
+}
+
+TEST(TransientSession, OsdiSessionsKeepIndependentChargeAndDigitalCrossings) {
+    using devices::Logic;
+    const DigitalDrive low{"D", Logic::zero};
+    const auto make_session = [&](const std::string& capacitor) {
+        parser::NetlistParser parser;
+        parser.open_trusted_osdi(KIRIMASPICE_TEST_OSDI_REACTIVE);
+        auto parsed = parser.parse_string(
+            "digital input and charge\nA1 [D] [src] dac\nA2 [out] [edge] adc\nR1 src out 1k\n"
+            "N1 out 0 k_capacitor c=" + capacitor + "\n.model dac dac_bridge(t_rise=.1u)\n"
+            ".model adc adc_bridge(in_low=.5 in_high=.2 cross_tol=100p rise_delay=3n)\n"
+            ".options method=tr_bdf2 adaptive_step=0\n.tran 5n 2u\n.end\n");
+        return TransientSession(std::move(parsed), std::span(&low, 1));
+    };
+    auto one = make_session("1n");
+    auto two = make_session("2n");
+    one.drive("D", Logic::one);
+    two.drive("D", Logic::one);
+    const auto reach = [](TransientSession& s, Real end) {
+        while (s.point().time < end) {
+            const Real before = s.point().time;
+            ASSERT_EQ(s.advance(end), ConvergenceStatus::SUCCESS);
+            ASSERT_GT(s.point().time, before);
+        }
+    };
+    ASSERT_NO_FATAL_FAILURE(reach(one, 0.4e-6));
+    one.commit();
+    ASSERT_NO_FATAL_FAILURE(reach(two, 1e-6));
+    two.commit();
+    ASSERT_NO_FATAL_FAILURE(reach(one, 1e-6));
+    ASSERT_EQ(one.sample(0).value, Logic::one);
+    ASSERT_EQ(two.sample(0).value, Logic::zero);
+    const auto point = one.point();
+    const auto crossing = one.sample(0);
+    one.rollback();
+    EXPECT_EQ(one.sample(0).value, Logic::zero);
+    ASSERT_NO_FATAL_FAILURE(reach(two, two.stop_time()));
+    ASSERT_EQ(two.sample(0).value, Logic::one);
+    const auto later = two.point();
+    EXPECT_GT(two.sample(0).time, crossing.time);
+    ASSERT_NO_FATAL_FAILURE(reach(one, 1e-6));
+    ASSERT_NO_FATAL_FAILURE(same_point(one.point(), point));
+    EXPECT_EQ(one.sample(0).value, crossing.value);
+    EXPECT_EQ(one.sample(0).time, crossing.time);
+    EXPECT_EQ(one.sample(0).delay, crossing.delay);
+    two.rollback();
+    EXPECT_EQ(two.sample(0).value, Logic::zero);
+    one.commit();
+    one.drive("D", Logic::zero);
+    ASSERT_NO_FATAL_FAILURE(reach(one, one.stop_time()));
+    ASSERT_NO_FATAL_FAILURE(reach(two, two.stop_time()));
+    ASSERT_NO_FATAL_FAILURE(same_point(two.point(), later));
+}
+#endif
+
 } // namespace

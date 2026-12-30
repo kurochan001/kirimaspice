@@ -387,6 +387,11 @@ gtest_discover_tests(test_dc_sweep PROPERTIES TIMEOUT 1200)
 
 add_executable(test_transient_session unit/test_transient_session.cpp unit/test_mixed_signal.cpp)
 target_link_libraries(test_transient_session PRIVATE kirimaspice_lib GTest::gtest_main)
+if(KIRIMASPICE_WITH_OSDI)
+    add_dependencies(test_transient_session osdi_reactive)
+    target_compile_definitions(test_transient_session PRIVATE
+        KIRIMASPICE_TEST_OSDI_REACTIVE="$<TARGET_FILE:osdi_reactive>")
+endif()
 gtest_discover_tests(test_transient_session PROPERTIES TIMEOUT 1200)
 
 add_executable(test_transient_c unit/test_transient_c.c)
