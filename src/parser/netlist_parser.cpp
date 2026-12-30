@@ -314,7 +314,7 @@ static void read_model_context(const std::string& content, ParseState& state) {
                 const auto celsius = value.starts_with('{')
                     ? std::optional<Real>(read_element_value(value, state)) : safe_stod(value, "tnom");
                 if (celsius) {
-                    if (!std::isfinite(*celsius) || core::celsius_to_kelvin(*celsius) <= 0.0) {
+                    if (!core::valid_kelvin(core::celsius_to_kelvin(*celsius))) {
                         throw ParseError(".OPTIONS TNOM must be finite and above absolute zero", line_number);
                     }
                     state.config->nominal_temperature_celsius = *celsius;

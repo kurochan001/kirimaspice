@@ -686,8 +686,8 @@ void parse_temp_directive(const std::vector<std::string>& tokens, ParseState& st
         Real temp_kelvin = core::celsius_to_kelvin(temp_celsius);
 
         // Validate temperature (must be above absolute zero)
-        if (temp_kelvin < 0.0) {
-            throw ParseError(fmt::format("Invalid .TEMP: temperature {}°C is below absolute zero", temp_celsius),
+        if (!core::valid_kelvin(temp_kelvin)) {
+            throw ParseError(fmt::format("Invalid .TEMP: temperature {}°C must be finite and above absolute zero", temp_celsius),
                             state.line_number);
         }
 

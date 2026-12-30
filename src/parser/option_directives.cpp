@@ -3,6 +3,7 @@
 
 // Simulation options, initial conditions and node hints.
 #include "directives.hpp"
+#include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/parser/transient_options.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
@@ -208,9 +209,12 @@ std::vector<std::string> parse_options_directive(const std::vector<std::string>&
                              util::to_upper_copy(opt_name));
             }
         } else if (opt_name == "temp") {
-            // Temperature in Celsius, convert to Kelvin
             if (auto v = safe_stod(opt_value, "temp")) {
-                state.config->temperature = core::celsius_to_kelvin(*v);
+                const auto kelvin = core::celsius_to_kelvin(*v);
+                if (!core::valid_kelvin(kelvin)) {
+                    throw ParseError(".OPTIONS TEMP must be finite and above absolute zero", state.line_number);
+                }
+                state.config->temperature = kelvin;
                 state.config->temperature_explicitly_set = true;
                 spdlog::debug("Set TEMP={}°C ({}K)", *v, state.config->temperature);
             }

@@ -71,6 +71,13 @@ class CliOptions(unittest.TestCase):
             target.unlink()
         self.assertEqual(list(self.directory.glob("*.csv")), [])
 
+    def test_invalid_temperatures_fail_before_the_first_plot(self):
+        for line in (".temp -273.15", ".temp 27 -273.15", ".options temp=-280", ".options temp=-273.15"):
+            with self.subTest(line=line):
+                (self.directory / "deck.cir").write_text(DECK.replace(".op", line + "\n.op"))
+                self.assert_rejected(self.run_cli("deck.cir", "--raw-out", "bad.raw"), "above absolute zero")
+                self.assertFalse((self.directory / "bad.raw").exists())
+
     def test_unknown_option_is_an_error(self):
         self.assert_rejected(self.run_cli("deck.cir", "--bogus"), "unknown option --bogus")
 

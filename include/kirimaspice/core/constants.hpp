@@ -6,6 +6,7 @@
 #pragma once
 
 #include "types.hpp"
+#include <cmath>
 #include <cstddef>
 
 namespace kirimaspice::core {
@@ -22,6 +23,11 @@ constexpr Real ZERO_CELSIUS_IN_KELVIN = 273.15;
 /// A temperature of the netlist [°C] in kelvin
 constexpr Real celsius_to_kelvin(Real celsius) {
     return celsius + ZERO_CELSIUS_IN_KELVIN;
+}
+
+/// Device equations require an absolute temperature above zero.
+inline bool valid_kelvin(Real kelvin) {
+    return std::isfinite(kelvin) && kelvin > 0.0;
 }
 
 /// Minimum conductance to prevent singular MNA matrix
