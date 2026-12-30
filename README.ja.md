@@ -45,7 +45,7 @@ Linux または macOS でソースからビルドできます。
 | 使いたい素子と解析があるか確かめる | [扱えるもの](#扱えるもの) |
 | 答えの分かっている小さな回路で学ぶ | [例題](examples/README.ja.md) |
 | トランジスタのモデルを選び、パラメーターの効き方を見る | [図で見る素子モデル](docs/DEVICE_MODELS.ja.md) |
-| Verilog-A モデルへの対応予定を確認する | [OSDI の開発計画](docs/notes/verilog-a-osdi-plan.ja.md)（未実装） |
+| 信頼済みのコンパイル済み Verilog-A モデルを試す | [OSDI の分圧回路](docs/notes/verilog-a-osdi-plan.ja.md#run)（実験用） |
 | ほかのシミュレータと比べて選ぶ | [ほかの SPICE シミュレータとの比較](#ほかの-spice-シミュレータとの比較) |
 | ngspice のネットリストを持ってくる | [ngspice からの移行](docs/PORTING.ja.md) |
 | 実行で困ったことを解決する | [FAQ](docs/FAQ.ja.md)、[困ったとき](docs/USER_MANUAL.ja.md#困ったとき) |
@@ -88,7 +88,7 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 | 2 | [SCR・TRIAC の動作点](docs/notes/status-plan.ja.md#devices) | 完了。保持電流を下回る場合の式を追加し、解を受け入れるときにラッチを確定する。 |
 | 3 | [過渡解析の性能](docs/notes/status-plan.ja.md#performance) | 調査完了。積分係数を共有すると BSIM4 リングと RC ラダーが遅くなったため、現行の実装を維持。 |
 | 4 | [大きなファイルの分割](docs/notes/status-plan.ja.md#files) | 完了。5本を責務ごとに分け、テストと代表回路の出力が一致することを確認。 |
-| 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | M0〜M3 でコンパイル済みの Verilog-A モデルを読み込み、分圧回路の 1.65 V とダイオードの DC 掃引を検証する。 |
+| 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | macOS arm64 で M0〜M3 の分圧回路の 1.65 V とダイオードの DC 掃引を検証済み。 |
 | 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | 周期が既知の外部駆動回路で、1周期の始点と終点の状態が一致する解を求める。 |
 | 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | [任意のアーカイブ出力](docs/notes/hdf5-output.ja.md)で波形を倍精度で保存し、必要な区間を読み出す。 |
 | 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | M4〜M7 で AC・過渡解析、混在解析での状態復元、実用モデルとノイズを検証する。 |
@@ -206,7 +206,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | レベル 1 と 3、BSIM3v3.3、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | レベル 1〜3、BSIM3、BSIM4、BSIMSOI、EKV（IV の資料） | MOS3、BSIM3（利用例） | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
 | FinFET | 簡略なモデル（`LEVEL=12`） | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
-| Verilog-A のモデル | 未対応（[OSDI 経由で対応予定](docs/notes/verilog-a-osdi-plan.ja.md)） | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
+| Verilog-A のモデル | 実験用の [OSDI 0.5](docs/notes/verilog-a-osdi-plan.ja.md#run) で動作点と DC に対応 | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
 | パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS（`LEVEL=18`） | VDMOS、IGBT | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
 | 素子の自己発熱（例） | ダイオードと VDMOS の [`THERMAL`](docs/REFERENCE_MANUAL.ja.md#パワー素子の自己発熱) | ダイオード、VDMOS、VBIC | MEXTRAM（`LEVEL=505`） | 未確認 | 未確認 | 未確認 | 未確認 |
 | バイポーラ | Gummel–Poon | Gummel–Poon、VBIC、HICUM | Spice3 のモデル、VBIC、HICUM、FBH | 修正 Gummel–Poon、VBIC | 未確認 | Gummel–Poon | 修正 Gummel–Poon |

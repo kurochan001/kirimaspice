@@ -16,7 +16,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 | 2 | [SCR and TRIAC operating points](#devices) | Done. The transition covers the gap and the latch commits on acceptance. | 4 |
 | 3 | [Transient performance](#performance) | Done. The prototype missed the timing criteria. | 3 |
 | 4 | [Large files](#files) | Done. All five files were split. | 2 |
-| 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 through the first voltage divider | 2 |
+| 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 verified on macOS arm64 | 2 |
 | 6 | [Periodic steady-state analysis (PSS)](#pss) | Done. Known drive period and verified waveform output. | 1 |
 | 7 | [HDF5 output](#hdf5) | Done. Optional waveform archives, disabled by default. | 0 |
 | 8 | [Extend OSDI support](#osdi-more) (separate) | M4–M7 accuracy by analysis and state restoration | 0 |
@@ -24,8 +24,8 @@ Its two entries below show scheduling only. Neither changes the number of open S
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
 
-**Sequence.** The first four tasks and PSS are complete. While the OSDI compiler is
-pending, we verified PSS with built-in devices. The optional HDF5 writer completes
+**Sequence.** The first four tasks and PSS are complete. While preparing the OSDI compiler,
+we verified PSS with built-in devices. The optional HDF5 writer completes
 the six chart items. Include the [validation plan](../VALIDATION_PLAN.md) checks for
 reference comparisons and state restoration after failures in each applicable task.
 
@@ -159,13 +159,9 @@ measurements, transmission lines, SCR phase control, fixed and adaptive rings an
 
 ## 5. Solve a first DC circuit with OSDI (tracked separately)
 
-Limit initial integration to a divider and a diode to assess external model support early.
-Follow [OSDI milestones](verilog-a-osdi-plan.md) M0–M2 for independent builds, loading and device evaluation,
-then connect the module to the simulator in M3. First identify the ABI, compiler and way to select trusted models.
-If setting up the external environment takes longer, move ahead with PSS.
-
-**Completion.** Reproduce 1.65 V and a branch current magnitude of 1.65 mA in the divider,
-verify the diode DC sweep and pass regression tests with the module disabled.
+**Verified on macOS arm64.** The [OSDI 0.5 divider](verilog-a-osdi-plan.md#run)
+gave 1.65 V and −1.65 mA. The diode sweep passed the analytic checks
+at two temperatures. Linux testing is pending.
 
 <a id="pss"></a>
 

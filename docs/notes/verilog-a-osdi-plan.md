@@ -2,16 +2,16 @@
 
 [日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
 
-**Development plan · 2026-12-30 · M0–M2 on macOS arm64**
+**Development plan · 2026-12-30 · M0–M3 on macOS arm64**
 The English version takes precedence if the two versions differ.
-The simulator cannot yet compile Verilog-A or solve a circuit with an external model.
+The optional module can use externally compiled models for operating points and DC sweeps.
 Track progress separately from the [existing development plan](status-plan.md).
 
-The first goal is to replace one resistor in the [voltage divider](../../examples/test_simple_divider.sp)
-with a resistor written in Verilog-A and obtain the same 1.65 V.
-An external compiler such as OpenVAF would compile the model in advance.
-kirimaspice would load the shared library at run time through the Open Source Device Interface (OSDI).
-Users could then try new models without rebuilding kirimaspice.
+The first test replaces one resistor in the [voltage divider](../../examples/test_simple_divider.sp)
+with a resistor written in Verilog-A and obtains the same 1.65 V.
+Compile the model in advance with an external compiler.
+kirimaspice loads the shared library at run time through the Open Source Device Interface (OSDI).
+Users can try new models without rebuilding kirimaspice.
 
 ## 1. Module boundary
 
@@ -94,12 +94,48 @@ openvaf-r -o build/osdi/devices.osdi modules/osdi/tests/devices.va
 build/osdi/tests/test_osdi_equations "$PWD/build/osdi/devices.osdi"
 ```
 
-**Limits.** Linux and circuit integration are unverified. State variables, node
-collapse, flow unknowns and built-in limit callbacks are unsupported. With
+**Limits.** Linux operation is unverified. State variables, flow unknowns
+and built-in limit callbacks are unsupported. With
 AddressSanitizer on both host and test libraries on macOS, unloading and loading
 different fixtures triggered duplicate-global reports. The instrumented host
 passed with ordinary libraries. Instrumenting both also passed when keeping the
 fixtures loaded throughout each test.
+
+<a id="run"></a>
+
+### M3. Run a divider
+
+Enable the experimental module in a separate [build](../../README.md#building).
+Use the [specification](../spec/OSDI.md) and compile the trusted sources above
+on the same platform. A library is native code. **Only pass a trusted absolute
+path to `--osdi`.** The C++ equivalent is `NetlistParser::open_trusted_osdi`.
+The default build rejects this option. A netlist cannot open or compile a library.
+
+```sh
+cmake -S . -B build/external -DKIRIMASPICE_WITH_OSDI=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build/external --target kirimaspice
+openvaf-r -o build/external/devices.osdi modules/osdi/tests/devices.va
+build/external/kirimaspice --osdi "$PWD/build/external/devices.osdi" examples/osdi_divider.sp
+
+openvaf-r -o build/external/internal.osdi modules/osdi/tests/internal.va
+python3 -B tests/scripts/test_cli_osdi.py --binary build/external/kirimaspice \
+    --library build/external/devices.osdi --series build/external/internal.osdi
+```
+
+The [example](../../examples/osdi_divider.sp) connects
+`N1 high out k_resistor r=500 scale=2`. The module name follows its
+terminals. The two settings give 500 Ω × 2 = 1 kΩ. Together with the built-in
+1 kΩ resistor this gave 1.65 V at `out` and −1.65 mA through V1 on macOS arm64.
+The [test](../../tests/scripts/test_cli_osdi.py) also swaps the lower resistor
+for a second instance, exercises a subcircuit, checks active and collapsed
+internal nodes and verifies both raw formats. The diode sweep converged
+at all nine voltages from −0.2 to 0.6 V at both 26.85 and 100 °C.
+A persistent limit indication prevented convergence. A fatal indication
+aborted the analysis. Stop and finish requests ended it after convergence.
+
+Start with `.OP` and single independent-source `.DC` sweeps. Use one
+library, all terminals, and finite real scalar settings. Unsupported analyses
+and `.CONTROL` are rejected. AC, transient and noise are separate milestones.
 
 | Milestone | Work | Acceptance tests |
 | --- | --- | --- |

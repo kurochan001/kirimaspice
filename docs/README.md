@@ -104,7 +104,7 @@ a person approves it.
 
 - [Development plan for six tasks (2026-12-29)](notes/status-plan.md) covers the proposed order, measurements, decisions and acceptance criteria.
 - [Is KLU enough for kirimaspice?](notes/klu-and-sparse.md) compares RC noise results and explains when to reconsider Sparse 1.3.
-- [Plan for Verilog-A models through OSDI](notes/verilog-a-osdi-plan.md) (not implemented) covers standalone tests, simulator integration and when to move the module to its own repository.
+- [Verilog-A models through OSDI](notes/verilog-a-osdi-plan.md#run) covers the experimental divider, standalone tests and further milestones.
 - [Moving from SSF](notes/ssf-migration.md) and the [optional HDF5 output and reader](notes/hdf5-output.md).
 - [Mixed-signal co-simulation with kirimasim](notes/mixed-signal-cosim-plan.md):
   original design options, M1–M5 acceptance criteria and implementation results.

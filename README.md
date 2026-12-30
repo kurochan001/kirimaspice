@@ -49,7 +49,7 @@ point at a time.
 | check that your elements and analyses are there | [What it handles](#what-it-handles) |
 | learn from small circuits with known answers | [Examples](examples/README.md) |
 | choose a transistor model and see what its parameters do | [Device models in pictures](docs/DEVICE_MODELS.md) |
-| check plans for Verilog-A models | [OSDI development plan](docs/notes/verilog-a-osdi-plan.md) (not implemented) |
+| try a trusted compiled Verilog-A model | [OSDI divider](docs/notes/verilog-a-osdi-plan.md#run) (experimental) |
 | choose between it and another simulator | [Compared with other SPICE simulators](#compared-with-other-spice-simulators) |
 | bring a netlist from ngspice | [Moving from ngspice](docs/PORTING.md) |
 | solve a problem with a run | [FAQ](docs/FAQ.md), [Troubleshoot](docs/USER_MANUAL.md#troubleshoot) |
@@ -96,7 +96,7 @@ Issues affecting existing simulation results come first. The proposed order comb
 | 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Done. The model covers currents below the holding current and commits the latch on acceptance. |
 | 3 | [Transient performance](docs/notes/status-plan.md#performance) | Investigation complete. Sharing charge integration coefficients slowed the BSIM4 ring and the RC ladder. |
 | 4 | [Split large files](docs/notes/status-plan.md#files) | Done. Five files were split by responsibility. Tests and representative circuit outputs agree. |
-| 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | In M0–M3, load compiled Verilog-A models, reproduce 1.65 V in a voltage divider and verify a diode DC sweep. |
+| 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | M0–M3 verified on macOS arm64, including a 1.65 V divider and a diode DC sweep. |
 | 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | Find a state that repeats after one period in a driven circuit with a known period. |
 | 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | [Optional archives](docs/notes/hdf5-output.md) preserve double precision and support partial reads. |
 | 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | In M4–M7, verify AC and transient analyses, mixed-signal rollback, practical models and noise. |
@@ -221,7 +221,7 @@ Both can miss a peak between the sampled values. If a netlist contains a
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | Levels 1 and 3, BSIM3v3.3, BSIM4 4.8.3 | Levels 1–6 and 9, BSIM3, BSIM4, BSIMSOI, HiSIM2, HiSIM_HV | Most of Spice3's models, the BSIM family, PSP | Levels 1–3, BSIM3, BSIM4, BSIMSOI, EKV (IV guide) | MOS3 and BSIM3 (user examples) | Levels 1–6, with BSIM1 and BSIM2 | Levels 1–3 |
 | FinFET | Simplified model (`LEVEL=12`) | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
-| Verilog-A models | No ([planned via OSDI](docs/notes/verilog-a-osdi-plan.md)) | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
+| Verilog-A models | Experimental [OSDI 0.5](docs/notes/verilog-a-osdi-plan.md#run) for OP and DC | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS (`LEVEL=18`) | VDMOS, IGBT | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
 | Device self-heating (examples) | Diodes and VDMOS with [`THERMAL`](docs/REFERENCE_MANUAL.md#self-heating-of-power-devices) | Diodes, VDMOS, VBIC | MEXTRAM (`LEVEL=505`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Modified Gummel–Poon, VBIC | Not confirmed | Gummel–Poon | Modified Gummel–Poon |

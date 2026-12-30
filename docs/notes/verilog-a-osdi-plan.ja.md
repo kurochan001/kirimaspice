@@ -2,12 +2,12 @@
 
 [English](verilog-a-osdi-plan.md) · [プロジェクト](../../README.ja.md) · [文書の案内](../README.ja.md)
 
-**開発計画 · 2026-12-30 · macOS arm64 で M0～M2 を検証**　日英で異なる場合は英語版を優先します。
-シミュレーターは Verilog-A ソースのコンパイルにも外部モデルを使った回路解析にも未対応です。
+**開発計画 · 2026-12-30 · macOS arm64 で M0～M3 を検証**　日英で異なる場合は英語版を優先します。
+任意のモジュールを有効にすると、外部でコンパイルしたモデルで動作点解析と直流掃引ができます。
 [既存の開発計画](status-plan.ja.md)とは別に進捗を管理します。
 
-最初の目標は、[分圧回路](../../examples/test_simple_divider.sp)の抵抗を一つだけ Verilog-A で書いた抵抗に替え、
-同じ 1.65 V が得られることです。モデルは OpenVAF などで事前にコンパイルします。
+最初の試験では、[分圧回路](../../examples/test_simple_divider.sp)の抵抗を一つだけ Verilog-A で書いた抵抗に替え、
+同じ 1.65 V が得られることを確かめました。モデルは OpenVAF などで事前にコンパイルします。
 kirimaspice は OSDI（Open Source Device Interface）を通じてその共有ライブラリを実行時に読み込みます。
 新しいモデルを試すたびに kirimaspice をビルドし直す必要はありません。
 
@@ -88,10 +88,43 @@ openvaf-r -o build/osdi/devices.osdi modules/osdi/tests/devices.va
 build/osdi/tests/test_osdi_equations "$PWD/build/osdi/devices.osdi"
 ```
 
-**制限**　Linux と回路への接続は未確認です。状態変数、節点の縮約、電流未知数、
+**制限**　Linux での動作は未確認です。状態変数、電流未知数、
 組み込みの制限関数には未対応です。macOS でホストと試験用ライブラリの両方に
 AddressSanitizer を適用すると、ライブラリの入れ替え時に大域変数の重複が報告されました。
 ホストだけに適用した場合と、両方に適用して各試験中にライブラリを開いたままにした場合は合格しました。
+
+<a id="run"></a>
+
+### M3　分圧回路の実行
+
+実験用モジュールを有効にして別の場所で[ビルド](../../README.ja.md)します。
+[仕様](../spec/OSDI.ja.md)に沿って、上記のソースを実行環境と同じ環境でコンパイルします。
+ネイティブコードを実行するため、**`--osdi` には信頼できるファイルの絶対パスだけを指定してください。**
+C++ では `NetlistParser::open_trusted_osdi` を使います。既定のビルドではこのオプションを拒否します。
+ネットリストからはライブラリを開くこともコンパイルすることもできません。
+
+```sh
+cmake -S . -B build/external -DKIRIMASPICE_WITH_OSDI=ON -DCMAKE_BUILD_TYPE=Release
+cmake --build build/external --target kirimaspice
+openvaf-r -o build/external/devices.osdi modules/osdi/tests/devices.va
+build/external/kirimaspice --osdi "$PWD/build/external/devices.osdi" examples/osdi_divider.sp
+
+openvaf-r -o build/external/internal.osdi modules/osdi/tests/internal.va
+python3 -B tests/scripts/test_cli_osdi.py --binary build/external/kirimaspice \
+    --library build/external/devices.osdi --series build/external/internal.osdi
+```
+
+[実行例](../../examples/osdi_divider.sp)では `N1 high out k_resistor r=500 scale=2` と書きます。
+端子の後にモジュール名を置き、500 Ω × 2 で 1 kΩ とします。組み込みの 1 kΩ の抵抗と
+組み合わせ、macOS arm64 で `out` が 1.65 V、V1 の電流が −1.65 mA になりました。
+[試験](../../tests/scripts/test_cli_osdi.py)では下側も外部抵抗にした回路、サブ回路、
+内部節点の縮約の有無、両 raw 形式を確認しました。ダイオードの直流掃引は
+26.85 ℃ と 100 ℃ でそれぞれ −0.2 V から 0.6 V の全 9 点で収束しました。
+制限中の反復は収束とせず、致命的エラーで解析を中断しました。停止と終了は収束後に処理しました。
+
+最初の対象は `.OP` と独立電源 1 つの `.DC` です。ライブラリは 1 つ、全端子を接続し、
+パラメーターは有限の実数スカラーで指定します。未対応の解析や `.CONTROL` は拒否します。
+AC、過渡、ノイズは別の段階で扱います。
 
 | 段階 | 作業 | 完了を示すテスト |
 | --- | --- | --- |
