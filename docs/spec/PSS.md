@@ -17,6 +17,24 @@ Constant independent sources are allowed. Begin with resistors, capacitors,
 uncoupled inductors, diodes, the VDMOS power model and their thermal paths.
 Refuse other devices and waveforms. Autonomous oscillations are out of scope.
 
+## Netlist and command line
+
+Use one top-level `.PSS <period> <step> [MAXITER=n]` as the only analysis.
+Times accept SPICE scale factors and braced expressions. The optional
+unsigned decimal integer (0 through 4294967295) limits shooting corrections.
+Zero still tests the initial guess and verifies it if it passes. Use one
+temperature. Reject sweeps, `.CONTROL`, measurements, `.FOUR`, `.PRINT`,
+WAV and live control. The fixed method and step above apply even if the
+transient options request a different method or adaptive stepping.
+
+On success report the verified point count, corrections, periods evaluated,
+accepted steps, transient Newton iterations, residual ratio and elapsed time.
+Both raw formats use the plot name `Periodic Steady-State Analysis` and the
+time scale from zero through the period. Select signals with `.SAVE` as for
+transients, including currents of uncoupled inductors as `i(Lname)`.
+Return exit code 2 for invalid input or unsupported circuits, 1 for a
+failed integration or exhausted corrections. Neither failure writes a plot.
+
 ## One-period map
 
 Take the end of one ordinary transient period as the first guess.
