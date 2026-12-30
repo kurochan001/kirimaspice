@@ -58,13 +58,13 @@ class SubcircuitLineReader;
 
 /// Node properties for Boost.Graph
 struct NodeProperties {
-    NodeId id;
+    NodeId id{};
     std::string name;
 };
 
 /// Edge properties for Boost.Graph
 struct EdgeProperties {
-    DeviceId device_id;
+    DeviceId device_id{};
 };
 
 /// Circuit graph type (undirected graph)
