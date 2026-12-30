@@ -387,7 +387,7 @@ class CliAnalyses(unittest.TestCase):
         result, plots = self.run_deck(
             divider + ".control\ntran 1u 1u\nalter R1=3k\nac lin 1 1k 1k\n.endc\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(plots, ["Transient Analysis", "DC Operating Point"])
+        self.assertEqual(plots, ["Transient Analysis", "AC Analysis", "DC Operating Point"])
         self.assertEqual(re.findall(r"^(?:V\(out\)|level|Transfer \S+ \S+) = (\S+)", result.stdout, re.M),
                          ["1", "0.5", "0.25"])
 
@@ -407,7 +407,7 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(old.read_bytes(), b"existing file")
         self.assertTrue((self.directory / "waves_ac.csv").is_file())
-        self.assertEqual((self.directory / "waves.raw").read_bytes().count(b"Plotname: "), 2)
+        self.assertEqual((self.directory / "waves.raw").read_bytes().count(b"Plotname: "), 3)
         self.assertNotIn("SSF", result.stderr)
         result = subprocess.run([str(BINARY), str(deck), "-o", "legacy.SSF"], cwd=self.directory,
                                 capture_output=True, text=True, timeout=60)
@@ -439,7 +439,7 @@ class CliAnalyses(unittest.TestCase):
                     "meas tran level find v(out) at=4u\nac lin 1 150 150\nprint vr(out)\nend\n" +
                     finish + "\nprint vi(out)\n.endc\n.end\n")
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-                self.assertEqual(plots, ["DC Operating Point", "DC Sweep", "Transient Analysis"])
+                self.assertEqual(plots, ["DC Operating Point", "DC Sweep", "Transient Analysis", "AC Analysis"])
                 self.assertEqual(self.table(result.stdout, "DC Sweep Table")[0], ["V1", "v(out)"])
                 self.assertIn("Time (s)\tv(in,out)\n", result.stdout)
                 self.assertRegex(result.stdout, r"(?m)^peak = 1\.33333 ")
@@ -485,7 +485,7 @@ class CliAnalyses(unittest.TestCase):
             "ac lin 3 1 3\nmeas ac gain find vr(out) at=2\n"
             "tf v(out) Vin\nend\nalter R1=9k\n.endc\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(plots, ["DC Operating Point", "DC Sweep", "Transient Analysis"] * 3)
+        self.assertEqual(plots, ["DC Operating Point", "DC Sweep", "Transient Analysis", "AC Analysis"] * 3)
         for label, expected in ((r"V\(out\)", [1, .5, .25]), ("peak", [2, 1, .5]),
                                 ("bias", [1, .5, .25]), ("gain", [2, 1, .5]),
                                 (r"Transfer function v\(out\)/Vin", [.5, .25, .125])):
@@ -513,7 +513,7 @@ class CliAnalyses(unittest.TestCase):
             ".dc V1 0 2 1\n.dc R2 1k 3k 2k\n.tran 1n 8n 3n\n.tran 1n 4n\n.ac lin 1 1k 1k\n.ac lin 2 2k 3k\n"
             ".print dc v(b)\n.print tran v(b)\n.print ac vm(b)\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(plots, ["DC Sweep"] * 2 + ["Transient Analysis"] * 2)
+        self.assertEqual(plots, ["DC Sweep"] * 2 + ["Transient Analysis"] * 2 + ["AC Analysis"] * 2)
         self.assertEqual(re.findall(r"^(top|end) = (\S+)", result.stdout, re.M),
                          [("top", "1"), ("top", "0.75"), ("end", "2"), ("end", "2")])
         tables = [[line.split("\t")[0] for line in table.splitlines()[1:]]
@@ -1020,7 +1020,7 @@ class CliAnalyses(unittest.TestCase):
         self.assertNotIn("#", result.stdout)
         kept = ["v(a)", "v(b)", "i(v1)", "i(x1:n)", "i(r2)", "i(r2:2)", "i(x1.r1)"]
         self.assertEqual([sorted(plot) for plot in self.raw_variables(self.directory / "out.raw")],
-                         [sorted(["V1"] + kept), sorted(kept), sorted(["time"] + kept)])
+                         [sorted(["V1"] + kept), sorted(kept), sorted(["time"] + kept), sorted(["frequency"] + kept)])
         titles = next(line for line in (self.directory / "circuit_ac.csv").read_text().splitlines()
                       if line.startswith("frequency"))
         self.assertEqual([t for t in titles.split(",") if t.endswith("_real")], ["v(a)_real", "v(b)_real"])
@@ -1322,7 +1322,7 @@ class CliAnalyses(unittest.TestCase):
                 ".sens v(out) ac oct 1 100 200\n.ac lin 1 400 400\n.print ac vr(out)\n.end\n")
         result, plots = self.run_deck(deck)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(plots, [])
+        self.assertEqual(plots, ["AC Analysis"])
         _, ac_rows = self.table(result.stdout, "AC Analysis Table")
         self.assertEqual([row[0] for row in ac_rows], [400.])
         rows = self.ac_sensitivity_rows(result.stdout, "v(out)")

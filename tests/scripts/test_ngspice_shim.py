@@ -74,12 +74,12 @@ def run(bench_dir: Path, binary: Path | None = None) -> int:
 
 
 def run_without_raw_output(bench_dir: Path, binary: Path | None = None) -> int:
-    """An AC-only deck writes no raw file; a stale one must not pass for it."""
+    """An AC sweep replaces a stale file. A transfer function must leave none."""
     repo = Path(__file__).resolve().parents[2]
     shim = repo / "tools" / "ngspice_shim.py"
     bench_dir.mkdir(parents=True, exist_ok=True)
     deck = bench_dir / "shim_ac_only.cir"
-    deck.write_text("* AC alone: no analysis that writes a raw file\n"
+    deck.write_text("* AC alone\n"
                     "V1 in 0 AC 1\n"
                     "R1 in out 1k\n"
                     "C1 out 0 1u\n"
@@ -91,6 +91,17 @@ def run_without_raw_output(bench_dir: Path, binary: Path | None = None) -> int:
     cmd = ["python3", str(shim), "-b", "-r", str(raw_path), str(deck)]
     if binary is not None:
         cmd[2:2] = ["--binary", str(binary.resolve())]
+    result = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
+    if result.returncode or not raw_path.is_file():
+        sys.stderr.write(result.stdout + result.stderr)
+        return 1
+    text = raw_path.read_text(encoding="utf-8")
+    if "Plotname: AC Analysis" not in text or "Flags: complex" not in text or "earlier run" in text:
+        print("shim did not replace the old file with the AC plot", file=sys.stderr)
+        return 1
+
+    # Only .TF is requested, so the previous AC plot must not survive.
+    deck.write_text("Transfer function\nV1 in 0 1\nR1 in out 1k\nR2 out 0 1k\n.tf v(out) V1\n.end\n")
     result = subprocess.run(cmd, cwd=repo, capture_output=True, text=True)
     if result.returncode == 0:
         print("shim exited 0 although the deck wrote no raw file", file=sys.stderr)

@@ -58,7 +58,7 @@ def plots(path):
         head = data[at:end].decode()
         count, points = (int(re.search(rf"No\. {what}: *(\d+) *\n", head)[1]) for what in ("Variables", "Points"))
         variables = [line.split()[1:] for line in head[head.index("Variables:\n") + 11:].splitlines()[:count]]
-        at = end + 8 * count * points
+        at = end + (16 if "Flags: complex" in head else 8) * count * points
         found.append((re.search("Plotname: (.*)", head)[1], variables, points, data[end:at]))
     return found
 
@@ -282,7 +282,7 @@ class FileTests(Case):
         self.assertEqual(run.rest()[1], 0)
         self.assertEqual(run.text(), printed)
         self.assertEqual(plots(run.raw), plots(self.other / "x.raw"))
-        self.assertEqual([p[0] for p in plots(run.raw)], ["DC Sweep", "DC Operating Point", "Transient Analysis", "Transient Analysis"])
+        self.assertEqual([p[0] for p in plots(run.raw)], ["DC Sweep", "DC Operating Point", "Transient Analysis", "Transient Analysis", "AC Analysis"])
         self.assertEqual({p.name for p in self.folder.iterdir()}, {p.name for p in self.other.iterdir()})
         for name in ("t.raw", "x_ac.csv"):
             here, there = ([line for line in (folder / name).read_text().splitlines() if "Date" not in line and "Time:" not in line] for folder in (self.folder, self.other))
@@ -291,7 +291,7 @@ class FileTests(Case):
         points = [p[2] for p in plots(run.raw)]
         self.assertEqual(named, [("started", "dc", 0, None), ("completed", "dc", 0, points[0]), ("started", "op", 1, None), ("completed", "op", 1, 1),
                                  ("started", "tran", 2, None), ("completed", "tran", 2, points[2]), ("started", "tran", 3, None),
-                                 ("completed", "tran", 3, points[3]), ("started", "ac", None, None), ("completed", "ac", None, None)])
+                                 ("completed", "tran", 3, points[3]), ("started", "ac", 4, None), ("completed", "ac", 4, points[4])])
 
     def test_the_plots_of_a_noise_analysis_are_counted(self):
         text = netlist(RC.replace("V1 in 0", "V1 in 0 AC 1"), ".op\n.noise v(out) V1 dec 2 1k 1meg\n.noise v(out) V1 dec 5 1k 1meg")
@@ -694,9 +694,11 @@ class SettingsTests(Case):
         run.send("run")
         self.assertEqual(run.rest()[1], 0)
         # The operating point is written first
-        point, first, second = plots(run.raw)
+        point, first, second, ac = plots(run.raw)
         self.assertAlmostEqual(times(first)[-1], 1e-6, delta=1e-17)
         self.assertEqual([point, second], plots(self.other / "x.raw")[::2])
+        self.assertEqual(ac[0], "AC Analysis")
+        self.assertEqual(ac, plots(self.other / "x.raw")[3])
         self.assertEqual(run.text().split("AC Analysis")[1:], printed.split("AC Analysis")[1:])
 
     def test_while_it_computes_and_outside_a_transient(self):

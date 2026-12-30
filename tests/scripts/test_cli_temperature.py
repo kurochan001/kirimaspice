@@ -97,14 +97,14 @@ def case_list(binary: Path, workdir: Path) -> bool:
     ok = expect("a header per temperature is printed",
                 re.findall(r"^=== Temperature (\S+) °C ===$", out, re.M) == ["27", "100"])
     plots = raw_plots(workdir / "list.raw")
-    ok &= expect("the raw file holds a DC sweep per temperature",
-                 [name for name, _ in plots] == ["DC Sweep", "DC Sweep"])
+    ok &= expect("the raw file holds DC and AC sweeps per temperature",
+                 [name for name, _ in plots] == ["DC Sweep", "AC Analysis"] * 2)
     for index, celsius in enumerate(["27", "100"]):
         run(binary, workdir, f"at{celsius}", f".OPTIONS TEMP={celsius}", analyses,
             "--raw-out", f"at{celsius}.raw")
-        ok &= expect(f"the sweep at {celsius} C equals one under .OPTIONS TEMP={celsius}",
-                     len(plots) > index and
-                     plots[index][1] == raw_plots(workdir / f"at{celsius}.raw")[0][1])
+        single = raw_plots(workdir / f"at{celsius}.raw")
+        ok &= expect(f"both sweeps at {celsius} C equal those under .OPTIONS TEMP={celsius}",
+                     len(single) == 2 and plots[2 * index:2 * index + 2] == single)
         ok &= expect(f"out_ac_{celsius}C.csv is written",
                      (workdir / f"out_ac_{celsius}C.csv").exists())
     ok &= expect("no AC CSV without a temperature is written",

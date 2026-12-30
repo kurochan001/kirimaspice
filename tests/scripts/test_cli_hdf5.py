@@ -111,9 +111,13 @@ class Publication(Files):
 
 
 class ReadBack(Files):
-    def compare(self, deck):
+    def compare(self, deck, ac_plots=0):
         self.run_deck(deck, ARCHIVE, "--raw-binary-out", "ref.raw")
-        expected = plots(self.work / "ref.raw")
+        raw = plots(self.work / "ref.raw")
+        # Schema 1.0 contains real plots only. Check the additional AC plots
+        # explicitly, then compare every real plot just as before.
+        expected = [(title, signals) for title, signals in raw if title != "AC Analysis"]
+        self.assertEqual(len(raw) - len(expected), ac_plots)
         h = h5py.File(self.file, "r")
         self.addCleanup(h.close)
         self.assertEqual(h.attrs["format"], "kirimaspice.waveforms")
@@ -146,7 +150,7 @@ class ReadBack(Files):
 .tran 1n 10n
 .ac lin 3 10 100
 .noise v(out) V1 dec 2 1k 100k 1
-""")
+""", ac_plots=1)
         self.assertEqual([g.attrs["kind"] for g in groups], ["dc", "op", "tran", "noise_density", "noise_total"])
         self.assertEqual([g.attrs["axis_count"] for g in groups], [2, 0, 1, 1, 0])
         self.assertEqual([g.attrs["run_index"] for g in groups], [0] * 5)
