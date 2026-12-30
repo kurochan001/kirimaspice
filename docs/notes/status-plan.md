@@ -5,7 +5,7 @@
 **Proposal · 2026-12-29** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
 The English version takes precedence if the two versions differ.
 
-The [README status chart](../../README.md#status) shows **145 of 146 tasks complete, with one open**.
+The [README status chart](../../README.md#status) shows **146 of 146 tasks complete**.
 Address issues affecting existing analyses first. Separate measurements from structural changes before adding features.
 The [Verilog-A support plan through OSDI](verilog-a-osdi-plan.md) is tracked separately.
 Its two entries below show scheduling only. Neither changes the number of open Status items.
@@ -18,15 +18,15 @@ Its two entries below show scheduling only. Neither changes the number of open S
 | 4 | [Large files](#files) | Done. All five files were split. | 2 |
 | 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 through the first voltage divider | 2 |
 | 6 | [Periodic steady-state analysis (PSS)](#pss) | Done. Known drive period and verified waveform output. | 1 |
-| 7 | [HDF5 output](#hdf5) | Proposed format, build options and verification | 0 |
+| 7 | [HDF5 output](#hdf5) | Done. Optional waveform archives, disabled by default. | 0 |
 | 8 | [Extend OSDI support](#osdi-more) (separate) | M4–M7 accuracy by analysis and state restoration | 0 |
 
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
 
 **Sequence.** The first four tasks and PSS are complete. While the OSDI compiler is
-pending, we verified PSS with built-in devices. The HDF5 decision is the remaining
-item in the status chart. Include the [validation plan](../VALIDATION_PLAN.md) checks for
+pending, we verified PSS with built-in devices. The optional HDF5 writer completes
+the six chart items. Include the [validation plan](../VALIDATION_PLAN.md) checks for
 reference comparisons and state restoration after failures in each applicable task.
 
 **Recheck at `c6309599`.** All 502 timestamps and values matched for omitted and explicit fixed stepping.
@@ -195,13 +195,10 @@ These extensions are outside its completion criteria and the current task count.
 
 ## 7. Decide whether to adopt HDF5 output
 
-Development builds have [removed SSF output](ssf-migration.md). Use binary raw for saving and live display.
-The [HDF5 proposal](hdf5-output.md) is under review. This item stays open after SSF removal.
-
-**Completion.** After approval of the specification and dependency, implement the writer and independently
-read back all plots of operating points, DC sweeps, transients and noise. Check −50 pA, 0.3 ns steps,
-adaptive steps, descending and nested DC sweeps, repeated runs and partial reads.
-If the proposal is declined, record the reason and decide how to close this item.
+**Complete.** Adopted [optional HDF5 output](hdf5-output.md) for archiving long traces.
+The default build leaves it off. Use binary raw for live display. Operating points, DC sweeps,
+transients and noise matched binary raw bit for bit. Checked partial reads, failed writes and
+protection of existing files.
 
 <a id="osdi-more"></a>
 

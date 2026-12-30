@@ -608,6 +608,9 @@ shows where this point falls on the gain and phase curves.
 
 ## Save the results
 
+For archiving long traces and reading selected samples, see [optional HDF5 output](notes/hdf5-output.md).
+Use binary raw for live display and periodic steady-state analysis.
+
 To try a 2 kΩ resistor and record its current without editing the netlist, run
 
 ```sh

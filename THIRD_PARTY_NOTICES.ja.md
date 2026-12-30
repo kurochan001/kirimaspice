@@ -29,6 +29,14 @@ kirimaspice 自体のライセンスは Apache License 2.0 with LLVM Exceptions 
 | NLopt（`NLOPT_LUKSAN=OFF` でビルド） | v2.11.0 (`88c424d4f458412787df96fcc95218acbca224fd`) | MIT。SLSQP のコードは BSD-3-Clause | Copyright (c) 2007-2024 Massachusetts Institute of Technology、および各アルゴリズムの表示にある著作者 | https://github.com/stevengj/nlopt |
 | JSON for Modern C++（コマンド `inspect` とテスト 1 件で使用） | v3.11.3 (`9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03`) | MIT | Copyright (c) 2013-2022 Niels Lohmann | https://github.com/nlohmann/json |
 
+## 任意の HDF5 出力
+
+`KIRIMASPICE_WITH_HDF5=ON` のときだけ実行ファイルがシステムの HDF5 C ライブラリにリンクします。
+検証に使った [HDF5 1.14.6](https://github.com/HDFGroup/hdf5/releases/tag/hdf5_1.14.6) の
+[ライセンスと著作権表示](https://github.com/HDFGroup/hdf5/blob/hdf5_1.14.6/COPYING)は配布物の
+`COPYING` にあります。ライブラリは同梱せず、ビルド時に自動取得しません。
+Python の読み出し例には別途 h5py と NumPy を使います。
+
 ## システムから動的にリンクするもの
 
 同梱も取得もしません。CMake がシステムに入っている SuiteSparse（Ubuntu なら

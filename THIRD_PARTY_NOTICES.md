@@ -31,6 +31,14 @@ These are compiled into the library `kirimaspice_lib`, and from it into the
 | NLopt, built with `NLOPT_LUKSAN=OFF` | v2.11.0 (`88c424d4f458412787df96fcc95218acbca224fd`) | MIT; its SLSQP code is BSD-3-Clause | Copyright (c) 2007-2024 Massachusetts Institute of Technology, and the authors named in the notices of its algorithms | https://github.com/stevengj/nlopt |
 | JSON for Modern C++ (used by the command `inspect` and by one test) | v3.11.3 (`9cca280a4d0ccf0c08f47a99aa71d1b0e52f8d03`) | MIT | Copyright (c) 2013-2022 Niels Lohmann | https://github.com/nlohmann/json |
 
+## Optional HDF5 output
+
+Only `KIRIMASPICE_WITH_HDF5=ON` links the executable to the system HDF5 C library.
+The [license and copyright notices](https://github.com/HDFGroup/hdf5/blob/hdf5_1.14.6/COPYING)
+for [HDF5 1.14.6](https://github.com/HDFGroup/hdf5/releases/tag/hdf5_1.14.6), used for
+verification, are in the distribution's `COPYING` file. The project does not bundle or
+fetch HDF5. The optional Python reader uses separately provided h5py and NumPy.
+
 ## Linked dynamically from the system
 
 These are not included and not downloaded: CMake finds the SuiteSparse

@@ -1,16 +1,16 @@
-# HDF5 output proposal 1.0
+# HDF5 waveform format 1.0
 
 [日本語](hdf5-output.ja.md) · [Moving from SSF](ssf-migration.md) · [Development plan](status-plan.md#hdf5)
 
-**Draft · 2026-12-29 · Awaiting approval and implementation.** The English version takes precedence.
-The options below are unavailable today. This proposal defines the kirimaspice layout within the
+**Development builds · 2026-12-30.** The English version takes precedence.
+This optional output compresses long recordings by signal. It is off by default.
+Keep binary raw for live display and `.PSS`. The layout below uses the
 [open HDF5 format](https://www.ogc.org/standards/hdf5/). Its identifier and layout differ from the
 `plot0000` prototype.
 
 ## 1. Scope and invocation
 
 ```sh
-# Proposed invocation
 kirimaspice --raw-binary-out waves.raw --hdf5-out waves.h5 examples/rc_step.sp
 ```
 
@@ -25,6 +25,25 @@ kirimaspice --raw-binary-out waves.raw --hdf5-out waves.h5 examples/rc_step.sp
   If there are no eligible analyses, explain why and exit 2. In mixed runs store only eligible plots.
   Keep current CSV or JSON output for AC, distortion, Monte Carlo statistics and measures.
   Complex plots, the interactive shell, `write` command output and concurrent readers are outside version 1.0.
+
+### Enable and read an archive
+
+Provide the HDF5 C library and headers. Set `HDF5_ROOT` to the installation
+prefix if it is outside CMake's search path. The optional Python reader
+also needs `h5py`. Use a fresh filename on a filesystem that supports hard links.
+
+```sh
+cmake -S . -B build-h5 -G Ninja -DCMAKE_BUILD_TYPE=Release -DKIRIMASPICE_WITH_HDF5=ON
+cmake --build build-h5
+build-h5/kirimaspice examples/buck_converter.sp --hdf5-out buck.h5
+python3 tools/read_hdf5.py buck.h5
+python3 tools/read_hdf5.py buck.h5 --plot 0 --signal 'v(out)' --start 4000 --count 1024
+```
+
+The first reader command lists plot indices, types, point counts and names.
+The second writes CSV to standard output, taking time and V(out) from up to
+1,024 points starting at zero-based index 4,000. It checks the required arrays
+and the version before loading the selected rows and range.
 
 ## 2. File structure
 
@@ -69,15 +88,34 @@ Use quantities such as `time`, `voltage`, `current` and `frequency`. Units inclu
   Leave no incomplete file under the requested name. On error clean up only the temporary file created by this writer.
   Preserve existing raw and JSON behavior.
 
-## 4. Acceptance
+## 4. Verification
 
-1. Test enabled and disabled builds, including a disabled build without HDF5 installed.
-2. Use an independent reader to compare every axis and signal bit for bit with binary raw. Include −50 pA,
-   0.3 ns intervals, adaptive steps, descending and nested DC sweeps, temperature lists, parameter sweeps,
-   signal selection and both noise plots.
-3. Exercise reads across chunk boundaries, write failures, file collisions, unknown major versions and missing arrays.
-4. With identical circuits and signals, measure file size, write time, reading 1,024 samples of one signal plus time,
-   and peak memory. The Python prototype used 9.34 MB for the 18-signal buck converter compared with 14.60 MB
-   for raw. Small circuits can grow. These measurements do not set acceptance thresholds.
+Ran `ctest` with the option on and off. The following extra check uses h5py and NumPy.
 
-The specification, dependency, existing tests and CI changes each require approval before implementation.
+```sh
+python3 tests/scripts/test_cli_hdf5.py --binary build-h5/kirimaspice --enabled 1 --read-back
+```
+
+Compared all axes and signals bit for bit with binary raw for −50 pA,
+0.3 ns steps, adaptive steps, descending and nested DC sweeps, temperatures,
+parameter sweeps, `reset`, signal selection and both noise plots. Checked
+reads across a 4,096-point boundary, an unknown major version, a missing array,
+name collisions, failed analysis and short writes under a file size limit.
+
+Measured on 2026-12-30 with macOS arm64, Apple Clang 21 Release, HDF5 1.14.6
+and h5py 3.15.1. Write times and peak resident memory are medians of seven
+alternating trials after one warm-up. Both writers received the same precomputed
+waveforms. Peak memory includes those waveforms. Reads took time and V(out)
+from open files using a memory map for raw and h5py for HDF5. The table gives
+the median of 100 warm reads.
+
+| Circuit | Format | Bytes | Write ms | Peak RSS bytes | Samples read | Read µs |
+|---|---|---:|---:|---:|---:|---:|
+| Buck, 18 signals, 96,082 points | raw | 14,604,984 | 4.94 | 35,225,600 | 1,024 | 4.00 |
+| Buck | HDF5 | 9,360,121 | 105.44 | 40,583,168 | 1,024 | 5.29 |
+| RC, 3 signals, 502 points | raw | 16,291 | 0.80 | 3,080,192 | 502 | 3.08 |
+| RC | HDF5 | 23,553 | 1.35 | 6,897,664 | 502 | 3.79 |
+
+The buck archive used about 36% less space. The short RC trace grew, and both
+writes took longer. Use this option for storing long traces or selecting
+signals in Python.

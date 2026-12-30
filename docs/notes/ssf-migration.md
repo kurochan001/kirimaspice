@@ -1,6 +1,6 @@
 # Removing SSF output and migrating existing runs
 
-[日本語](ssf-migration.ja.md) · [Save the results](../USER_MANUAL.md#save-the-results) · [HDF5 proposal](hdf5-output.md)
+[日本語](ssf-migration.ja.md) · [Save the results](../USER_MANUAL.md#save-the-results) · [HDF5 output](hdf5-output.md)
 
 **Applies to development builds after v0.0.5.** SSF generation ends immediately, with no dual-write period.
 The published v0.0.5 release and existing files are unchanged. Migration can proceed independently of HDF5.
@@ -44,5 +44,5 @@ There is no SSF reader or automatic converter.
    descending and nested DC sweeps, parameter and temperature sweeps, and pause and resume in control mode.
    Check help and both languages of the documentation. Record local and GitHub CI results.
    The released v0.0.5 binary remains available to reproduce prior behavior.
-4. **HDF5 is a separate decision.** Implement only after approval of the proposed layout, optional dependency
-   and acceptance criteria. Until then `--hdf5-out` is unavailable. Removing SSF does not complete HDF5 output.
+4. **Optional HDF5 output.** For archiving long traces see [HDF5](hdf5-output.md).
+   Continue using binary raw for live display.

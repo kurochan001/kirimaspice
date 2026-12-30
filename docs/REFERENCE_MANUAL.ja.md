@@ -54,6 +54,7 @@ kirimaspice --version | --help | -h
 | `--version` | `kirimaspice <版>` を表示し、0 で終わる |
 | `-o <パス>` | CSV と Touchstone の基底名を指定。末尾の拡張子を除く。このパス自体には波形を書かない |
 | `--raw-out <ファイル>` | 動作点、DC スイープ、過渡解析、周期定常解析、雑音解析の結果を ASCII の SPICE3 raw ファイルに書く。雑音は密度と積分値の 2 プロット |
+| `--hdf5-out <ファイル>` | [任意ビルド](notes/hdf5-output.ja.md)で動作点、DC 掃引、過渡解析、雑音解析を 1 つの新規ファイルに保存。`--control` との併用は不可 |
 | `--raw-binary-out <ファイル>` | 同じものをバイナリの SPICE3 raw ファイルに書く |
 | `--wav-out <ファイル>` | 過渡解析の結果を WAV ファイルに書く |
 | `--wav-sample-rate <Hz>` | WAV のサンプリング周波数（既定 44100） |

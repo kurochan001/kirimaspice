@@ -98,7 +98,7 @@ Issues affecting existing simulation results come first. The proposed order comb
 | 4 | [Split large files](docs/notes/status-plan.md#files) | Done. Five files were split by responsibility. Tests and representative circuit outputs agree. |
 | 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | In M0–M3, load compiled Verilog-A models, reproduce 1.65 V in a voltage divider and verify a diode DC sweep. |
 | 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | Find a state that repeats after one period in a driven circuit with a known period. |
-| 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | Evaluate waveform precision and partial reads before deciding whether to add HDF5 as an output format. |
+| 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | [Optional archives](docs/notes/hdf5-output.md) preserve double precision and support partial reads. |
 | 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | In M4–M7, verify AC and transient analyses, mixed-signal rollback, practical models and noise. |
 
 ## What it handles

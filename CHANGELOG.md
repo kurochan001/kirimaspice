@@ -7,7 +7,8 @@
 - **Breaking change.** Removed SSF output and its Zstandard dependency.
   Save waveforms with `--raw-binary-out waves.raw`. The `-o` path still sets
   the base name for CSV and Touchstone. See the [migration guide](docs/notes/ssf-migration.md).
-  HDF5 is under consideration.
+- Added [periodic steady-state analysis](docs/PERIODIC_ANALYSIS.md) for driven circuits of known period through `.PSS` and the C++ API.
+- Added [HDF5 output](docs/notes/hdf5-output.md). Build with `KIRIMASPICE_WITH_HDF5=ON` to use `--hdf5-out`.
 - A host that enables [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) can pause at the last accepted point
   when a transient still hits the Newton iteration limit after automatic recovery.
   Change one or more of `ITL4`, `RELTOL`, `ABSTOL` and `VNTOL` to retry at the same step size.

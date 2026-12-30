@@ -90,7 +90,7 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 | 4 | [大きなファイルの分割](docs/notes/status-plan.ja.md#files) | 完了。5本を責務ごとに分け、テストと代表回路の出力が一致することを確認。 |
 | 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | M0〜M3 でコンパイル済みの Verilog-A モデルを読み込み、分圧回路の 1.65 V とダイオードの DC 掃引を検証する。 |
 | 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | 周期が既知の外部駆動回路で、1周期の始点と終点の状態が一致する解を求める。 |
-| 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | 波形の保存精度と部分読み出しを検討し、出力形式に加えるか決める。 |
+| 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | [任意のアーカイブ出力](docs/notes/hdf5-output.ja.md)で波形を倍精度で保存し、必要な区間を読み出す。 |
 | 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | M4〜M7 で AC・過渡解析、混在解析での状態復元、実用モデルとノイズを検証する。 |
 
 ## 扱えるもの

@@ -118,13 +118,14 @@
 
 [周期定常解析](docs/PERIODIC_ANALYSIS.ja.md)は、周期を指定する `.PSS` と C++ API で検証した。
 
+[任意の HDF5 出力](docs/notes/hdf5-output.ja.md)を追加し、進捗図の 146 項目を完了した。OSDI は別管理。
+
 ## 次の候補
 
 | 順 | 項目 | 状態 |
 | --- | --- | --- |
 | 1 | OSDI の単独試験と DC 解析 | [開発計画](docs/notes/status-plan.ja.md#osdi-dc)に沿って M0 を完了。次は外部コンパイラーで作ったモデルの検証。 |
-| 2 | HDF5 出力の採否 | [提案](docs/notes/hdf5-output.ja.md)を検討。 |
-| 3 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、周期定常解析、雑音 |
+| 2 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、周期定常解析、雑音 |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。
 拡張機能の側の状況は、[kirimasim-vscode の引き継ぎ](https://github.com/kurochan001/kirimasim-vscode/blob/main/HANDOFF.ja.md)にある。

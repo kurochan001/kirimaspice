@@ -298,8 +298,8 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **収束しなかった過渡ステップの再試行**（SPICE-10、T50）。開発版の [`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) で設定を変更し、同じステップを再試行。
 - [x] **取り込んだファイルの行を、そのファイルの名前と行番号で示すメッセージ**（S）
   （[規則](docs/REFERENCE_MANUAL.ja.md#行)）。
-- [ ] **HDF5 出力**（M）。[出力仕様案](docs/notes/hdf5-output.ja.md)の採否を決め、採用時は倍精度の読み戻し、
-  複数プロット、部分読み出しを検証します。[SSF の削除](docs/notes/ssf-migration.ja.md)は別に進めます。
+- [x] **HDF5 出力**（M）。[任意ビルドと読み出し例](docs/notes/hdf5-output.ja.md)を追加し、
+  倍精度の読み戻し、複数プロット、部分読み出しを検証しました。
 - [x] **`wrdata` の表のファイル**（S）。ngspice-47 と同じ書式です（`output::write_data_table`）
   （[書式](docs/REFERENCE_MANUAL.ja.md#表のファイルwrdata)）。
 - [x] **コマンド `option` と `set` のオプション**（S）。`reset` まで働きます

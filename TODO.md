@@ -395,9 +395,8 @@ commit.
 - [x] **Retry a failed transient step** after changing Newton settings with [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) on main (SPICE-10, T50).
 - [x] **Messages with the file and its own line** (S) for the lines of included files
   ([rules](docs/REFERENCE_MANUAL.md#lines)).
-- [ ] **HDF5 output** (M). Decide on the [proposal](docs/notes/hdf5-output.md).
-  If adopted, verify double precision, multiple plots and partial reads.
-  [SSF removal](docs/notes/ssf-migration.md) is independent.
+- [x] **HDF5 output** (M). [Optional build and reader](docs/notes/hdf5-output.md).
+  Verified double precision, multiple plots and partial reads.
 - [x] **Table files with `wrdata`** (S), in the form of ngspice-47 (`output::write_data_table`)
   ([form](docs/REFERENCE_MANUAL.md#table-files-wrdata)).
 - [x] **Options from the commands `option` and `set`** (S), until a `reset`

@@ -61,6 +61,7 @@ says which.
 | `--version` | print `kirimaspice <version>` and exit with 0 |
 | `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
 | `--raw-out <file>` | write operating point, DC sweep, transient, periodic steady-state and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
+| `--hdf5-out <file>` | [Optional build](notes/hdf5-output.md). Save operating points, DC sweeps, transients and noise in a new file. Unavailable with `--control`. |
 | `--raw-binary-out <file>` | the same as a binary SPICE3 raw file |
 | `--wav-out <file>` | write the transient result as a WAV file |
 | `--wav-sample-rate <Hz>` | WAV sample rate (default 44100) |
