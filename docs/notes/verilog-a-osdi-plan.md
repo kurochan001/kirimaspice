@@ -2,7 +2,7 @@
 
 [日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
 
-**Development plan · 2026-12-30 · M0 complete**
+**Development plan · 2026-12-30 · M0–M2 on macOS arm64**
 The English version takes precedence if the two versions differ.
 The simulator cannot yet compile Verilog-A or solve a circuit with an external model.
 Track progress separately from the [existing development plan](status-plan.md).
@@ -69,12 +69,37 @@ cmake --build build/osdi
 ctest --test-dir build/osdi --output-on-failure
 ```
 
-**M1 is partial.** The [standalone API](../../modules/osdi/include/kirimaspice/osdi/probe.hpp)
-opens a trusted file given explicitly by absolute path. It checks the version, required exports
-and declared count per section 2.1 of the 0.3 draft. Native code may run at open time.
-Use only trusted files. Tests use original symbol fixtures. The probe reads no descriptor records.
-Compiler output, model enumeration, evaluation, simulator integration and Linux operation
-remain unverified. A netlist cannot invoke this API.
+**M1 and M2 on macOS arm64.** On 2026-12-30 we compiled the
+[three original models](../../modules/osdi/tests/devices.va) using the
+[OpenVAF-Reloaded v24.0.3mob distribution](https://github.com/OpenVAF/OpenVAF-Reloaded/releases/tag/v24.0.3mob).
+The executable reports `unknown` for its version. The library exported OSDI 0.5,
+three descriptors and a 400-byte stride. [Catalog](../../modules/osdi/include/kirimaspice/osdi/catalog.hpp)
+reads model names, terminals and parameters. The separate 0.3 probe checks scalar
+exports and table presence only. A netlist cannot open either kind of library.
+
+[Instance](../../modules/osdi/include/kirimaspice/osdi/instance.hpp) evaluates stateless
+electrical devices at specified potentials. Each has its own model and instance
+storage. Calls into the models are serialized. The standalone Release builds
+(Apple Clang 21 and GCC 16) passed all three tests and the following manual
+[equation check](../../modules/osdi/tests/equations.cpp), using the
+[specified tolerances](../spec/OSDI.md). Checks covered 1 kΩ and 500 Ω × 3,
+2.2 nF and a diode with 250 fA saturation current at 250, 300 and 373.15 K.
+All four quantities passed for seven voltages from −1.5 V to 0.7 V.
+
+Only run the next commands with a trusted compiler, input and output directory.
+Opening a native file can execute code immediately. No compiler is required by CTest.
+
+```sh
+openvaf-r -o build/osdi/devices.osdi modules/osdi/tests/devices.va
+build/osdi/tests/test_osdi_equations "$PWD/build/osdi/devices.osdi"
+```
+
+**Limits.** Linux and circuit integration are unverified. State variables, node
+collapse, flow unknowns and built-in limit callbacks are unsupported. With
+AddressSanitizer on both host and test libraries on macOS, unloading and loading
+different fixtures triggered duplicate-global reports. The instrumented host
+passed with ordinary libraries. Instrumenting both also passed when keeping the
+fixtures loaded throughout each test.
 
 | Milestone | Work | Acceptance tests |
 | --- | --- | --- |

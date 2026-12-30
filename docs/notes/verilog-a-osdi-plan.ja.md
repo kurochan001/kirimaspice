@@ -2,7 +2,7 @@
 
 [English](verilog-a-osdi-plan.md) · [プロジェクト](../../README.ja.md) · [文書の案内](../README.ja.md)
 
-**開発計画 · 2026-12-30 · M0 完了**　日英で異なる場合は英語版を優先します。
+**開発計画 · 2026-12-30 · macOS arm64 で M0～M2 を検証**　日英で異なる場合は英語版を優先します。
 シミュレーターは Verilog-A ソースのコンパイルにも外部モデルを使った回路解析にも未対応です。
 [既存の開発計画](status-plan.ja.md)とは別に進捗を管理します。
 
@@ -65,11 +65,33 @@ cmake --build build/osdi
 ctest --test-dir build/osdi --output-on-failure
 ```
 
-**M1 は一部のみ**　[単独 API](../../modules/osdi/include/kirimaspice/osdi/probe.hpp)は明示した信頼済みの絶対パスを開き、
-0.3 公開仕様案 2.1 節に従い、版、必須シンボル、申告された個数を調べます。
-ネイティブコードは開くときに実行され得るため、信頼できないファイルには使えません。
-試験には自作のシンボルだけを使い、記述子の中身は読みません。実コンパイラーの出力、モデル列挙、評価、
-回路への接続と Linux での動作は未確認です。ネットリストからは読み込みません。
+**M1 と M2 の検証（macOS arm64）**　2026-12-30 に
+[OpenVAF-Reloaded v24.0.3mob の配布物](https://github.com/OpenVAF/OpenVAF-Reloaded/releases/tag/v24.0.3mob)で
+[自作の 3 モデル](../../modules/osdi/tests/devices.va)をコンパイルしました。
+実行ファイルの版表示は `unknown` です。出力は OSDI 0.5、記述子 3 件、間隔 400 バイトでした。
+[Catalog](../../modules/osdi/include/kirimaspice/osdi/catalog.hpp) がモデル名、端子、パラメーターを読みます。
+0.3 専用の関数が調べるのはスカラーの値と表の有無だけです。ネットリストからはどちらも開けません。
+
+[Instance](../../modules/osdi/include/kirimaspice/osdi/instance.hpp) は指定した電位で
+内部状態のない電気素子を評価します。モデルとインスタンスの領域は素子ごとに分け、
+モデル呼び出しは直列化します。単独 Release ビルド（Apple Clang 21 と GCC 16）で
+3 件の試験と以下の手動[数式照合](../../modules/osdi/tests/equations.cpp)が
+[指定した誤差の範囲内](../spec/OSDI.ja.md)で合格しました。抵抗 1 kΩ と 500 Ω × 3、
+容量 2.2 nF、飽和電流 250 fA のダイオードを使い、温度は 250、300、373.15 K です。
+−1.5 V から 0.7 V までの 7 点で、電流、電荷、両者の微分を確認しました。
+
+次のコマンドは信頼できるコンパイラー、入力、出力先でのみ実行してください。
+ファイルを開くとネイティブコードが実行され得ます。CTest に外部コンパイラーは不要です。
+
+```sh
+openvaf-r -o build/osdi/devices.osdi modules/osdi/tests/devices.va
+build/osdi/tests/test_osdi_equations "$PWD/build/osdi/devices.osdi"
+```
+
+**制限**　Linux と回路への接続は未確認です。状態変数、節点の縮約、電流未知数、
+組み込みの制限関数には未対応です。macOS でホストと試験用ライブラリの両方に
+AddressSanitizer を適用すると、ライブラリの入れ替え時に大域変数の重複が報告されました。
+ホストだけに適用した場合と、両方に適用して各試験中にライブラリを開いたままにした場合は合格しました。
 
 | 段階 | 作業 | 完了を示すテスト |
 | --- | --- | --- |
