@@ -47,6 +47,7 @@ class RawPlots(unittest.TestCase):
             result = subprocess.run([str(BINARY), "deck.cir", "--raw-out", "a.raw", "--raw-binary-out", "b.raw"],
                                     cwd=directory, capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.stdout = result.stdout
             return plots(directory / "a.raw"), plots(directory / "b.raw")
 
     def test_a_nested_sweep_has_both_swept_values(self):
@@ -92,6 +93,32 @@ class RawPlots(unittest.TestCase):
                     self.assertAlmostEqual(math.hypot(first, second) / whole, 1, delta=1e-12)
             for _, signals in found[1::2]:
                 self.assertIn("v(inoise_total_r2_thermal)", signals)
+
+    def test_integrate_thermal_and_flicker_power_separately(self):
+        # Unity gain. A 1 mA bias through 1 kOhm gives an independent
+        # 1/f term KF * I * R^2 / f in addition to 4 k T R.
+        white = math.sqrt(4 * 1.380649e-23 * 300 * 1000 * (1e6 - 1))
+        flicker = math.sqrt(1e-16 * 1e-3 * 1000**2 * math.log(1e6))
+        total = math.hypot(white, flicker)
+        for per_decade in (1, 10):
+            for extra in (False, True):
+                series = "R2 mid out 2k\n" if extra else ""
+                first = "mid" if extra else "out"
+                deck = ("Mixed noise\nV1 in 0 DC 0 AC 1\nI1 0 out DC 1m\n"
+                        f"R1 in {first} 1k mixed L=1 W=1\n{series}"
+                        ".model mixed R(KF=1e-16 AF=1 EF=1)\n"
+                        f".temp 26.85\n.noise v(out) V1 dec {per_decade} 1 1meg 1\n.end\n")
+                circuit = math.hypot(total, math.sqrt(2) * white) if extra else total
+                for (_, spectrum), (_, totals) in self.both(deck):
+                    self.assertEqual(len(spectrum["frequency"][1]), per_decade * 6 + 1)
+                    for side in ("onoise", "inoise"):
+                        for part, expected in (("", circuit), ("_r1", total),
+                                               ("_r1_thermal", white), ("_r1_1overf", flicker)):
+                            (actual,) = totals[f"v({side}_total{part})"][1]
+                            self.assertAlmostEqual(actual / expected, 1, delta=1e-9)
+                for side in ("onoise", "inoise"):
+                    (printed,) = [line for line in self.stdout.splitlines() if line.startswith(side + "_total =")]
+                    self.assertAlmostEqual(float(printed.split()[2]) / circuit, 1, delta=1e-5)
 
     def test_a_current_source_as_the_input(self):
         deck = "t\nI1 0 b AC 1\nR1 b 0 1k\n.noise v(b) I1 lin 1 1k 1k\n.end\n"

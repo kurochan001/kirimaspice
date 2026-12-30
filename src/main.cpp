@@ -1183,8 +1183,8 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             std::cout << noise.frequency_points[k] << "\t" << noise.output_noise[k] << "\t"
                       << noise.input_referred_noise[k] << "\n";
         }
-        std::cout << "onoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.output_noise) << " V\n";
-        std::cout << "inoise_total = " << solvers::integrated_noise(noise.frequency_points, noise.input_referred_noise) << " "
+        std::cout << "onoise_total = " << noise.totals.output << " V\n";
+        std::cout << "inoise_total = " << noise.totals.input_referred << " "
                   << input_unit << "\n";
         report_named_results(request, computed);
         add_named_plots(request, computed);

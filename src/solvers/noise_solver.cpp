@@ -113,6 +113,8 @@ NoiseResult NoiseSolver::run(NodeId output_node, NodeId reference_node,
     result.output_noise.resize(frequencies.size(), 0.0);
     result.input_referred_noise.resize(frequencies.size(), 0.0);
 
+    std::vector<Real> gains(frequencies.size());
+
     // Step 4: Calculate noise at each frequency using adjoint method
     spdlog::info("NoiseSolver: Step 4/4 - Computing noise via adjoint method");
 
@@ -173,7 +175,7 @@ NoiseResult NoiseSolver::run(NodeId output_node, NodeId reference_node,
             if (result.contributions.find(source.name) == result.contributions.end()) {
                 result.contributions[source.name].resize(frequencies.size(), 0.0);
             }
-            result.contributions[source.name][freq_idx] = contribution;
+            result.contributions[source.name][freq_idx] += contribution;
 
             if (noise_detail_enabled_) {
                 spdlog::info("NoiseSolver detail: f={:.3e} Hz, src={}, |H|^2={:.3e}, S_n={:.3e}, contrib={:.3e}",
@@ -195,15 +197,27 @@ NoiseResult NoiseSolver::run(NodeId output_node, NodeId reference_node,
         // Input-referred noise: output_noise / voltage_gain
         const Real gain = gain_of(lambda);
         if (gain > 1e-20) {
+            gains[freq_idx] = gain;
             result.input_referred_noise[freq_idx] = result.output_noise[freq_idx] / gain;
-        } else {
-            result.input_referred_noise[freq_idx] = 0.0;
         }
 
         if (freq_idx % 10 == 0 || freq_idx == frequencies.size() - 1) {
             spdlog::debug("NoiseSolver: f={:.3e} Hz, output_noise={:.3e} V/√Hz, input_referred={:.3e} V/√Hz",
                          f, result.output_noise[freq_idx], result.input_referred_noise[freq_idx]);
         }
+    }
+
+    // Each source follows its own power law between samples. A sum of
+    // white and 1/f noise cannot be interpolated as a single power law.
+    std::vector<Real> output(frequencies.size()), referred(frequencies.size());
+    for (const auto& [source, power] : result.contributions) {
+        for (std::size_t k = 0; k < frequencies.size(); ++k) {
+            output[k] = std::sqrt(power[k]);
+            referred[k] = gains[k] > 0.0 ? output[k] / gains[k] : 0.0;
+        }
+        const NoiseTotals part{integrated_noise(frequencies, output), integrated_noise(frequencies, referred)};
+        result.source_totals.emplace(source, part);
+        result.totals.add_independent(part);
     }
 
     spdlog::info("NoiseSolver: Noise analysis complete, {} frequency points processed",
@@ -375,6 +389,11 @@ ComplexDenseVector NoiseSolver::solve_adjoint_system(const ComplexSparseMatrix& 
 }  // namespace kirimaspice::solvers
 
 namespace kirimaspice::solvers {
+
+void NoiseTotals::add_independent(const NoiseTotals& other) {
+    output = std::hypot(output, other.output);
+    input_referred = std::hypot(input_referred, other.input_referred);
+}
 
 // The noise of the whole sweep, as ngspice-45.2's onoise_total and
 // inoise_total give it: the square root of the integral of the noise power

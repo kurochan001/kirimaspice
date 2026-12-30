@@ -17,6 +17,14 @@
 namespace kirimaspice {
 namespace solvers {
 
+/// RMS noise over a band, for one independent source or their sum.
+struct NoiseTotals {
+    Real output = 0.0;
+    Real input_referred = 0.0;
+
+    void add_independent(const NoiseTotals& other);
+};
+
 /**
  * @brief Noise analysis result
  *
@@ -31,6 +39,8 @@ struct NoiseResult {
     std::vector<Real> output_noise;                          ///< Output noise (V/√Hz)
     std::vector<Real> input_referred_noise;                  ///< Input-referred noise (V/√Hz)
     std::map<std::string, std::vector<Real>> contributions;  ///< Per-device contributions (V²/Hz)
+    NoiseTotals totals;
+    std::map<std::string, NoiseTotals> source_totals;
 };
 
 /**
@@ -155,10 +165,10 @@ private:
     static constexpr Real T_nominal = 300.15;   ///< Nominal temperature (K, 27°C)
 };
 
-/// The noise of the whole sweep from a noise spectral density in V/sqrt(Hz)
+/// Integrate one source over the sweep from a noise density in V/sqrt(Hz)
 /// (or A/sqrt(Hz)) at the frequencies: the square root of the integral of
-/// its square, taken as a power of the frequency between two points, as
-/// ngspice-45.2 gives onoise_total and inoise_total
+/// its square, taken as a power of the frequency between two points.
+/// For the sum of independent sources, use NoiseResult::totals.
 Real integrated_noise(const std::vector<Real>& frequencies, const std::vector<Real>& density);
 
 }  // namespace solvers

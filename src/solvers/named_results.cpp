@@ -111,34 +111,37 @@ static std::vector<NamedResults> results_of_noise(const circuit::CircuitGraph& c
     NamedResults densities{"frequency", frequencies, {}}, totals{"noise", {}, {}};
     add(densities, "onoise_spectrum", noise.output_noise, "voltage-density");
     add(densities, "inoise_spectrum", noise.input_referred_noise, input + "-density");
-    const auto add_totals = [&](const std::string& element, const std::vector<Real>& output, const std::vector<Real>& referred) {
-        add(totals, "onoise_total" + element, std::vector{integrated_noise(frequencies, output)}, "voltage");
-        add(totals, "inoise_total" + element, std::vector{integrated_noise(frequencies, referred)}, input);
+    const auto add_totals = [&](const std::string& element, const NoiseTotals& rms) {
+        add(totals, "onoise_total" + element, std::vector{rms.output}, "voltage");
+        add(totals, "inoise_total" + element, std::vector{rms.input_referred}, input);
     };
-    add_totals("", noise.output_noise, noise.input_referred_noise);
+    add_totals("", noise.totals);
 
-    // The squares of the parts of each element, "" for their sum
-    std::map<std::string, std::map<std::string, std::vector<Real>>> elements;
+    // Accumulate sampled power and integrated power independently.
+    // The empty part name denotes the sum for the element.
+    struct Part {
+        std::vector<Real> power;
+        NoiseTotals rms;
+    };
+    std::map<std::string, std::map<std::string, Part>> elements;
     for (const auto& [source, squares] : noise.contributions) {
         const auto [element, part] = element_and_part(source);
         for (const auto& name : {std::string(), part}) {
             auto& sum = elements[element][name];
-            sum.resize(squares.size());
-            std::ranges::transform(sum, squares, sum.begin(), std::plus{});
+            sum.power.resize(squares.size());
+            std::ranges::transform(sum.power, squares, sum.power.begin(), std::plus{});
+            sum.rms.add_independent(noise.source_totals.at(source));
             if (part.empty()) break;
         }
     }
     for (const auto& [element, parts] : elements) {
-        for (const auto& [part, squares] : parts) {
+        for (const auto& [part, data] : parts) {
             const std::string name = "_" + element + (part.empty() ? "" : "_" + part);
-            std::vector<Real> output, referred;
-            for (std::size_t k = 0; k < squares.size(); ++k) {
-                output.push_back(std::sqrt(squares[k]));
-                const Real all = noise.output_noise[k];
-                referred.push_back(all > 0.0 ? output.back() / all * noise.input_referred_noise[k] : 0.0);
-            }
+            std::vector<Real> output;
+            output.reserve(data.power.size());
+            for (Real power : data.power) output.push_back(std::sqrt(power));
             add(densities, "onoise" + name, output, "voltage-density");
-            add_totals(name, output, referred);
+            add_totals(name, data.rms);
         }
     }
     if (!asked.with_parts) densities.listed = totals.listed = 2;
