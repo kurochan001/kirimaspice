@@ -2,9 +2,9 @@
 
 [日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
 
-**Development plan · 2026-12-30 · M0–M4 on macOS arm64**
+**Development plan · 2026-12-30 · M0–M5 on macOS arm64**
 The English version takes precedence if the two versions differ.
-The optional module can use externally compiled models for operating points, DC sweeps and AC analysis.
+The optional module can use externally compiled models for operating points, DC sweeps, AC and transient analysis.
 Track progress separately from the [existing development plan](status-plan.md).
 
 The first test replaces one resistor in the [voltage divider](../../examples/test_simple_divider.sp)
@@ -135,7 +135,7 @@ aborted the analysis. Stop and finish requests ended it after convergence.
 
 Start with `.OP` and single independent-source `.DC` sweeps. Use one
 library, all terminals, and finite real scalar settings. Unsupported analyses
-and `.CONTROL` are rejected. Transient and noise are separate milestones.
+and `.CONTROL` are rejected. Noise remains to be verified.
 
 ### M4. Check small-signal gain
 
@@ -151,6 +151,25 @@ was 0.2455072173. The centered DC difference agreed to within 1e-8.
 This check used `.options reltol=1e-9 vntol=1e-12 abstol=1e-15` because
 the two output voltages are subtracted and divided by only 20 µV.
 With default solver tolerances the difference in gain was about 0.0014.
+
+### M5. Charge and discharge a capacitor
+
+In [rc_step.sp](../../examples/rc_step.sp) replace `C1 out 0 1u` with
+`N1 out 0 k_capacitor c=1u` and use the same `--osdi` option. For a
+fixed step add `.options method=trap adaptive_step=0`. Start from the
+operating point. UIC, explicit state slots and model step bounds are
+unsupported. The solver integrates terminal charge and uses its derivative
+to linearize the current at each Newton iterate.
+
+The test above compares both polarities with the built-in capacitor for
+BE, trapezoidal, BDF2, BDF3, NDF2 and TR-BDF2. Halving the fixed step from
+10 to 5 µs reduced the peak error against the exponential in every case.
+The largest voltage difference from the built-in model was 4.14e-14 V
+or less at 4.745 ms (NDF2). With the piecewise linear input and adaptive
+steps it was 1.22e-13 V or less at 3.210 ms (BE). Both models rejected
+8, 9, 10, 9, 10 and 10 steps respectively. No sample exceeded tolerance.
+A separate [test](../../tests/unit/test_device_state_restore.cpp) uses
+cubic charge and discards an intermediate stage before retrying.
 
 | Milestone | Work | Acceptance tests |
 | --- | --- | --- |

@@ -99,7 +99,7 @@ Issues affecting existing simulation results come first. The proposed order comb
 | 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | M0–M3 verified on macOS arm64, including a 1.65 V divider and a diode DC sweep. |
 | 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | Find a state that repeats after one period in a driven circuit with a known period. |
 | 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | [Optional archives](docs/notes/hdf5-output.md) preserve double precision and support partial reads. |
-| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | In M4–M7, verify AC and transient analyses, mixed-signal rollback, practical models and noise. |
+| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | AC and transient tests passed on macOS arm64. Next are rollback, practical models and noise. |
 
 ## What it handles
 
@@ -221,7 +221,7 @@ Both can miss a peak between the sampled values. If a netlist contains a
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | Levels 1 and 3, BSIM3v3.3, BSIM4 4.8.3 | Levels 1–6 and 9, BSIM3, BSIM4, BSIMSOI, HiSIM2, HiSIM_HV | Most of Spice3's models, the BSIM family, PSP | Levels 1–3, BSIM3, BSIM4, BSIMSOI, EKV (IV guide) | MOS3 and BSIM3 (user examples) | Levels 1–6, with BSIM1 and BSIM2 | Levels 1–3 |
 | FinFET | Simplified model (`LEVEL=12`) | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
-| Verilog-A models | Experimental [OSDI 0.5](docs/notes/verilog-a-osdi-plan.md#run) for OP, DC and AC | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
+| Verilog-A models | Experimental [OSDI 0.5](docs/notes/verilog-a-osdi-plan.md#run) for OP, DC, AC and transient analysis | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS (`LEVEL=18`) | VDMOS, IGBT | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
 | Device self-heating (examples) | Diodes and VDMOS with [`THERMAL`](docs/REFERENCE_MANUAL.md#self-heating-of-power-devices) | Diodes, VDMOS, VBIC | MEXTRAM (`LEVEL=505`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Bipolar transistor | Gummel–Poon | Gummel–Poon, VBIC, HICUM | Spice3's model, VBIC, HICUM, FBH | Modified Gummel–Poon, VBIC | Not confirmed | Gummel–Poon | Modified Gummel–Poon |

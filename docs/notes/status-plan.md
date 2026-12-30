@@ -200,8 +200,8 @@ protection of existing files.
 
 ## 8. Extend OSDI support by analysis (tracked separately)
 
-[M4](verilog-a-osdi-plan.md) passed the AC gain checks on macOS arm64. Next is M5 (transient).
-Verify state restoration on step rejection in M5 before testing rollback and replay in M6 (mixed-signal).
+[M4 and M5](verilog-a-osdi-plan.md) passed the AC gain, transient and step rejection tests on macOS arm64.
+Next, verify rollback and replay across several accepted points in M6 (mixed-signal).
 DC comparisons for practical models in M7 can start immediately after M3.
 Record results separately for each analysis, including noise.
 
