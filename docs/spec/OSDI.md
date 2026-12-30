@@ -79,3 +79,27 @@ gain at 1 Hz with the DC slope using a centered 10 µV perturbation.
 For the RC check require absolute error at most 1e-6 in each component.
 For the diode use 1e-5 for the real component and 1e-8 for the imaginary
 component, whose reference is zero.
+
+## Transient analysis of charge models
+
+Start `.TRAN` from the DC operating point. Use the transient flag and
+current simulation time during a trial. Support stateless models whose
+dynamics are expressed as charge. Initially reject UIC, explicit internal
+state slots and model-defined step bounds. Use the solver's existing
+breakpoints, startup rules, multistep coefficients and error control.
+
+For each local equation integrate charge as `dQ/dt = a Q + h`, where
+`h` depends on accepted history. At a Newton iterate `v`, assemble
+`J = G + a C` and `J v - I - a Q - h`. Keep the previous Newton
+iterate separate from the latest accepted charge. Use the same stage
+for both terms. A TR-BDF2 intermediate point supplies its second stage
+only. Discard trial history on a rejected step.
+
+Compare both polarities of 1 µF to ground with the built-in capacitor
+in a 1 kΩ low-pass filter. For fixed steps at 10 and 5 µs compare
+backward Euler, trapezoidal, BDF2, BDF3, NDF2 and TR-BDF2 on a 1 V
+step with a 1 ns rise. Check that halving the step reduces peak voltage
+error against the exponential response after the edge. Exercise adaptive
+stepping, breakpoints and rejected trials. At common times require
+`|error| <= a + 1e-6 |reference|` with `a` of 1e-7 V, 1e-10 A or
+1e-13 C. Allow 1e-12 s for matching fixed timestamps.
