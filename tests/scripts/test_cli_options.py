@@ -33,6 +33,44 @@ class CliOptions(unittest.TestCase):
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn(text, result.stdout + result.stderr)
 
+    def test_raw_output_cannot_overwrite_the_input_or_another_output(self):
+        original = self.directory / "deck.cir"
+        alias = self.directory / "linked.cir"
+        os.link(original, alias)
+        for option in ("--raw-out", "--raw-binary-out"):
+            for name in ("./deck.cir", alias.name):
+                with self.subTest(option=option, name=name):
+                    self.assert_rejected(self.run_cli(original, option, name), "name the same file")
+                    self.assertEqual(original.read_text(), DECK)
+            for other in ("--result", "--wav-out"):
+                with self.subTest(option=option, other=other):
+                    self.assert_rejected(self.run_cli(original, option, "x", other, "./x"), "name the same file")
+                    self.assertFalse((self.directory / "x").exists())
+        self.assert_rejected(self.run_cli(original, "--raw-out", "x", "--raw-binary-out", "./x"), "name the same file")
+        self.assertFalse((self.directory / "x").exists())
+
+    @unittest.skipIf(os.name == "nt", "creating a symlink can require privileges on Windows")
+    def test_two_output_names_for_a_future_file(self):
+        (self.directory / "link").symlink_to("new.raw")
+        self.assert_rejected(self.run_cli("deck.cir", "--raw-out", "link", "--raw-binary-out", "new.raw"),
+                             "name the same file")
+        self.assertFalse((self.directory / "new.raw").exists())
+
+    def test_raw_output_cannot_replace_an_ac_csv_even_on_a_later_step(self):
+        for commands, name in ((".ac lin 2 1 2", "out_ac.csv"),
+                               (".control\nop\nac lin 2 1 2\n.endc", "out_ac.csv"),
+                               (".ac lin 2 1 2\n.temp 0 75", "out_ac_75C.csv"),
+                               (".ac lin 2 1 2\n.step param r list 1 2", "out_ac_r_2.csv")):
+            (self.directory / "deck.cir").write_text(DECK.replace(".end", commands + "\n.end"))
+            target = self.directory / name
+            target.write_text("previous run")
+            for option in ("--raw-out", "--raw-binary-out"):
+                with self.subTest(commands=commands, option=option):
+                    self.assert_rejected(self.run_cli("deck.cir", "-o", "out.sp", option, "./" + name), "AC CSV")
+                    self.assertEqual(target.read_text(), "previous run")
+            target.unlink()
+        self.assertEqual(list(self.directory.glob("*.csv")), [])
+
     def test_unknown_option_is_an_error(self):
         self.assert_rejected(self.run_cli("deck.cir", "--bogus"), "unknown option --bogus")
 

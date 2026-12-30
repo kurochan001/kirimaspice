@@ -21,6 +21,7 @@
 #include "kirimaspice/solvers/requested_analysis.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "output/hdf5_writer.hpp"
+#include "output/output_paths.hpp"
 #ifdef KIRIMASPICE_WITH_OSDI
 #include "kirimaspice/devices/osdi_device.hpp"
 #endif
@@ -63,7 +64,6 @@
 #include <algorithm>
 #include <charconv>
 #include <csignal>
-#include <limits>
 #include <utility>
 
 using namespace kirimaspice;
@@ -94,39 +94,6 @@ struct OutputFiles {
     std::shared_ptr<output::RunResult> result = {};  // of --result
     output::Hdf5Writer* hdf5 = nullptr;
 };
-
-// The path without the extension of its last component
-static std::string path_stem(const std::string& path) {
-    const std::size_t slash = path.find_last_of("/\\");
-    const std::size_t dot = path.find_last_of('.');
-    if (dot == std::string::npos || (slash != std::string::npos && dot < slash)) {
-        return path;
-    }
-    return path.substr(0, dot);
-}
-
-// The path with suffix inserted before the extension of its last component
-static std::optional<std::string> with_suffix(const std::optional<std::string>& path,
-                                              const std::string& suffix) {
-    if (!path || suffix.empty()) {
-        return path;
-    }
-    const std::string stem = path_stem(*path);
-    return stem + suffix + path->substr(stem.size());
-}
-
-// Preserve compact sweep labels when they round-trip. Compare temperatures
-// in kelvins so converting back to Celsius does not expose rounding noise.
-static std::string sweep_label(Real value, Real offset = 0.0) {
-    const Real displayed = value - offset;
-    for (int digits = 6; digits <= std::numeric_limits<Real>::max_digits10; ++digits) {
-        const std::string label = fmt::format("{:.{}g}", displayed, digits);
-        Real rounded{};
-        const auto parsed = std::from_chars(label.data(), label.data() + label.size(), rounded);
-        if (parsed.ec == std::errc{} && rounded + offset == value) return label;
-    }
-    return fmt::format("{}", displayed);
-}
 
 // The signals with `all` written out
 static std::vector<std::string> named_signals(const std::vector<std::string>& signals, const circuit::CircuitGraph& circuit) {
@@ -249,11 +216,11 @@ static output::DataTable::Column named_column(const ComputedWaveform& result) {
 static std::optional<std::string> refused_file(const std::string& path, const OutputFiles& files) {
     if (files.hdf5) files.hdf5->check_other_path(path);
     if (const auto why = output::refused_data_file(path, files.netlist)) return why;
-    const auto place = [](const std::string& of) { return std::filesystem::weakly_canonical(std::filesystem::absolute(of)); };
+    const auto place = output::output_path(path);
     for (const auto& [option, own] : {std::pair{"--raw-out", files.raw}, {"--raw-binary-out", files.raw_binary}}) {
-        if (own && place(*own) == place(path)) return fmt::format("it is the file of {}", option);
+        if (own && output::same_file(output::output_path(*own), place)) return fmt::format("it is the file of {}", option);
     }
-    if (files.result && place(files.result->path()) == place(path)) return "it is the file of --result";
+    if (files.result && output::same_file(output::output_path(files.result->path()), place)) return "it is the file of --result";
     return std::nullopt;
 }
 
@@ -261,7 +228,7 @@ static std::optional<std::string> refused_file(const std::string& path, const Ou
 // name of the file and whether it adds to it. Whether it was written.
 static bool write_file_of_command(DataFileRequest request, const OutputFiles& files, const std::string& command,
                                   const std::function<void(const DataFileRequest&)>& write) {
-    request.path = *with_suffix(request.path, files.suffix);
+    request.path = *output::with_suffix(request.path, files.suffix);
     try {
         if (const auto why = refused_file(request.path, files)) throw std::runtime_error(*why);
         const auto place = std::filesystem::path(request.path).lexically_normal();
@@ -1583,13 +1550,20 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                 return kExitInputError;
             }
         }
+        const std::string base = output::path_stem(output_base ? *output_base : netlist_file);
+        output::OutputPaths paths(netlist_file, raw_output_file, raw_binary_output_file,
+                                  asked.result ? std::optional(asked.result->path()) : std::nullopt);
+        paths.add("--osdi", osdi);
+        for (const auto& reading : parse_result.config.control_sweeps.before_reset) {
+            paths.check_sweep(*reading.config, base, wav_output_file, step_name, step_values);
+        }
+        paths.check_sweep(parse_result.config, base, wav_output_file, step_name, step_values);
         bool first_step = true;
         const auto begun_files = std::make_shared<std::map<std::filesystem::path, std::size_t>>();
         for (const auto& step_value : step_values) {
-            std::string step_suffix;
+            const std::string step_suffix = output::step_tag(step_name, step_value);
             if (step_value) {
-                const std::string value = sweep_label(*step_value);
-                step_suffix = "_" + step_name + "_" + value;
+                const std::string value = output::sweep_label(*step_value);
                 std::cout << "\n=== Step " << step_name << " = " << value << " ===\n";
                 spdlog::info("Running the analyses for {} = {}", step_name, value);
                 analysing = false;
@@ -1702,14 +1676,14 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                         run_config.temp_sweep.enabled = false;
                     }
                     if (several_temperatures) {
-                        const std::string celsius = sweep_label(*temperature, 273.15);
-                        suffix += "_" + celsius + "C";
+                        const std::string celsius = output::sweep_label(*temperature, 273.15);
+                        suffix += output::temperature_tag(*temperature);
                         spdlog::info("Running the analyses at {} °C", celsius);
                         std::cout << "\n=== Temperature " << celsius << " °C ===\n";
                     }
                     if (asked.result || control) {
                         const auto step = step_value ? std::optional(std::pair(step_name, *step_value)) : std::nullopt;
-                        const auto temp = several_temperatures ? std::optional(std::stod(sweep_label(*temperature, 273.15))) : std::nullopt;
+                        const auto temp = several_temperatures ? std::optional(std::stod(output::sweep_label(*temperature, 273.15))) : std::nullopt;
                         if (asked.result) asked.result->at(step, temp);
                         if (control) control->at(step, temp);
                     }
@@ -1717,17 +1691,12 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     // netlist path without the extension of its last component
                     // and the Touchstone file <base>.s2p for two ports;
                     // that of .DISTO is <base>_disto.csv
-                    const std::string base = path_stem(output_base ? *output_base : netlist_file);
-                    const std::string ac_csv = *with_suffix(base + "_ac.csv", suffix);
-                    if (osdi && config.ac_requested) {
-                        std::error_code error;
-                        if (std::filesystem::equivalent(*osdi, ac_csv, error)) {
-                            throw std::invalid_argument("AC output would overwrite the --osdi library");
-                        }
-                    }
-                    const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
+                    // Reading a step again can change the active analyses and temperatures.
+                    paths.check_run(config, base, wav_output_file, suffix);
+                    const std::string ac_csv = *output::with_suffix(base + "_ac.csv", suffix);
+                    const std::string disto_csv = *output::with_suffix(base + "_disto.csv", suffix);
                     const OutputFiles files{netlist_file, std::nullopt, ac_csv, disto_csv, base + suffix, suffix,
-                                            raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),
+                                            raw_output_file, raw_binary_output_file, output::with_suffix(wav_output_file, suffix),
                                             asked.wav_sample_rate, asked.wav_bits_per_sample, begun_files, asked.result, asked.hdf5};
                     if (files.hdf5 && files.wav) files.hdf5->check_other_path(*files.wav);
                     if (reading == 0) write_text_files(first_files, files);
@@ -1739,7 +1708,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     }
                     if (files.hdf5) {
                         const auto step = step_value ? std::optional(std::pair(step_name, *step_value)) : std::nullopt;
-                        files.hdf5->begin_run(std::stod(sweep_label(run_config.temperature, 273.15)), step);
+                        files.hdf5->begin_run(std::stod(output::sweep_label(run_config.temperature, 273.15)), step);
                     }
                     const int code = run_analyses(again.circuit ? *again.circuit : *circuit, run_config,
                                                   again.config ? again.config->control_sweeps : control_sweeps,
@@ -1752,7 +1721,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     if (step_value) request.parameters[step_name] = *step_value;
                     int failure = 0;
                     if (monte_carlo) {
-                        const auto csv = *with_suffix(base + "_mc.csv", suffix);
+                        const auto csv = *output::with_suffix(base + "_mc.csv", suffix);
                         if (files.hdf5) files.hdf5->check_other_path(csv);
                         failure = run_monte_carlo(request, config.monte_carlo, csv);
                     }
@@ -1954,6 +1923,8 @@ int main(int argc, char* argv[]) {
                 }
             }
         }
+        // In particular --result is opened before the netlist is read.
+        output::OutputPaths(netlist_file, raw_output_file, raw_binary_output_file, result_file);
         if (hdf5_path) {
             if (controlled) throw std::invalid_argument("--hdf5-out is unavailable with --control");
             archive = output::open_hdf5(*hdf5_path);
@@ -1975,7 +1946,7 @@ int main(int argc, char* argv[]) {
 
     spdlog::info("Loading netlist: {}", netlist_file);
     if (output_base) {
-        spdlog::info("CSV and Touchstone base: {}", path_stem(*output_base));
+        spdlog::info("CSV and Touchstone base: {}", output::path_stem(*output_base));
         if (!raw_output_file && !raw_binary_output_file &&
             output::lower_case(std::filesystem::path(*output_base).extension().string()) == ".ssf") {
             spdlog::warn("SSF output has been removed. Use --raw-binary-out <file> for waveforms. "
