@@ -1,11 +1,35 @@
-# Driven periodic steady state in C++
+# Driven periodic steady state
 
 [日本語](PERIODIC_ANALYSIS.ja.md) · [Specification](spec/PSS.md) · [Source](../src/solvers/periodic_solver.cpp)
 
 Use `PeriodicSolver` to find the waveform of a driven circuit after its initial
-transient has died away. Specify the period and time step in seconds. The C++
-interface is available in `kirimaspice_lib`. The command line does not yet run
-a `.PSS` directive.
+transient has died away. Run it from the command line or use the C++ interface in `kirimaspice_lib`.
+
+## Save one period from the command line
+
+Run the [RC example](../examples/periodic_rc.sp).
+
+```sh
+build/kirimaspice examples/periodic_rc.sp --raw-out rc.raw --raw-binary-out rc-bin.raw
+```
+
+```spice
+.param period=100u step=1u
+.save v(out)
+.pss {period} {step}
+```
+
+In `.PSS <period> <step> [MAXITER=n]`, give the period first and both times
+in seconds. The default allows 12 corrections. Set the limit to 0 to test
+the initial guess without correcting it. Each file holds one plot named
+`Periodic Steady-State Analysis`. At 0, 50 and 100 µs expect about 0.487509,
+0.512491 and 0.487509 V at the output. For an inductor use `.SAVE i(L1)`.
+
+Use one temperature and only the `.PSS` analysis. Sweeps, `.CONTROL`,
+`.MEASURE`, `.FOUR`, `.PRINT`, WAV and live control are unsupported. Check
+the exit code before reading the file. Invalid input or unsupported circuits
+return 2. Integration failure or an exhausted correction limit returns 1.
+Failure writes no waveform and an older file may still be present.
 
 ## A square wave and a capacitor
 
@@ -84,4 +108,4 @@ On macOS arm64 with Apple Clang 21 on 2026-12-30 the results were as follows.
 
 The run took 3 corrections, 81 period evaluations, 81,405 accepted steps and
 93,178 transient iterations in about 0.30 s. Run the checks with
-`ctest --test-dir build -R DrivenPeriodic --output-on-failure`.
+`ctest --test-dir build -R 'DrivenPeriodic|cli_pss' --output-on-failure`.

@@ -187,7 +187,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 小信号のひずみ（`.DISTO`） | あり | あり | 未確認 | 未確認 | 未確認 | あり | あり |
 | 過渡解析の高調波とスペクトル | `.FOUR`。`.control` ブロックの [`fourier` と `fft`](docs/FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | `.FOUR`。`.control` スクリプトの `fourier` と `fft` | `.FOUR`、`.FFT` | `.FOUR` とビューアの FFT | `.FOUR` とビューアの FFT | `.FOUR` と対話コマンド `fourier` | `.FOUR` |
 | S パラメータ解析 | `.SP`（雑音パラメータは計算しない） | `.SP`（雑音解析も指定可） | `.LIN` | `.NET` | `.NET` | 未確認 | 未確認 |
-| 周期定常解析（PSS） | 未対応（[周期が既知の外部駆動回路から対応予定](docs/notes/status-plan.ja.md#pss)） | `.PSS`（自励回路向けの実験的なシューティング法） | ハーモニックバランス（`.HB`） | 未確認 | 未確認 | 未確認 | 未確認 |
+| 周期定常解析（PSS） | [`.PSS` と C++ API](docs/PERIODIC_ANALYSIS.ja.md)（周期が既知の駆動回路） | `.PSS`（自励回路向けの実験的なシューティング法） | ハーモニックバランス（`.HB`） | 未確認 | 未確認 | 未確認 | 未確認 |
 | パラメータのスイープ | `.STEP PARAM`（1 行だけ）、`.DC PARAM`、`.control` の繰り返し | `.control` のスクリプトで繰り返す | `.STEP` | `.STEP` | `.STEP` | ループ内で `alter` | 未確認 |
 | 温度のスイープ | `.TEMP` に複数の値、`.DC TEMP` | `.DC TEMP` | `.STEP TEMP`、`.DC TEMP` | `.TEMP`、`.STEP TEMP` | あり | 未確認 | `.TEMP` |
 | モンテカルロ | [`.MC`](docs/FAQ.ja.md#モンテカルロ解析はどうすればできますか) | `.control` のスクリプトで繰り返す | `.SAMPLING` | `.STEP` と `mc()` | `.STEP` と `Random()` または `Gauss()` | 未確認 | 未確認 |

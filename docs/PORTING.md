@@ -86,7 +86,8 @@ programs and means another device.
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | Run, within the limits of the checklist below |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | Read as in ngspice, with the same checklist |
 | `.CONTROL` | Analyses in the order of the commands, `alter`, `altermod`, `alterparam`, `reset`, `option`, `set`, `define`, `compose`, `save`, `let`, `print`, `display`, `meas`, `echo`, `wrdata`, `write`, `load`, `linearize`, `fft`, `psd`, `spec`, `fourier`, `setplot`, `setscale`, `destroy`, conditions, loops and `goto`; the others are named in a message ([below](#run-it)) |
-| `.PSS .PLOT .CSPARAM .WIDTH` | Ignored with a warning |
+| `.PSS` | Use the [known-period syntax](PERIODIC_ANALYSIS.md) for driven circuits only |
+| `.PLOT .CSPARAM .WIDTH` | Ignored with a warning |
 | `.STEP`, `.MC`, `.WCASE`, `.OPTIMIZE`, a list on `.TEMP` | Only here; ngspice uses a loop in `.control` |
 
 ## Run it

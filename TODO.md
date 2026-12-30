@@ -198,9 +198,8 @@ Small items with a direct effect on netlists written for ngspice.
   source in the call by a source's name, which `.NOISE` uses.
 - [x] **A gradient for `LD_SLSQP`** (S): central differences of the
   objective, and a search in parameters scaled to their bounds.
-- [ ] **Periodic steady-state analysis (PSS)** (L). Start with driven circuits of known period.
-  Evaluate shooting against an analytic RC solution and a buck converter transient
-  as described in the [development plan](docs/notes/status-plan.md#pss).
+- [x] **Periodic steady-state analysis (PSS)** (L). [`.PSS` and C++ API](docs/PERIODIC_ANALYSIS.md) for driven circuits
+  with known period. Verified against analytic RC and RL solutions and a buck converter transient in addition to checking both raw formats.
 
 ## 3. Test quality
 

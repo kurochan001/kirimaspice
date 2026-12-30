@@ -5,7 +5,7 @@
 **Proposal · 2026-12-29** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
 The English version takes precedence if the two versions differ.
 
-The [README status chart](../../README.md#status) shows **144 of 146 tasks complete, with two open**.
+The [README status chart](../../README.md#status) shows **145 of 146 tasks complete, with one open**.
 Address issues affecting existing analyses first. Separate measurements from structural changes before adding features.
 The [Verilog-A support plan through OSDI](verilog-a-osdi-plan.md) is tracked separately.
 Its two entries below show scheduling only. Neither changes the number of open Status items.
@@ -17,16 +17,16 @@ Its two entries below show scheduling only. Neither changes the number of open S
 | 3 | [Transient performance](#performance) | Done. The prototype missed the timing criteria. | 3 |
 | 4 | [Large files](#files) | Done. All five files were split. | 2 |
 | 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 through the first voltage divider | 2 |
-| 6 | [Periodic steady-state analysis (PSS)](#pss) | Initial scope, period input and convergence criteria | 1 |
+| 6 | [Periodic steady-state analysis (PSS)](#pss) | Done. Known drive period and verified waveform output. | 1 |
 | 7 | [HDF5 output](#hdf5) | Proposed format, build options and verification | 0 |
 | 8 | [Extend OSDI support](#osdi-more) (separate) | M4–M7 accuracy by analysis and state restoration | 0 |
 
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
 
-**Sequence.** The first four tasks are complete. Use DC to assess external model support
-before moving to PSS. The first PSS release can be checked with built-in devices and binary raw
-independently of OSDI and HDF5. Include the [validation plan](../VALIDATION_PLAN.md) checks for
+**Sequence.** The first four tasks and PSS are complete. While the OSDI compiler is
+pending, we verified PSS with built-in devices. The HDF5 decision is the remaining
+item in the status chart. Include the [validation plan](../VALIDATION_PLAN.md) checks for
 reference comparisons and state restoration after failures in each applicable task.
 
 **Recheck at `c6309599`.** All 502 timestamps and values matched for omitted and explicit fixed stepping.
@@ -171,26 +171,18 @@ verify the diode DC sweep and pass regression tests with the module disabled.
 
 ## 6. Add periodic steady-state analysis (PSS)
 
-**Library available.** The [C++ interface](../PERIODIC_ANALYSIS.md) implements driven shooting
-and the [initial specification](../spec/PSS.md). RC, RL, failure handling and the buck converter
-have regression tests. The netlist directive `.PSS` and command-line waveform output remain open.
+**First version complete.** [`.PSS` and the C++ interface](../PERIODIC_ANALYSIS.md)
+implement [driven shooting](../spec/PSS.md) with a known period. After correcting the
+initial state, advance one more period from the endpoint and check all components.
 
-1. **Driven analysis.** Propose syntax, period input, supported devices, waveform output and iteration limits.
-   Define the state passed between periods, including capacitor voltages, inductor currents and internal device
-   states. Compare states at the same phase. Specify absolute and relative tolerances for voltages and currents.
-2. **Convergence and speed.** Evaluate Newton corrections to reduce the difference between the final and initial
-   states. Distinguish these corrections from Newton iterations within each transient step.
-   Record iteration counts, transient step counts and elapsed time.
-
-**Proposed completion criteria.** After approval of the specification and expected values, verify the following.
-
-- Compare an RC circuit driven by a square wave with the analytic charging and discharging solution.
-  Advance the computed state for one more period and check that every state returns within tolerance.
-- For the [buck converter](../../examples/buck_converter.sp) at 100 kHz (10 µs period), establish periodic
-  operation in a long `.TRAN` run. Compare mean output voltage and peak-to-peak inductor current over one
-  period starting at the same phase in both analyses.
-- Report invalid periods, unsupported devices and iteration limits separately. Never present an unconverged
-  waveform as a periodic solution. Preserve existing `.TRAN` results and provide manuals and examples in both languages.
+1. Checked the RC voltage and RL current against the backward Euler recurrence.
+   Both raw formats passed at all 101 points of the 100 µs period used in the
+   [example](../../examples/periodic_rc.sp).
+2. Compared mean voltage and peak-to-peak inductor current in the
+   [buck converter](../../examples/buck_converter.sp) with the 200th transient period at
+   the same phase. The [measurements](../PERIODIC_ANALYSIS.md) include corrections,
+   periods evaluated, steps, iterations and elapsed time. Invalid input, unsupported
+   circuits, integration failure and exhausted corrections produce no waveform.
 
 **Possible follow-ups.** Consider the following in order after evaluating the first release.
 These extensions are outside its completion criteria and the current task count.

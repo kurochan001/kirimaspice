@@ -201,7 +201,7 @@ model name does not guarantee the same defaults or results.
 | Small-signal distortion (`.DISTO`) | Yes | Yes | Not confirmed | Not confirmed | Not confirmed | Yes | Yes |
 | Harmonics and spectrum of a transient | `.FOUR`; [`fourier` and `fft`](docs/FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) in a `.control` block | `.FOUR`; `fourier` and `fft` in a `.control` script | `.FOUR`, `.FFT` | `.FOUR` and viewer FFT | `.FOUR` and viewer FFT | `.FOUR` and interactive `fourier` | `.FOUR` |
 | S-parameter analysis | `.SP` (no noise parameters) | `.SP` with optional noise analysis | `.LIN` | `.NET` | `.NET` | Not confirmed | Not confirmed |
-| Periodic steady state (PSS) | No ([planned first for driven circuits with a known period](docs/notes/status-plan.md#pss)) | `.PSS` (experimental shooting method for autonomous circuits) | Harmonic balance (`.HB`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| Periodic steady state (PSS) | [`.PSS` and C++ API](docs/PERIODIC_ANALYSIS.md) for driven circuits of known period | `.PSS` (experimental shooting method for autonomous circuits) | Harmonic balance (`.HB`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Parameter sweep | `.STEP PARAM`, one line; `.DC PARAM`; loop in a `.control` block | Loop in a `.control` script | `.STEP` | `.STEP` | `.STEP` | `alter` in a loop | Not confirmed |
 | Temperature sweep | `.TEMP` with a list, `.DC TEMP` | `.DC TEMP` | `.STEP TEMP`, `.DC TEMP` | `.TEMP`, `.STEP TEMP` | Yes | Not confirmed | `.TEMP` |
 | Monte Carlo | [`.MC`](docs/FAQ.md#how-do-i-run-a-monte-carlo-analysis) | Loop in a `.control` script | `.SAMPLING` | `.STEP` with `mc()` | `.STEP` with `Random()` or `Gauss()` | Not confirmed | Not confirmed |

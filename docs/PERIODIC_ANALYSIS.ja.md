@@ -1,10 +1,34 @@
-# C++ で周期駆動回路の定常解を求める
+# 周期駆動回路の定常解を求める
 
 [English](PERIODIC_ANALYSIS.md) · [仕様](spec/PSS.ja.md) · [実装](../src/solvers/periodic_solver.cpp)
 
 `PeriodicSolver` は、周期的に駆動する回路の初期過渡が収まった後の波形を求めます。
-周期と刻みは秒で指定します。`kirimaspice_lib` の C++ API で利用できます。
-コマンドラインではまだ `.PSS` 指令を実行できません。
+コマンドラインと `kirimaspice_lib` の C++ API で利用できます。
+
+## コマンドラインで 1 周期を保存する
+
+[RC 回路の例](../examples/periodic_rc.sp)を実行します。
+
+```sh
+build/kirimaspice examples/periodic_rc.sp --raw-out rc.raw --raw-binary-out rc-bin.raw
+```
+
+```spice
+.param period=100u step=1u
+.save v(out)
+.pss {period} {step}
+```
+
+`.PSS <周期> <刻み> [MAXITER=n]` の時間は秒単位です。周期を先に書きます。
+補正上限の既定は 12 回です。0 なら初期推定値を補正せずに判定します。
+この例では両方のファイルに `Periodic Steady-State Analysis` が 1 つずつ入り、
+0、50、100 µs で V(out) は順に約 0.487509、0.512491、0.487509 V です。
+`.SAVE` でインダクタ電流を選ぶには `i(L1)` と書きます。
+
+温度は 1 点とし、解析は `.PSS` のみを指定します。掃引、`.CONTROL`、`.MEASURE`、
+`.FOUR`、`.PRINT`、WAV、実行中の制御は使えません。入力の誤りや未対応の回路は終了コード 2、
+積分の失敗や補正上限への到達は 1 です。失敗時は波形を書きません。
+同名の古いファイルを誤って読まないように終了コードを確認してください。
 
 ## 矩形波とキャパシタ
 
@@ -71,4 +95,4 @@ V(out) を時間積分して平均値を求め、L1 の電流の最大値と最�
 | L1 の電流の最大値と最小値の差 | 0.637166 A | 0.637241 A | 0.5% |
 
 補正 3 回、周期評価 81 回、受け入れた刻み 81,405 回、過渡解析の反復 93,178 回で約 0.30 秒でした。
-`ctest --test-dir build -R DrivenPeriodic --output-on-failure` で検証できます。
+`ctest --test-dir build -R 'DrivenPeriodic|cli_pss' --output-on-failure` で検証できます。

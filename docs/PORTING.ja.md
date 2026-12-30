@@ -77,7 +77,8 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `.OP .DC .AC .TRAN .TF .PZ .SENS .NOISE .DISTO .SP .FOUR .MEAS .PRINT .SAVE .PROBE` | 実行する。制限は下の確認項目 |
 | `.MODEL .SUBCKT .PARAM .FUNC .INCLUDE .LIB .IF .GLOBAL .IC .NODESET .OPTIONS .TEMP` | ngspice と同じように読む。制限は同じ確認項目 |
 | `.CONTROL` | コマンドの順の解析、`alter`、`altermod`、`alterparam`、`reset`、`option`、`set`、`define`、`compose`、`save`、`let`、`print`、`display`、`meas`、`echo`、`wrdata`、`write`、`load`、`linearize`、`fft`、`psd`、`spec`、`fourier`、`setplot`、`setscale`、`destroy`、条件、繰り返し、`goto`。ほかのコマンドはメッセージで名指しする（[下の表](#実行する)） |
-| `.PSS .PLOT .CSPARAM .WIDTH` | 警告を出して無視する |
+| `.PSS` | [周期を指定する専用構文](PERIODIC_ANALYSIS.ja.md)。自励発振は対象外 |
+| `.PLOT .CSPARAM .WIDTH` | 警告を出して無視する |
 | `.STEP`、`.MC`、`.WCASE`、`.OPTIMIZE`、値を並べた `.TEMP` | ここだけのもの。ngspice では `.control` の中で繰り返す |
 
 ## 実行する

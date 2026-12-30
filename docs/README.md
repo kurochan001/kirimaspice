@@ -86,7 +86,7 @@ Earlier measurements retain the version or commit used for the run.
 
 The documents under [spec/](spec/) are decisions; each gives its status.
 
-- [Driven periodic steady state in C++](PERIODIC_ANALYSIS.md) includes an RC example and a [specification](spec/PSS.md).
+- [Driven periodic steady state](PERIODIC_ANALYSIS.md) includes command-line and C++ RC examples and a [specification](spec/PSS.md).
 - [SCR and TRIAC operating regions](spec/THYRISTOR.md) covers breakover, holding and latch history.
 - [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md): where SPICE dialects
   differ, the rules in which kirimaspice follows ngspice. Rules 1–5 were

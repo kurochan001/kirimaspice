@@ -60,7 +60,7 @@ says which.
 | `-h`, `--help` | print the usage and exit with 0 |
 | `--version` | print `kirimaspice <version>` and exit with 0 |
 | `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
-| `--raw-out <file>` | write operating point, DC sweep, transient and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
+| `--raw-out <file>` | write operating point, DC sweep, transient, periodic steady-state and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
 | `--raw-binary-out <file>` | the same as a binary SPICE3 raw file |
 | `--wav-out <file>` | write the transient result as a WAV file |
 | `--wav-sample-rate <Hz>` | WAV sample rate (default 44100) |
@@ -2208,6 +2208,7 @@ parser stores it, but the program does not use it (the library can).
 | --- | --- | --- |
 | `.OP` | `.OP` | used: operating point (see [below](#how-the-program-chooses-analyses)), with the [operating values](#operating-values-of-transistors-and-diodes) of the transistors and diodes |
 | `.DC` | `.DC <src> <start> <stop> <step> [<src2> <start2> <stop2> <step2>]`; `.DC DEC\|OCT <src> <start> <stop> <points>`; `.DC <src> LIST <value> ...` | used; `<src>` is a voltage or current source, a resistor (the resistance as on its line), `TEMP`, the temperature of the circuit in °C, or `PARAM <name>`, a global parameter ([sweeps of `.DC`](#sweeps-of-dc)), and is swept for each value of `<src2>`; as in SPICE, each point starts from the solution of the one before it, and each inner sweep anew; a zero step is an error; so is a sweep of more than 4 294 967 295 values, as with `.STEP`; so is a line with values behind the second sweep, or with a sweep that lacks some (fewer than four values and none of the words above: skipped with a warning; ngspice-47 ignores a ninth value) |
+| `.PSS` | `.PSS <period> <step> [MAXITER=n]` | [Driven periodic steady state](PERIODIC_ANALYSIS.md) as the only analysis. Give both times in seconds. The default allows 12 corrections. Saves one verified period. |
 | `.TRAN` | `.TRAN <tstep> <tstop> [<tstart> [<tmax>]] [UIC]`, or `.TRAN <tstop>` as in LTspice; without a `tstep`, or with one of 0, it is `tstop`/1000 | used; the program steps by `tstep`, or by `tmax` when it is shorter (with `.OPTIONS ADAPTIVE_STEP=1`, by steps chosen from the truncation error, up to `tmax`), and onto every breakpoint of a source (the corners of `PULSE` and `PWL`, the delays of `SIN` and `EXP`); as in SPICE, the simulation runs from 0 and keeps the points from `tstart` on, with a point on `tstart`; `tstart` must be less than `tstop`, a `tmax` of 0 is not given, and a negative `tmax` is an error |
 | `.AC` | `.AC DEC\|OCT\|LIN <n> <fstart> <fstop>` | used; `DEC`, `OCT`: from `<fstart>` up by a fixed ratio while at most `<fstop>` + ratio × `<fstop>` × `RELTOL`, as ngspice-47: `OCT` by 2<sup>1/n</sup>; `DEC` by 10<sup>1/n</sup> when `<fstop>` is less than a decade above `<fstart>` (`.AC DEC 3 10 50` gives 10, 21.54, 46.42 Hz), and otherwise by the ratio that reaches `<fstop>` in floor(`<n>` × the number of decades) steps (`.AC DEC 2 1 50` gives 1, 3.684, 13.57, 50 Hz); `LIN`: `<n>` points in all, both ends included ([known issues](../KNOWN_ISSUES.md#analyses)); `<n>` is a whole number of at least 1, and another is an error |
 | `.TEMP` | `.TEMP <t1> [<t2> ...]` (°C) | used; one value is `.OPTIONS TEMP=<t1>` (as in ngspice-47, which takes one value only); with several, every analysis runs at each value (see [below](#how-the-program-chooses-analyses)) |
@@ -2512,6 +2513,7 @@ function, sensitivity, transient, AC, S-parameters, distortion, noise. What each
 | poles and zeros | the DC transfer gain and the requested roots | — | — | — |
 | transfer function | the gain, and the input and output resistances | — | — | — |
 | sensitivity | DC output and parameter derivatives, or complex AC derivatives per parameter and frequency | — | — | — |
+| periodic steady state | points, corrections, periods evaluated, steps, iterations, residual ratio and elapsed time | yes | — | — |
 | transient | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures of `.MEASURE TRAN` | yes | yes | — |
 | AC | the table of `.PRINT AC`, then the measures of `.MEASURE AC` | — | — | always, named after `-o` or the netlist |
 | S-parameters | — (the results are in the [Touchstone file](#touchstone-sp)) | — | — | — |
@@ -3229,6 +3231,7 @@ and `Variables`, followed by `Values`.
 | --- | --- | --- |
 | operating point | `DC Operating Point` | `v(<node>)`, then `i(<source>)` and the other [currents](#output-signals) the netlist names |
 | DC sweep | `DC Sweep` or, with two sources, `DC Sweep (2D)` | the swept source(s) (type `sweep`), `v(<node>)`, `i(<source>)` |
+| periodic steady state | `Periodic Steady-State Analysis` | `time`, voltages and currents for one period |
 | transient | `Transient Analysis` | `time`, `v(<node>)`, `i(<source>)` |
 | noise | `Noise Spectral Density Curves` | `frequency`, `onoise_spectrum`, `inoise_spectrum` |
 | | `Integrated Noise` | `v(onoise_total)` and `v(inoise_total)`, or `i(inoise_total)` for a current source as the input |
