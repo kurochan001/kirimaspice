@@ -91,7 +91,7 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 | 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | macOS arm64 で M0〜M3 の分圧回路の 1.65 V とダイオードの DC 掃引を検証済み。 |
 | 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | 周期が既知の外部駆動回路で、1周期の始点と終点の状態が一致する解を求める。 |
 | 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | [任意のアーカイブ出力](docs/notes/hdf5-output.ja.md)で波形を倍精度で保存し、必要な区間を読み出す。 |
-| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | macOS arm64 で AC・過渡解析と混在解析での状態復元を検証済み。BSIM-CMG 112.1.0 の DC・AC・過渡解析で ngspice 47 と照合済み。次はノイズ。 |
+| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | macOS arm64 で AC・過渡解析と混在解析での状態復元を検証済み。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルで ngspice 47 と照合済み。 |
 
 ## 扱えるもの
 
@@ -206,7 +206,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | レベル 1 と 3、BSIM3v3.3、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | レベル 1〜3、BSIM3、BSIM4、BSIMSOI、EKV（IV の資料） | MOS3、BSIM3（利用例） | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
 | FinFET | 簡略なモデル（`LEVEL=12`） | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
-| Verilog-A のモデル | 実験用の [OSDI 0.5](docs/notes/verilog-a-osdi-plan.ja.md#run) で動作点・DC・AC・過渡解析に対応 | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
+| Verilog-A のモデル | 実験用の [OSDI 0.5](docs/notes/verilog-a-osdi-plan.ja.md#run) で動作点・DC・AC・過渡・ノイズ解析に対応 | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
 | パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS（`LEVEL=18`） | VDMOS、IGBT | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
 | 素子の自己発熱（例） | ダイオードと VDMOS の [`THERMAL`](docs/REFERENCE_MANUAL.ja.md#パワー素子の自己発熱) | ダイオード、VDMOS、VBIC | MEXTRAM（`LEVEL=505`） | 未確認 | 未確認 | 未確認 | 未確認 |
 | バイポーラ | Gummel–Poon | Gummel–Poon、VBIC、HICUM | Spice3 のモデル、VBIC、HICUM、FBH | 修正 Gummel–Poon、VBIC | 未確認 | Gummel–Poon | 修正 Gummel–Poon |

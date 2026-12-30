@@ -19,7 +19,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 | 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 verified on macOS arm64 | 2 |
 | 6 | [Periodic steady-state analysis (PSS)](#pss) | Done. Known drive period and verified waveform output. | 1 |
 | 7 | [HDF5 output](#hdf5) | Done. Optional waveform archives, disabled by default. | 0 |
-| 8 | [Extend OSDI support](#osdi-more) (separate) | M4–M7 accuracy by analysis and state restoration | 0 |
+| 8 | [Extend OSDI support](#osdi-more) (separate) | M4–M7 verified on macOS arm64 | 0 |
 
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
@@ -202,8 +202,7 @@ protection of existing files.
 
 [M4 and M5](verilog-a-osdi-plan.md) passed the AC gain, transient and step rejection tests on macOS arm64.
 M6 reproduced the continuous run bit for bit after rollback in fixed-step C++ sessions with charge models.
-M7 passed DC, AC and transient comparisons for BSIM-CMG 112.1.0 with ngspice 47.
-Record results separately for each analysis, including noise.
+M7 passed DC, AC, transient and noise spectrum comparisons for BSIM-CMG 112.1.0 with ngspice 47.
 
 ## Record completion
 

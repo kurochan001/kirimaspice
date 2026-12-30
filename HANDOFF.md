@@ -124,7 +124,7 @@
 
 | 順 | 項目 | 状態 |
 | --- | --- | --- |
-| 1 | OSDI の単独試験と DC 解析 | [開発計画](docs/notes/status-plan.ja.md#osdi-dc)に沿って M0 を完了。次は外部コンパイラーで作ったモデルの検証。 |
+| 1 | OSDI の単独試験と各解析 | [M0～M7](docs/notes/verilog-a-osdi-plan.ja.md) を macOS arm64 で検証。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルで ngspice 47 と照合。Linux での動作は未確認。 |
 | 2 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、周期定常解析、雑音 |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。

@@ -2,9 +2,9 @@
 
 [日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
 
-**Development plan · 2026-12-30 · M0–M6 on macOS arm64**
+**Development plan · 2026-12-30 · M0–M7 on macOS arm64**
 The English version takes precedence if the two versions differ.
-The optional module can use externally compiled models for operating points, DC sweeps, AC and transient analysis.
+The optional module can use externally compiled models for operating points, DC sweeps, AC, transient and noise analysis.
 Track progress separately from the [existing development plan](status-plan.md).
 
 The first test replaces one resistor in the [voltage divider](../../examples/test_simple_divider.sp)
@@ -99,7 +99,11 @@ and built-in limit callbacks are unsupported. With
 AddressSanitizer on both host and test libraries on macOS, unloading and loading
 different fixtures triggered duplicate-global reports. The instrumented host
 passed with ordinary libraries. Instrumenting both also passed when keeping the
-fixtures loaded throughout each test.
+fixtures loaded throughout each test. Apple Clang 21.0.0 also reported a
+bounds error in a separate loader with two arrays of different sizes
+when a second image reused the first one's address. With Homebrew Clang
+23.1.4, all three standalone tests passed ten consecutive runs with
+`-fsanitize=address,undefined` on both host and test libraries.
 
 <a id="run"></a>
 
@@ -135,7 +139,7 @@ aborted the analysis. Stop and finish requests ended it after convergence.
 
 Start with `.OP` and single independent-source `.DC` sweeps. Use one
 library, all terminals, and finite real scalar settings. Unsupported analyses
-and `.CONTROL` are rejected. Noise remains to be verified.
+and `.CONTROL` are rejected. See M4–M7 for other supported analyses.
 
 ### M4. Check small-signal gain
 
@@ -222,7 +226,35 @@ No point exceeded tolerance against ngspice 47.
 
 These are host comparisons for one configuration. They do not establish
 accuracy against measurements, foundry parameters or other model options.
-Noise is a separate check.
+
+### M7. Check the noise spectrum
+
+Compile the original [noise models](../../modules/osdi/tests/noise.va)
+and use the earlier libraries to run the full circuit checks.
+
+```sh
+openvaf-r -o build/external/noise.osdi modules/osdi/tests/noise.va
+python3 -B tests/scripts/test_cli_osdi.py --binary build/external/kirimaspice \
+    --library build/external/devices.osdi --series build/external/internal.osdi \
+    --noise build/external/noise.osdi
+```
+
+The [noise checks](../spec/OSDI.md) use independent current sources.
+They cover white and 1/f noise at 25 frequencies from 1 Hz to 1 MHz,
+two temperatures, both pin orders and a single terminal referenced to
+ground. All samples met the analytic tolerances. To list contributions,
+append `1` to the noise sweep. For N1, `onoise_n1_osdi0` denotes its
+first source, `onoise_n1_osdi1` its second and `onoise_n1` their combined
+density. The index distinguishes repeated or missing labels. Integrate
+[power per source](../spec/NOISE.md) to obtain band totals.
+
+The BSIM-CMG comparison above also checks the common-source noise spectrum
+over this band with ngspice 47. At 1 MHz the largest output and input
+differences were within 6.76e-16 and 9.32e-15 V/√Hz respectively. All
+25 points passed. The integrated input totals differed by about 0.00025%
+(64.76036 versus 64.76053 µV). See the [known difference](../../KNOWN_ISSUES.md)
+when gain varies with frequency. Table-based spectra, explicit source
+correlations and model settings outside these tests remain unverified.
 
 | Milestone | Work | Acceptance tests |
 | --- | --- | --- |

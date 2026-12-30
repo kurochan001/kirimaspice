@@ -2,8 +2,8 @@
 
 [English](verilog-a-osdi-plan.md) · [プロジェクト](../../README.ja.md) · [文書の案内](../README.ja.md)
 
-**開発計画 · 2026-12-30 · macOS arm64 で M0～M6 を検証**　日英で異なる場合は英語版を優先します。
-任意のモジュールを有効にすると、外部でコンパイルしたモデルで動作点解析、直流掃引、AC 解析、過渡解析ができます。
+**開発計画 · 2026-12-30 · macOS arm64 で M0～M7 を検証**　日英で異なる場合は英語版を優先します。
+任意のモジュールを有効にすると、外部でコンパイルしたモデルで動作点解析、直流掃引、AC 解析、過渡解析、ノイズ解析ができます。
 [既存の開発計画](status-plan.ja.md)とは別に進捗を管理します。
 
 最初の試験では、[分圧回路](../../examples/test_simple_divider.sp)の抵抗を一つだけ Verilog-A で書いた抵抗に替え、
@@ -92,6 +92,9 @@ build/osdi/tests/test_osdi_equations "$PWD/build/osdi/devices.osdi"
 組み込みの制限関数には未対応です。macOS でホストと試験用ライブラリの両方に
 AddressSanitizer を適用すると、ライブラリの入れ替え時に大域変数の重複が報告されました。
 ホストだけに適用した場合と、両方に適用して各試験中にライブラリを開いたままにした場合は合格しました。
+Apple Clang 21.0.0 では別の小さな読み込みプログラムでも、長さが異なる配列のアドレスを
+次のライブラリが再利用したときに範囲外アクセスの報告がありました。
+Homebrew Clang 23.1.4 では両方に `-fsanitize=address,undefined` を指定し、単独試験 3 件が 10 回連続で合格しました。
 
 <a id="run"></a>
 
@@ -124,7 +127,7 @@ python3 -B tests/scripts/test_cli_osdi.py --binary build/external/kirimaspice \
 
 最初の対象は `.OP` と独立電源 1 つの `.DC` です。ライブラリは 1 つ、全端子を接続し、
 パラメーターは有限の実数スカラーで指定します。未対応の解析や `.CONTROL` は拒否します。
-ノイズは未検証です。
+他の対応解析は M4～M7 に記載しています。
 
 ### M4　小信号利得の確認
 
@@ -201,7 +204,34 @@ macOS arm64 の OpenVAF-Reloaded が出力したモジュールは `bsimcmg_va`�
 | 過渡、台形則、5 ps 刻み | 2,001 | 5 ps で 7.66e-8 V、7.66e-11 A 以内。参照側の最大刻みは 5 ps で、2,008 点を線形補間 |
 
 一つの設定でホスト間の差を検証した結果です。実測への適合性やファウンドリのパラメーター、
-別のモデル設定での精度は未検証です。ノイズは個別に確認します。
+別のモデル設定での精度は未検証です。
+
+### M7　雑音スペクトルの確認
+
+独自の[雑音モデル](../../modules/osdi/tests/noise.va)をコンパイルし、
+先ほどのライブラリと合わせて回路試験を実行します。
+
+```sh
+openvaf-r -o build/external/noise.osdi modules/osdi/tests/noise.va
+python3 -B tests/scripts/test_cli_osdi.py --binary build/external/kirimaspice \
+    --library build/external/devices.osdi --series build/external/internal.osdi \
+    --noise build/external/noise.osdi
+```
+
+[試験](../spec/OSDI.ja.md)では独立な電流源を使います。白色雑音と 1/f 雑音を
+1 Hz～1 MHz の 25 点、温度 2 条件、両端子の向きを入れ替えて検証しました。
+接地基準の 1 端子モデルも含めて全点が理論式との許容誤差内でした。
+雑音源別の値を出すには掃引指定の末尾に `1` を付けます。N1 の第 1 雑音源は
+`onoise_n1_osdi0`、第 2 雑音源は `onoise_n1_osdi1`、合成した密度は
+`onoise_n1` です。同名や無名の雑音源も番号で区別します。
+帯域全体の値は[雑音源ごとに電力を積分](../spec/NOISE.ja.md)して求めます。
+
+上記の BSIM-CMG 比較では同じ周波数帯でソース接地回路の雑音スペクトルも
+ngspice 47 と比較します。最大差は 1 MHz で出力が 6.76e-16 V/√Hz 以内、
+入力換算が 9.32e-15 V/√Hz 以内で、全 25 点が合格しました。入力換算の積分値は
+64.76036 µV と 64.76053 µV で約 0.00025% の差があります。利得が周波数で
+変化する場合の[既知の差](../../KNOWN_ISSUES.ja.md)も参照してください。
+表で指定する雑音、雑音源間の明示的な相関、試験範囲外のモデル設定は未検証です。
 
 | 段階 | 作業 | 完了を示すテスト |
 | --- | --- | --- |
