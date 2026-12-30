@@ -2,15 +2,26 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 name: OSDI on Linux
+run-name: OSDI on Linux / ${{ inputs.test }}
 
 on:
   workflow_dispatch:
+    inputs:
+      test:
+        description: "Run the suite or download OpenVAF-R, BSIM-CMG and ngspice 47 for a model comparison"
+        type: choice
+        options:
+          - suite
+          - bsim-cmg
+        default: suite
+        required: true
 
 permissions:
   contents: read
 
 jobs:
   osdi:
+    if: inputs.test == 'suite'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -41,3 +52,46 @@ jobs:
       - name: Show logs on failure
         if: failure()
         run: tail -n 200 build/local-ci/*.log
+
+  bsim-cmg:
+    if: inputs.test == 'bsim-cmg'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build and runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3 libsuitesparse-dev \
+            libllvm18 libreadline8t64 libxaw7 libxft2 libsndfile1 libsamplerate0
+      - name: Verify downloads and compile BSIM-CMG 112.1.0
+        working-directory: ${{ runner.temp }}
+        shell: bash
+        run: |
+          download_verified_file() {
+            curl --fail --silent --show-error --location --proto '=https' --retry 3 --max-time 180 -o "$1" "$2"
+            printf '%s  %s\n' "$3" "$1" | sha256sum --check -
+          }
+          compiler=openvaf-r-v24.0.3mob-linux-x86_64
+          download_verified_file compiler.tar.gz \
+            "https://github.com/OpenVAF/OpenVAF-Reloaded/releases/download/v24.0.3mob/$compiler.tar.gz" \
+            4567e391cbfb5b133a88106f412cb8c296074ed3d68e9a2e29469e064a91ac8f
+          download_verified_file model.tar.gz \
+            https://www.bsim.berkeley.edu/wp-content/uploads/BSIMCMG/BSIM-CMG_112.1.0_04282026.tar.gz \
+            9c70a7c9fcfafe66fb1582655bbfd36714b90ecba137a9dd83c76b3a0bd9e50a
+          download_verified_file reference.deb \
+            https://deb.debian.org/debian/pool/main/n/ngspice/ngspice_47+ds-1~bpo13+1_amd64.deb \
+            400d2ebaefc1dcaaaf9693ac4731535d910fa2c0544552736970aa9ebaad760b
+          tar -xzf compiler.tar.gz "$compiler/bin/openvaf-r"
+          tar -xzf model.tar.gz code LICENSE.txt NOTICE.txt
+          dpkg-deb --fsys-tarfile reference.deb | tar -xf - ./usr/bin/ngspice
+          dpkg-deb --field reference.deb Version
+          "$compiler/bin/openvaf-r" --version
+          "$compiler/bin/openvaf-r" -o cmg.osdi code/bsimcmg.va
+      - name: Build with OSDI and compare DC, AC, transient and noise
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DKIRIMASPICE_WITH_OSDI=ON
+          cmake --build build --target kirimaspice --parallel 4
+          python3 -B tests/scripts/compare_osdi_cmg.py --binary build/kirimaspice \
+            --library "$RUNNER_TEMP/cmg.osdi" --ngspice "$RUNNER_TEMP/usr/bin/ngspice"
