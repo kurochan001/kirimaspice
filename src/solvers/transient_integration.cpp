@@ -336,9 +336,12 @@ void TransientSolver::accept_devices(const DenseVector& node_voltages) {
 }
 
 void TransientSolver::accept_timestep_solution(const DenseVector& solution, bool intermediate) {
-    // Update each device's state
-    accept_devices(accepted_vector(solution));
-    if (intermediate) return;
+    const auto point = accepted_vector(solution);
+    if (intermediate) {
+        for (auto* device : moving_) device->accept_intermediate(point);
+        return;
+    }
+    accept_devices(point);
 
     // Save solution history for predictor-corrector error estimation
     // Keep last 3 solutions for quadratic extrapolation

@@ -27,7 +27,7 @@ struct Derivative {
     double conductance, capacitance;
 };
 
-enum class Analysis { dc, ac };
+enum class Analysis { dc, ac, transient };
 
 struct Evaluation {
     std::vector<double> currents;   // A leaving each node
@@ -55,7 +55,7 @@ public:
     /// Result is valid until the next evaluation of this instance.
     /// A limited result cannot converge. Honor stop/finish only at convergence.
     [[nodiscard]] const Evaluation& evaluate(std::span<const double> potentials,
-                                             Analysis analysis = Analysis::dc);
+                                             Analysis analysis = Analysis::dc, double time = 0.0);
 
 private:
     struct Data;

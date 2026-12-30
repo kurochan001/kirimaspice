@@ -154,6 +154,13 @@ public:
     /// stamps' vectors instead hold node k at element k - 1.
     virtual void accept_solution(const DenseVector& /*node_voltages*/) {}
 
+    /// Record a stage needed by a later solve in the same trial step.
+    /// A model can advance its history here without acting on requests
+    /// that are meaningful only at an accepted endpoint.
+    virtual void accept_intermediate(const DenseVector& node_voltages) {
+        accept_solution(node_voltages);
+    }
+
     /// Record the operating point that starts a transient (not with UIC),
     /// in the same layout as accept_solution. A device whose transient
     /// state follows from its DC model takes it from there: an inductor's

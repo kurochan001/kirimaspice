@@ -28,6 +28,9 @@
 #include <vector>
 
 #include "kirimaspice/devices/device.hpp"
+#ifdef KIRIMASPICE_TEST_OSDI_REACTIVE
+#include "kirimaspice/devices/osdi_device.hpp"
+#endif
 #include "kirimaspice/parser/netlist_parser.hpp"
 
 using namespace kirimaspice;
@@ -258,3 +261,71 @@ TEST(DeviceStateRestore, ScrAndTriacTakeTheirLatchBack) {
         }
     }
 }
+
+#ifdef KIRIMASPICE_TEST_OSDI_REACTIVE
+TEST(DeviceStateRestore, OsdiDefersStopUntilTheEndpoint) {
+    parser::NetlistParser parser;
+    parser.open_trusted_osdi(KIRIMASPICE_TEST_OSDI_REACTIVE);
+    auto parsed = parser.parse_string("Endpoint\nN1 a 0 k_capacitor stop_at=2u\n.end\n");
+    const auto device = parsed.circuit->get_device("N1");
+    ASSERT_TRUE(device);
+    device->accept_operating_point({0.0, 0.5});
+    device->set_time(1e-6);
+    device->save_state();
+    device->set_time(3e-6);
+    EXPECT_NO_THROW(device->accept_intermediate({0.0, 0.4}));
+    device->restore_state();
+    EXPECT_NO_THROW(device->accept_solution({0.0, 0.45}));
+    device->set_time(3e-6);
+    EXPECT_THROW(device->accept_solution({0.0, 0.4}), devices::ModelRequestedStop);
+}
+
+TEST(DeviceStateRestore, OsdiUsesChargeAndRestoresRejectedStages) {
+    parser::NetlistParser parser;
+    parser.open_trusted_osdi(KIRIMASPICE_TEST_OSDI_REACTIVE);
+    auto parsed = parser.parse_string("Cubic charge\nN1 a 0 k_capacitor c=1u cubic=2u\n.end\n");
+    const auto device = parsed.circuit->get_device("N1");
+    ASSERT_TRUE(device);
+    device->accept_operating_point({0.0, 0.5});
+    device->set_time(1e-6);
+    const DenseVector guess{1.0};
+    auto backward = [&] {
+        MNASystem system;
+        system.resize(1, 0);
+        system.zero();
+        device->stamp_transient(system, guess, 1e-6, IntegrationMethod::BACKWARD_EULER);
+        return system;
+    };
+    // Q = (v + 2 v^3) uC. At 1 V its derivative is 7 uF and the charge
+    // change from 0.5 V is 2.25 uC. In a 1 us step, 7 * 1 - 2.25 = 4.75 A.
+    const auto first = backward();
+    ASSERT_EQ(first.G.values.size(), 1u);
+    EXPECT_NEAR(first.G.values[0], 7, 1e-12);
+    EXPECT_NEAR(first.b[0], 4.75, 1e-11);
+    std::vector<Real> charges;
+    device->append_charges({0.0, 1.0}, charges);
+    ASSERT_EQ(charges.size(), 2u);
+    EXPECT_NEAR(charges[0], 3e-6, 1e-13);
+    EXPECT_NEAR(charges[1], -3e-6, 1e-13);
+
+    device->accept_solution({0.0, 1.0});
+    const auto next = stamped(*device, 1, 0, {0.9});
+    device->save_state();
+    TR_BDF2_Coefficients stage{};
+    stage.stage = 1;
+    stage.gamma = 2.0 - std::sqrt(2.0);
+    stage.full_dt = 1e-9;
+    stage.stage_dt = stage.gamma * stage.full_dt;
+    MNASystem trial;
+    trial.resize(1, 0);
+    trial.zero();
+    device->stamp_transient(trial, {0.7}, stage.stage_dt, IntegrationMethod::TR_BDF2, nullptr, &stage);
+    device->accept_intermediate({0.0, 0.7});
+    device->restore_state();
+    EXPECT_EQ(largest_difference(next, stamped(*device, 1, 0, {0.9})), 0.0);
+    device->save_state();
+    device->accept_solution({0.0, 0.9});
+    device->restore_state();
+    EXPECT_EQ(largest_difference(next, stamped(*device, 1, 0, {0.9})), 0.0);
+}
+#endif

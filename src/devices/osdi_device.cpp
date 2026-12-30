@@ -3,6 +3,7 @@
 
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/core/constants.hpp"
+#include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
 #include "kirimaspice/devices/osdi_device.hpp"
@@ -63,12 +64,13 @@ public:
                Real kelvin, circuit::CircuitGraph& circuit, const std::vector<std::string>& pins)
         : Device(id, name, DeviceType::OSDI), catalog_(catalog), module_(module), settings_(settings),
           temperature_(kelvin), instance_(catalog_, module_, temperature_, settings_),
-          nodes_(connect(circuit, name, instance_, pins)), potentials_(nodes_.size()) {}
+          nodes_(connect(circuit, name, instance_, pins)), potentials_(nodes_.size()),
+          state_(nodes_.size()), saved_(nodes_.size()), charge_offset_(nodes_.size()) {}
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return true; }
-    bool limited_in_last_stamp() const override { return limited_; }
+    bool limited_in_last_stamp() const override { return state_.limited; }
 
     void set_temperature(Real kelvin) override {
         if (kelvin == temperature_) return;
@@ -84,27 +86,54 @@ public:
     void stamp_dc_linear(MNASystem&, const DenseVector&) const override {}
 
     void stamp_dc_nonlinear(MNASystem& mna, const DenseVector& x) const override {
-        const auto& values = evaluate(x);
-        // J(v) v_next = J(v) v - I(v). A collapsed local row or column
-        // contributes to the same global equation as its representative.
-        for (std::size_t i = 0; i < nodes_.size(); ++i) {
-            if (nodes_[i] != NODE_GND) mna.b[nodes_[i] - 1] -= values.currents[i];
-        }
-        for (const auto& entry : values.jacobian) {
-            const auto row = nodes_[entry.row], column = nodes_[entry.column];
-            if (row == NODE_GND || column == NODE_GND) continue;
-            mna.G.add_entry(row - 1, column - 1, entry.conductance);
-            mna.b[row - 1] += entry.conductance * potentials_[entry.column];
-        }
+        stamp(mna, evaluate(x), 0.0);
     }
 
     void check_request(const DenseVector& solution) const {
         check_stop(evaluate(solution));
     }
 
-    void stamp_transient(MNASystem&, const DenseVector&, Real, IntegrationMethod,
-                         const BDFCoefficients*, const TR_BDF2_Coefficients*) const override {
-        throw std::invalid_argument(name() + ": OSDI transient analysis is unsupported");
+    void set_time(std::optional<Real> time) override { state_.time = time.value_or(0.0); }
+
+    void stamp_transient(MNASystem& mna, const DenseVector& x, Real dt, IntegrationMethod method,
+                         const BDFCoefficients* bdf, const TR_BDF2_Coefficients* tr) const override {
+        const auto& point = evaluate(x, osdi::Analysis::transient);
+        // Every equation uses the same stage coefficient a. Its source h
+        // depends on the accepted charge and current of that equation only.
+        Real a = 0.0;
+        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+            const auto step = state_.history[i].begin_step(method, dt, bdf, tr);
+            if (nodes_[i] != NODE_GND) mna.b[nodes_[i] - 1] -= step.i_eq;
+            a = step.g;
+        }
+        stamp(mna, point, a);
+    }
+
+    void accept_operating_point(const DenseVector& x) override {
+        const auto& initial = evaluate(accepted(x), osdi::Analysis::dc);
+        for (std::size_t i = 0; i < state_.history.size(); ++i) state_.history[i].start(initial.charges[i], 0.0);
+    }
+
+    void accept_solution(const DenseVector& x) override { advance(x, true); }
+    void accept_intermediate(const DenseVector& x) override { advance(x, false); }
+
+    void append_charges(const DenseVector& x, std::vector<Real>& charges) const override {
+        const auto& point = evaluate(accepted(x), osdi::Analysis::transient);
+        charges.insert(charges.end(), point.charges.begin(), point.charges.end());
+    }
+
+    void save_state() override { saved_ = state_; }
+    void restore_state() override { state_ = saved_; }
+    void reset_state() override {
+        state_ = State(nodes_.size());
+        saved_ = state_;
+    }
+
+    Checkpoint checkpoint() override {
+        return [this, state = state_, saved = saved_] {
+            state_ = state;
+            saved_ = saved;
+        };
     }
 
     void linearize_at(const DenseVector& dc_solution) override {
@@ -126,19 +155,53 @@ public:
     }
 
 private:
+    void advance(const DenseVector& x, bool endpoint) {
+        const auto& point = evaluate(accepted(x), osdi::Analysis::transient);
+        if (endpoint) check_stop(point);
+        for (std::size_t i = 0; i < state_.history.size(); ++i) state_.history[i].accept(point.charges[i]);
+    }
+
+    static std::span<const Real> accepted(const DenseVector& x) {
+        // Accepted vectors contain ground, while a Newton vector omits it.
+        return std::span<const Real>(x).subspan(1);
+    }
+
+    void stamp(MNASystem& mna, const osdi::Evaluation& values, Real a) const {
+        // (G + a C) v_next = G v - I + a (C v - Q) - h. Group the
+        // charge difference before scaling it, especially for small steps.
+        for (std::size_t i = 0; i < nodes_.size(); ++i) {
+            if (nodes_[i] != NODE_GND) mna.b[nodes_[i] - 1] -= values.currents[i];
+            charge_offset_[i] = -values.charges[i];
+        }
+        for (const auto& entry : values.jacobian) {
+            const auto row = nodes_[entry.row], column = nodes_[entry.column];
+            if (row == NODE_GND || column == NODE_GND) continue;
+            // Collapsed entries accumulate in their representative's row.
+            mna.G.add_entry(row - 1, column - 1, entry.conductance + a * entry.capacitance);
+            mna.b[row - 1] += entry.conductance * potentials_[entry.column];
+            charge_offset_[entry.row] += entry.capacitance * potentials_[entry.column];
+        }
+        if (a != 0.0) {
+            for (std::size_t i = 0; i < nodes_.size(); ++i) {
+                if (nodes_[i] != NODE_GND) mna.b[nodes_[i] - 1] += a * charge_offset_[i];
+            }
+        }
+    }
+
     void check_stop(const osdi::Evaluation& result) const {
         if (!result.limited && (result.finish_requested || result.stop_requested)) {
             throw ModelRequestedStop(name() + (result.finish_requested ? " requested $finish" : " requested $stop"));
         }
     }
 
-    const osdi::Evaluation& evaluate(const DenseVector& x, osdi::Analysis analysis = osdi::Analysis::dc) const {
+    const osdi::Evaluation& evaluate(std::span<const Real> x, osdi::Analysis analysis = osdi::Analysis::dc) const {
         for (std::size_t i = 0; i < nodes_.size(); ++i) {
-            potentials_[i] = core::safe_get_node_voltage(x, nodes_[i]);
+            potentials_[i] = core::safe_get_node_voltage(x.data(), nodes_[i], x.size());
         }
         try {
-            const auto& values = instance_.evaluate(potentials_, analysis);
-            limited_ = values.limited;
+            const double time = analysis == osdi::Analysis::transient ? state_.time : 0.0;
+            const auto& values = instance_.evaluate(potentials_, analysis, time);
+            state_.limited = values.limited;
             return values;
         } catch (const std::runtime_error& error) {
             throw DeviceEvaluationError(name() + ": " + error.what());
@@ -152,7 +215,14 @@ private:
     mutable osdi::Instance instance_;
     std::vector<NodeId> nodes_;
     mutable DenseVector potentials_;
-    mutable bool limited_ = false;
+    struct State {
+        explicit State(std::size_t size) : history(size) {}
+        std::vector<device_utils::CapacitorHistory> history;
+        Real time = 0.0;
+        mutable bool limited = false;
+    };
+    State state_, saved_;
+    mutable DenseVector charge_offset_;
     std::optional<std::vector<osdi::Derivative>> small_signal_;
 };
 

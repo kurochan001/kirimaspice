@@ -24,7 +24,7 @@ using abi::Word;
 constexpr Word absent = std::numeric_limits<Word>::max();
 constexpr Word set_value = 1, set_instance = 4;
 constexpr Word limited = 1, fatal = 2, finish = 4, stop = 8;
-constexpr Word residuals = 1 | 2, derivatives = 4 | 8, dc = 2048, ac = 4096, static_point = 32768;
+constexpr Word residuals = 1 | 2, derivatives = 4 | 8, dc = 2048, ac = 4096, transient = 8192, static_point = 32768;
 
 struct Release {
     void operator()(void* p) const { std::free(p); }
@@ -198,12 +198,18 @@ struct Instance::Data {
         }
     }
 
-    const Evaluation& evaluate(std::span<const double> potentials, Analysis analysis) {
+    const Evaluation& evaluate(std::span<const double> potentials, Analysis analysis, double time) {
         if (potentials.size() != d.node_count) throw std::invalid_argument("OSDI node count mismatch");
         check_finite(potentials);
         std::ranges::copy(potentials, solution.begin());
-        const Word mode = analysis == Analysis::ac ? ac : dc | static_point;
-        abi::Simulation info{parameters, 0.0, solution.data(), nullptr, nullptr,
+        if (!std::isfinite(time)) throw std::invalid_argument("Invalid OSDI time");
+        Word mode = dc | static_point;
+        if (analysis == Analysis::ac) mode = ac;
+        if (analysis == Analysis::transient) {
+            if (d.bound_step_offset != absent) throw std::runtime_error("OSDI $bound_step is unsupported");
+            mode = transient;
+        }
+        abi::Simulation info{parameters, time, solution.data(), nullptr, nullptr,
                              residuals | derivatives | mode};
         void* inst = instance.get();
         void* mod = model.get();
@@ -244,8 +250,8 @@ std::size_t Instance::node_count() const noexcept { return data_->d.node_count; 
 
 const std::vector<Collapse>& Instance::collapsed() const noexcept { return data_->collapsed; }
 
-const Evaluation& Instance::evaluate(std::span<const double> potentials, Analysis analysis) {
-    return data_->evaluate(potentials, analysis);
+const Evaluation& Instance::evaluate(std::span<const double> potentials, Analysis analysis, double time) {
+    return data_->evaluate(potentials, analysis, time);
 }
 
 }  // namespace kirimaspice::osdi

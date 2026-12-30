@@ -97,7 +97,8 @@ class Circuit(unittest.TestCase):
             with self.subTest(model=model):
                 log = self.run_deck(DIVIDER.replace("k_resistor r=1k", model), "--osdi", LIBRARY, code=2)
                 self.assertIn(message, log)
-        for directive in (".tf v(out) V1", ".dc R2 1 2 1", ".control\nop\n.endc"):
+        for directive in (".tf v(out) V1", ".dc R2 1 2 1", ".control\nop\n.endc",
+                          ".tran 1u 3u uic"):
             with self.subTest(directive=directive):
                 log = self.run_deck(DIVIDER + directive + "\n", "--osdi", LIBRARY, code=2)
                 self.assertIn("OSDI", log)
@@ -153,6 +154,46 @@ class Circuit(unittest.TestCase):
             self.assertAlmostEqual(row["v(out)_real"], slope, delta=1e-5)
             self.assertAlmostEqual(row["v(out)_imag"], 0.0, delta=1e-8)
 
+    def low_pass(self, method, step, pins=None):
+        if step:
+            source = "PULSE(0 1 0 1n 1n 1 2)"
+            options = "adaptive_step=0"
+        else:
+            source = "PWL(0 0 0.2m 0 0.4m 1 1m 0 3m 1)"
+            options = "adaptive_step=1 reltol=1e-4"
+        cap = f"N1 {pins} k_capacitor c=1u" if pins else "C1 out 0 1u"
+        library = ("--osdi", REACTIVE) if pins else ()
+        deck = (f"V1 in 0 DC 0 {source}\nR1 in out 1k\n{cap}\n"
+                f".options method={method} {options}\n.tran {step or 100}u 5m\n")
+        self.run_deck(deck, *library, "--raw-binary-out", "rc.raw")
+        (plot,) = plots(self.work / "rc.raw")
+        return tuple(plot[1][key][1] for key in ("time", "v(out)", "i(v1)"))
+
+    def test_transient(self):
+        for method in ("be", "trap", "gear2", "gear3", "ndf2", "tr_bdf2"):
+            reference = {h: self.low_pass(method, h) for h in (10, 5, None)}
+            for pins in ("out 0", "0 out"):
+                errors = []
+                for step, expected in reference.items():
+                    with self.subTest(method=method, pins=pins, step=step):
+                        times, volts, amps = self.low_pass(method, step, pins)
+                        self.assertEqual(len(times), len(expected[0]))
+                        self.assertAlmostEqual(times[-1], 5e-3, delta=1e-12)
+                        for actual, target in zip(times, expected[0]):
+                            self.assertAlmostEqual(actual, target, delta=1e-12)
+                        for actual, target in zip(volts, expected[1]):
+                            self.near(actual, target, 1e-7)
+                        for actual, target in zip(amps, expected[2]):
+                            self.near(actual, target, 1e-10)
+                        if step:
+                            errors.append(max(abs(v + math.expm1(-t / 1e-3))
+                                              for t, v in zip(times, volts) if t > 1e-9))
+                        else:
+                            for edge in (0.2e-3, 0.4e-3, 1e-3, 3e-3):
+                                self.assertLess(min(abs(t - edge) for t in times), 1e-12)
+                if len(errors) == 2:
+                    self.assertLess(errors[1], errors[0], (method, pins))
+
     def test_compiler_output(self):
         self.divider(DIVIDER.replace("k_resistor", "k_series"), SERIES)
         self.divider(DIVIDER.replace("k_resistor r=1k", "k_series r=800 lead=200"), SERIES, 2.97)
@@ -176,6 +217,8 @@ def load_tests(loader, tests, pattern):
         cases += ["test_models", "test_rejections"]
     if SERIES:
         cases += ["test_compiler_output", "test_ac"]
+    if REACTIVE:
+        cases.append("test_transient")
     if CALLBACKS:
         cases.append("test_callbacks")
     return unittest.TestSuite(Circuit(case) for case in cases)
@@ -187,6 +230,7 @@ if __name__ == "__main__":
     parser.add_argument("--library", type=Path, help="trusted output of ohmic.cpp or devices.va")
     parser.add_argument("--series", type=Path, help="trusted output of internal.va, with devices.va")
     parser.add_argument("--callbacks", type=Path, help="trusted output of callbacks.cpp")
+    parser.add_argument("--reactive", type=Path, help="trusted output of reactive.cpp")
     args, rest = parser.parse_known_args()
     if (args.callbacks or args.series) and not args.library:
         parser.error("--callbacks and --series require --library")
@@ -194,4 +238,5 @@ if __name__ == "__main__":
     BINARY = args.binary.resolve()
     LIBRARY = args.library.resolve() if args.library else None
     SERIES = args.series.resolve() if args.series else None
+    REACTIVE = args.reactive.resolve() if args.reactive else LIBRARY if SERIES else None
     unittest.main(argv=[sys.argv[0], *rest])

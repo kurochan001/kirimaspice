@@ -48,7 +48,8 @@ add_test(NAME cli_raw_plots
 
 set(OSDI_CLI_FIXTURES)
 if(KIRIMASPICE_WITH_OSDI)
-    list(APPEND OSDI_CLI_FIXTURES --library $<TARGET_FILE:osdi_ohmic> --callbacks $<TARGET_FILE:osdi_callbacks>)
+    list(APPEND OSDI_CLI_FIXTURES --library $<TARGET_FILE:osdi_ohmic>
+        --callbacks $<TARGET_FILE:osdi_callbacks> --reactive $<TARGET_FILE:osdi_reactive>)
 endif()
 add_test(NAME cli_osdi
     COMMAND ${Python3_EXECUTABLE} -B ${CMAKE_SOURCE_DIR}/tests/scripts/test_cli_osdi.py
@@ -1205,6 +1206,11 @@ gtest_discover_tests(test_linear_companions PROPERTIES TIMEOUT 1200)
 
 add_executable(test_device_state_restore unit/test_device_state_restore.cpp)
 target_link_libraries(test_device_state_restore PRIVATE kirimaspice_lib GTest::gtest_main)
+if(KIRIMASPICE_WITH_OSDI)
+    add_dependencies(test_device_state_restore osdi_reactive)
+    target_compile_definitions(test_device_state_restore PRIVATE
+        KIRIMASPICE_TEST_OSDI_REACTIVE="$<TARGET_FILE:osdi_reactive>")
+endif()
 gtest_discover_tests(test_device_state_restore PROPERTIES TIMEOUT 1200)
 
 add_executable(test_breakdown unit/test_breakdown.cpp)
