@@ -145,3 +145,5 @@ dependency, installing a tool, deciding a specification or published text,
 changing CI policy, changing an existing expected value, or pushing. Texts
 with official wording (licenses, codes of conduct) are fetched from the
 official source, not written from memory.
+
+@AGENTS.md

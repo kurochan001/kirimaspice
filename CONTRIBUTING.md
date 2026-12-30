@@ -100,3 +100,9 @@ The trailers a commit may carry ([AI_POLICY](docs/spec/AI_POLICY.md#record-of-hu
 | `Approved-by: <name> <noreply address>` | the commit records a person's approval of a specification or of an expected value |
 | `Reviewed-by: <name> <noreply address>` | a person read the commit, made with AI, before it was pushed |
 | `Co-authored-by`, `Signed-off-by` | never: not for AI tools, and the project does not use the DCO |
+
+## AI assistance and verification evidence
+
+Follow the [AI policy](AI_POLICY.md). Record AI assistance with `Assisted-by: <tool>:<model and version>`. Do not credit AI as a co-author. Separate changes to existing test expectations from implementation.
+
+Do not run, compare, reverse engineer or inspect commercial simulators or other commercial programs for comparison or verification, or ask others to do so. Do not use or post their output or diagnostics, including third-party results, anonymized summaries, attachments or links. Cite the relevant clause and provide your own minimal example.
