@@ -28,14 +28,49 @@ struct Field {
     Word length;
 };
 
+struct Pair {
+    Word first, second;
+};
+
+struct Entry {
+    Pair nodes;
+    Word capacitance_offset, flags;
+};
+
+struct Setup {
+    Word flags;
+    Word error_count;
+    void* errors;
+};
+
+struct Parameters {
+    char** names;
+    double* values;
+    char** string_names;
+    char** strings;
+};
+
+struct Simulation {
+    Parameters parameters;
+    double time;
+    double* solution;
+    double* previous_state;
+    double* next_state;
+    Word flags;
+};
+
+using Log = void (*)(void*, char*, Word);
+using LoadVector = void (*)(void*, void*, double*);
+using LoadScaled = void (*)(void*, void*, double);
+
 struct Descriptor {
     const char* name;
     Word node_count, terminal_count;
     const Node* nodes;
     Word entry_count;
-    const void* entries;
+    const Entry* entries;
     Word collapse_count;
-    const void* pairs;
+    const Pair* pairs;
     Word collapsed_offset;
     const void* noise;
     Word noise_count;
@@ -44,6 +79,17 @@ struct Descriptor {
     Word mapping_offset, conductance_offset;
     Word state_count, state_offset, bound_step_offset;
     Word instance_bytes, model_bytes;
+
+    void* (*access)(void*, void*, Word, Word);
+    void (*setup_model)(void*, void*, Parameters*, Setup*);
+    void (*setup_instance)(void*, void*, void*, double, Word, Parameters*, Setup*);
+    Word (*evaluate)(void*, void*, void*, Simulation*);
+    void (*noise_density)(void*, void*, double, double*, double*);
+    LoadVector currents, charges, limit_currents, limit_charges;
+    void (*dc_rhs)(void*, void*, double*, double*);
+    void (*transient_rhs)(void*, void*, double*, double*, double);
+    void (*conductance)(void*, void*);
+    LoadScaled capacitance, transient_matrix;
 };
 
 }  // namespace kirimaspice::osdi::abi

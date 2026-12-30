@@ -8,7 +8,7 @@ if(NOT UNIX)
     message(FATAL_ERROR "The experimental OSDI loader needs dlopen on a Unix platform")
 endif()
 
-add_library(kirimaspice_osdi STATIC src/probe.cpp src/catalog.cpp)
+add_library(kirimaspice_osdi STATIC src/probe.cpp src/catalog.cpp src/instance.cpp)
 target_compile_features(kirimaspice_osdi PUBLIC cxx_std_23)
 target_include_directories(kirimaspice_osdi PUBLIC include)
 target_link_libraries(kirimaspice_osdi PRIVATE ${CMAKE_DL_LIBS})

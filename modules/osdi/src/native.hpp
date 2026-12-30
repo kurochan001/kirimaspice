@@ -48,8 +48,10 @@ public:
         return count;
     }
 
+    void* optional(const char* name) const { return dlsym(handle_, name); }
+
     const void* symbol(const char* name) const {
-        const void* address = dlsym(handle_, name);
+        const void* address = optional(name);
         if (!address) {
             throw ProbeError(ProbeFailure::missing_symbol, std::string("Missing OSDI symbol ") + name);
         }

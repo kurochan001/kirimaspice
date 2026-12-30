@@ -39,3 +39,13 @@ add_test(NAME osdi_catalog COMMAND test_osdi_catalog
     $<TARGET_FILE:osdi_records> $<TARGET_FILE:osdi_pair> $<TARGET_FILE:osdi_other>
     $<TARGET_FILE:osdi_short> $<TARGET_FILE:osdi_odd> $<TARGET_FILE:osdi_missing>
     $<TARGET_FILE:osdi_duplicate> $<TARGET_FILE:osdi_bad_pins>)
+
+# Execute manually with the trusted result of compiling tests/devices.va.
+add_executable(test_osdi_equations equations.cpp)
+target_link_libraries(test_osdi_equations PRIVATE kirimaspice_osdi)
+
+osdi_fixture(callbacks callbacks.cpp)
+add_executable(test_osdi_instance instance.cpp)
+target_link_libraries(test_osdi_instance PRIVATE kirimaspice_osdi)
+add_dependencies(test_osdi_instance osdi_callbacks)
+add_test(NAME osdi_instance COMMAND test_osdi_instance $<TARGET_FILE:osdi_callbacks>)
