@@ -114,11 +114,13 @@
 
 2026-12-30 に[積分係数の共有を試作](docs/notes/status-plan.ja.md#performance)した。BSIM4 リングと RC ラダーが 2 回とも遅くなったため、現行の実装を維持した。
 
+[5 本の分割](docs/notes/status-plan.ja.md#files)を完了した。分割ごとに全 2,557 件のテストと 13 回路の出力を照合した。
+
 ## 次の候補
 
 | 順 | 項目 | 状態 |
 | --- | --- | --- |
-| 1 | 大きなファイルの分割 | [開発計画](docs/notes/status-plan.ja.md#files)に沿って、ファイルごとに回帰検証する。 |
+| 1 | OSDI の単独試験と DC 解析 | [開発計画](docs/notes/status-plan.ja.md#osdi-dc)に沿って、外部コンパイラーの準備に時間がかかる場合は PSS を先に進める。 |
 | 2 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、雑音 |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。

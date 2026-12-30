@@ -193,7 +193,7 @@ the `.control` block changes it. The signals of `--probe` are there too, as a `.
 | --- | --- |
 | `netlist_parser.cpp` | the steps below, the lines of subcircuit bodies, a netlist read again for a temperature, `ExpressionEvaluator` |
 | `netlist_text.cpp` | comments, continuation lines, `.INCLUDE`, `.LIB`, `.IF` |
-| `directives.cpp` | the lines that begin with a dot |
+| `directives.cpp`, `option_directives.cpp`, `output_directives.cpp`, `optimization_directives.cpp` | analyses, settings, outputs and objectives |
 | `given_values.cpp` | the values of `--set` and the signals of `--probe` |
 | `transient_options.cpp` | the options of `.OPTIONS` for a transient, as tables, also for changes during a run |
 | `definitions.cpp` | `.MODEL`, `.SUBCKT` |
@@ -203,7 +203,7 @@ the `.control` block changes it. The signals of `--probe` are there too, as a `.
 | `semiconductors.cpp` | the lines of diodes, transistors, switches and thyristors |
 | `current_probes.cpp` | the 0 V sources that read the current of a terminal, for `B` expressions and for the outputs |
 | `binned_models.cpp` | the card of a transistor by its size (`nch.1`, `nch.2`) |
-| `control_commands.cpp`, `control_alterations.cpp` | the `.CONTROL` block and the order of the analyses |
+| `control_syntax.cpp`, `control_bindings.cpp`, `control_output.cpp`, `control_commands.cpp`, `control_alterations.cpp` | read a `.CONTROL` block, manage plots, write results and run commands in order |
 | `control_words.cpp` | the variables of `set` and the references to them (`$x`, `$v[2]`) |
 | `control_functions.cpp` | the functions of `define`, the random numbers and the unit of angles (`CommandFunctions`) |
 | `control_results.cpp` | the expressions of commands with results: points of waveforms, measures, and whole waveforms (`ComputedWaveform`) |
@@ -317,8 +317,9 @@ up without regard to case.
 
 ## Circuit
 
-`CircuitGraph` (`src/circuit/circuit_graph.cpp`) owns the nodes and the
-devices:
+`CircuitGraph` (`src/circuit/circuit_graph.cpp`) owns the nodes and devices.
+`add_semiconductors.cpp` and `add_elements.cpp` construct the devices.
+
 
 - Nodes are numbered from 0. Node 0 is ground, named `0`;
   `is_ground_name` also maps `gnd` in any case to it

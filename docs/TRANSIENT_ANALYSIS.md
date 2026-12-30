@@ -954,10 +954,10 @@ expected values needs human review under the project rules.
 
 | Location | What to inspect |
 | --- | --- |
-| [TransientSolver implementation](../src/solvers/transient_solver.cpp) | `initialize_simulation`, `run_fixed_timestepping`, `run_adaptive_timestepping`, `solve_timestep`, `solve_timestep_tr_bdf2`, `check_convergence` |
+| [TransientSolver implementation](../src/solvers/transient_solver.cpp) · [`transient_integration.cpp`](../src/solvers/transient_integration.cpp) | `initialize_simulation`, `run_fixed_timestepping`, `run_adaptive_timestepping`, `solve_timestep`, `solve_timestep_tr_bdf2`, `check_convergence` |
 | [TransientSolver API](../include/kirimaspice/solvers/transient_solver.hpp) | `TimePoint`, `TransientResult`, solver ownership and history members |
 | [Configuration](../include/kirimaspice/core/types.hpp) | `SimulationConfig::Transient`, `IntegrationMethod`, `ErrorEstimation` |
-| [Netlist parser](../src/parser/directives.cpp) | `parse_tran_directive`, `parse_options_directive`, nodal initial conditions and model parameters |
+| [Netlist parser](../src/parser/directives.cpp) · [`option_directives.cpp`](../src/parser/option_directives.cpp) | `parse_tran_directive`, `parse_options_directive`, nodal initial conditions and model parameters |
 | [CLI](../src/main.cpp) | `run_analyses`, output routing and exit status |
 | [Transient session](../src/solvers/transient_session.cpp) | `TransientSession`: the fixed step one step at a time, with `commit` and `rollback`, for a mixed-signal host ([MIXED_SIGNAL](MIXED_SIGNAL.md)) |
 | [Device interface](../include/kirimaspice/devices/device.hpp) | Stamping, state save/restore, acceptance and physical LTE hooks |

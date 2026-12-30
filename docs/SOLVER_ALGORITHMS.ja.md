@@ -41,7 +41,7 @@
 | 定式化 | 未知数と方程式の選び方 | [三つの方程式](#回路を三つの方程式にする) | [`circuit_graph.cpp`](../src/circuit/circuit_graph.cpp) |
 | スタンプ | 各素子が足す係数 | [素子のスタンプ](#素子のスタンプを足す) | [`src/devices`](../src/devices) |
 | 求解 | `G x = b` の解 | [連立一次方程式](#連立一次方程式を解く) | [`klu_solver.cpp`](../src/solvers/klu_solver.cpp) |
-| 反復 | 次の試行解と、反復の終わり | [ニュートン法](#ダイオードを加えるとニュートン法が必要になる) | [過渡](../src/solvers/transient_solver.cpp) · [動作点](../src/solvers/dc_solver.cpp) · [共通の判定](../src/solvers/convergence_checker.cpp) |
+| 反復 | 次の試行解と、反復の終わり | [ニュートン法](#ダイオードを加えるとニュートン法が必要になる) | [過渡](../src/solvers/transient_integration.cpp) · [動作点](../src/solvers/dc_solver.cpp) · [共通の判定](../src/solvers/convergence_checker.cpp) |
 | 積分 | 時間微分を係数に置き換える方法 | [積分法](#積分法を替えると何が変わるか) | 各素子の `stamp_transient` |
 | 刻みの制御 | 次の時刻までの幅 | [刻みの決め方](#誤差を予測して刻みを決める) | [`transient_solver.cpp`](../src/solvers/transient_solver.cpp) |
 
@@ -112,7 +112,7 @@ V1     v_in = V_s
 | `V`、`E`、`H`、電圧形の `B` | その枝電流 | 両端に指定する電圧の式 |
 | `R`、`C`、`L`、`I`、`G`、`F`、`D`、`Q`、`M` など | なし | なし。電流は端子のノードのKCLの行に入る |
 
-例えば BSIM4 で `RDSMOD=1` を指定すると、[内部ノードと `#rd`、`#rs` の枝](../src/circuit/circuit_graph.cpp)が加わります。
+例えば BSIM4 で `RDSMOD=1` を指定すると、[内部ノードと `#rd`、`#rs` の枝](../src/circuit/add_semiconductors.cpp)が加わります。
 単体インダクタは過渡解析では端子電圧と過去の電流から電流を求めるため、枝未知数を追加しません。
 動作点では 10⁶ S のコンダクタンス（`Inductor::kDcConductance`）で短絡を近似し、[極と零点の解析](#極と零点)では枝電流を未知数に加えます。
 [電源電流の符号規約](spec/NETLIST_CONVENTIONS.ja.md) · [電圧源のスタンプ](../src/devices/voltage_source.cpp) · [インダクタ](../src/devices/inductor.cpp)
@@ -215,7 +215,7 @@ F(v)=g(v-V_s)+G_C(v-v_n)+i_D(v).
 ニュートン法は `J(x_k) Δx = −F(x_k)` を解いて `x_next = x_k + Δx` と更新します。
 実装はこれを整理した `J(x_k) x_next = J(x_k) x_k − F(x_k)` をスタンプし、未知数の次の値を直接求めます。
 反復のたびに傾きと右辺を更新します。
-[過渡ニュートン反復](../src/solvers/transient_solver.cpp)
+[過渡ニュートン反復](../src/solvers/transient_integration.cpp)
 
 `B` 電源には傾きの式がありません。
 `BehavioralSource::linearize` は、式が参照する電圧と電流のそれぞれについて中心差分を取ります。

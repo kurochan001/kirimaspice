@@ -168,7 +168,7 @@ WAV、CSV、Touchstone の名前には、その温度が付きます（`out_27C.
 | --- | --- |
 | `netlist_parser.cpp` | 下の段階、サブサーキットの中の行、温度ごとの読み直し、`ExpressionEvaluator` |
 | `netlist_text.cpp` | コメント、継続行、`.INCLUDE`、`.LIB`、`.IF` |
-| `directives.cpp` | ドットで始まる行 |
+| `directives.cpp`、`option_directives.cpp`、`output_directives.cpp`、`optimization_directives.cpp` | 解析、設定、出力、最適化 |
 | `given_values.cpp` | `--set` の値と `--probe` の信号 |
 | `transient_options.cpp` | `.OPTIONS` のうち過渡解析のもの。表にしてあり、実行中の変更でも使う |
 | `definitions.cpp` | `.MODEL`、`.SUBCKT` |
@@ -178,7 +178,7 @@ WAV、CSV、Touchstone の名前には、その温度が付きます（`out_27C.
 | `semiconductors.cpp` | ダイオード、トランジスタ、スイッチ、サイリスタの行 |
 | `current_probes.cpp` | 端子の電流を読む 0 V の電源。`B` の式と、出力のためのもの |
 | `binned_models.cpp` | 寸法によるトランジスタのカードの選択（`nch.1`、`nch.2`） |
-| `control_commands.cpp`、`control_alterations.cpp` | `.CONTROL` ブロックと、解析の順 |
+| `control_syntax.cpp`、`control_bindings.cpp`、`control_output.cpp`、`control_commands.cpp`、`control_alterations.cpp` | `.CONTROL` の読み込み、プロットの管理、出力、コマンドの実行 |
 | `control_words.cpp` | `set` の変数と、その参照（`$x`、`$v[2]`） |
 | `control_functions.cpp` | `define` の関数、乱数、角度の単位（`CommandFunctions`） |
 | `control_results.cpp` | 結果を使うコマンドの式。波形の点、測定の値、波形全体の計算（`ComputedWaveform`） |
@@ -264,6 +264,7 @@ TSTOP を取ります。
 ## 回路
 
 `CircuitGraph`（`src/circuit/circuit_graph.cpp`）は、ノードとデバイスを持ちます。
+素子の生成は `add_semiconductors.cpp` と `add_elements.cpp` が担います。
 
 - ノードは 0 から番号を付けます。ノード 0 がグラウンドで、名前は `0` です。`is_ground_name` は、大文字と
   小文字を問わず `gnd` もそこへ対応させます（[NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md) の

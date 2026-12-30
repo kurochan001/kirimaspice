@@ -47,7 +47,7 @@ at the operating point and solves one linear system per frequency
 | Formulate | Which unknowns and which equations | [Three equations](#turn-the-circuit-into-three-equations) | [`circuit_graph.cpp`](../src/circuit/circuit_graph.cpp) |
 | Stamp | The coefficients that each device adds | [Device stamps](#add-the-device-stamps) | [`src/devices`](../src/devices) |
 | Solve | The solution of `G x = b` | [Linear solve](#solve-the-linear-system) | [`klu_solver.cpp`](../src/solvers/klu_solver.cpp) |
-| Iterate | The next trial solution, and when to stop | [Newton's method](#add-a-diode-and-solve-with-newtons-method) | [Transient](../src/solvers/transient_solver.cpp) · [Operating point](../src/solvers/dc_solver.cpp) · [Shared tests](../src/solvers/convergence_checker.cpp) |
+| Iterate | The next trial solution, and when to stop | [Newton's method](#add-a-diode-and-solve-with-newtons-method) | [Transient](../src/solvers/transient_integration.cpp) · [Operating point](../src/solvers/dc_solver.cpp) · [Shared tests](../src/solvers/convergence_checker.cpp) |
 | Integrate | How a time derivative becomes coefficients | [Integration methods](#change-the-integration-method) | `stamp_transient` of each device |
 | Control the step | How far the next time point is | [Step control](#estimate-the-error-and-decide-on-a-step) | [`transient_solver.cpp`](../src/solvers/transient_solver.cpp) |
 
@@ -120,7 +120,7 @@ branches a device model adds.
 | `V`, `E`, `H`, and `B` in its voltage form | Its branch current | The voltage that it sets across its terminals |
 | `R`, `C`, `L`, `I`, `G`, `F`, `D`, `Q`, `M`, … | None | None. Its currents go into the KCL rows of its nodes |
 
-For example, BSIM4 with `RDSMOD=1` adds [internal nodes and the `#rd` and `#rs` branches](../src/circuit/circuit_graph.cpp).
+For example, BSIM4 with `RDSMOD=1` adds [internal nodes and the `#rd` and `#rs` branches](../src/circuit/add_semiconductors.cpp).
 In a transient, a standalone inductor computes its current from terminal voltage and stored
 current history, so it needs no extra branch unknown. At an operating point a conductance
 of 10⁶ S (`Inductor::kDcConductance`) approximates a short circuit.
@@ -238,7 +238,7 @@ there. Taking its tangent again moves the iterate toward the root `v* ≈ 0.5124
 Newton's method solves `J(x_k) Δx = −F(x_k)` and takes `x_next = x_k + Δx`. The code stamps the
 rearranged equation `J(x_k) x_next = J(x_k) x_k − F(x_k)` to solve directly for the next values.
 Slopes and right-hand-side values are updated at every iteration.
-[Transient Newton loop](../src/solvers/transient_solver.cpp)
+[Transient Newton loop](../src/solvers/transient_integration.cpp)
 
 A `B` source has no formula for its slope. `BehavioralSource::linearize` takes a central
 difference of its expression for each voltage and current that it reads, with a step of

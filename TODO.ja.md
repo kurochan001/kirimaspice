@@ -324,7 +324,7 @@ push したら項目に印を付け、同じコミットで KNOWN_ISSUES から�
 - [x] **補助のディレクトリを 1 つにする**（S）。`utils/` を `util/` に入れました。
 - [x] **`netlist_parser.cpp` を分ける**（M）。読み込みの段階ごとに、`src/parser/` のファイルに分けました
   （[アーキテクチャ](docs/ARCHITECTURE.ja.md#パーサー)）。
-- [ ] **ほかの大きなファイルを分ける**（S）。`test_parser.cpp`、`circuit_graph.cpp`、`control_commands.cpp`、`directives.cpp` です（[ソースコード](KNOWN_ISSUES.ja.md#ソースコード)）。
+- [x] **ほかの大きなファイルを分ける**（S）。回路の構築、解析指令、制御コマンド、過渡積分、パーサーのテストの[5本を分割](docs/notes/status-plan.ja.md#files)しました。
 - [x] **モンテカルロの「GPU」の経路**（S）。削除しました。`MonteCarloBatchExecutor` には GPU のコードも
   呼び出し元もなく、実行していたのは `MonteCarloExecutor::execute_dc_monte_carlo_fast` です。
 - [x] **信号を読むところを 1 つにする**（M）。`.TF`、`.SENS`、`.MEASURE`、`.PRINT`、`.FOUR` は

@@ -5,7 +5,7 @@
 **Proposal · 2026-12-29** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
 The English version takes precedence if the two versions differ.
 
-The [README status chart](../../README.md#status) shows **143 of 146 tasks complete, with three open**.
+The [README status chart](../../README.md#status) shows **144 of 146 tasks complete, with two open**.
 Address issues affecting existing analyses first. Separate measurements from structural changes before adding features.
 The [Verilog-A support plan through OSDI](verilog-a-osdi-plan.md) is tracked separately.
 Its two entries below show scheduling only. Neither changes the number of open Status items.
@@ -15,7 +15,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 | 1 | [Default time step](#step) | Done. Fixed steps remain the default. | 5 |
 | 2 | [SCR and TRIAC operating points](#devices) | Done. The transition covers the gap and the latch commits on acceptance. | 4 |
 | 3 | [Transient performance](#performance) | Done. The prototype missed the timing criteria. | 3 |
-| 4 | [Large files](#files) | Include the fifth file and approve moving existing tests | 2 |
+| 4 | [Large files](#files) | Done. All five files were split. | 2 |
 | 5 | [OSDI module and DC analysis](#osdi-dc) (separate) | M0–M3 through the first voltage divider | 2 |
 | 6 | [Periodic steady-state analysis (PSS)](#pss) | Initial scope, period input and convergence criteria | 1 |
 | 7 | [HDF5 output](#hdf5) | Proposed format, build options and verification | 0 |
@@ -24,9 +24,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
 
-**Sequence.** The default step, SCR and TRIAC operating points and timing study are settled.
-Start with `circuit_graph.cpp` and `directives.cpp`,
-where new devices and analysis directives will be added. Use DC to assess external model support
+**Sequence.** The first four tasks are complete. Use DC to assess external model support
 before moving to PSS. The first PSS release can be checked with built-in devices and binary raw
 independently of OSDI and HDF5. Include the [validation plan](../VALIDATION_PLAN.md) checks for
 reference comparisons and state restoration after failures in each applicable task.
@@ -140,20 +138,22 @@ transistor stamps separately from evaluating the device equations.
 
 ## 4. Split large files by responsibility
 
-The [source code task](../../TODO.md#6-source-code) lists the first four files. The fifth also exceeds 2,000 lines
-and is proposed for inclusion. Choose boundaries by responsibility and dependencies.
+The [source code task](../../TODO.md#6-source-code) covered all five files over 2,000 lines.
+Counts below are just before each split. Each row has its own commit.
 
-| File | Lines | Candidate boundaries |
+| Original file | Lines | Responsibilities after the split |
 |---|---:|---|
-| `tests/unit/test_parser.cpp` | 4,552 | Input syntax, control blocks and analysis directives. Move tests separately after approval |
-| `src/parser/control_commands.cpp` | 3,888 | Variables and expressions, plots and I/O, command execution |
-| `src/circuit/circuit_graph.cpp` | 2,598 | Nodes and connections, device construction |
-| `src/parser/directives.cpp` | 2,028 | Analyses, options, measurements and output |
-| `src/solvers/transient_solver.cpp` | 2,091 | Initialization and time integration. Keep rollback and retry logic shared between fixed and adaptive steps |
+| `src/circuit/circuit_graph.cpp` | 2,598 | Registration and connections, semiconductor construction, other elements |
+| `src/parser/directives.cpp` | 2,028 | Analyses and sweeps, options, measurements and output, optimization |
+| `src/parser/control_commands.cpp` | 3,888 | Command execution, syntax, variables and plots, output and transforms |
+| `src/solvers/transient_solver.cpp` | 2,099 | Initialization and step control, numerical integration. Both stepping modes still share rollback and retry logic |
+| `tests/unit/test_parser.cpp` | 4,552 | Input, devices, directives and control blocks, all in the same executable |
 
-**Completion.** Split one file at a time. Compare CTest names and counts, existing expected values and representative
-circuit outputs before and after each split. Exclude run-specific fields such as dates. Move existing tests in a separate
-approved change. If the fifth file stays out of scope, document the reason and remaining work.
+**Verification.** At each split all 2,557 tests passed. The registered names and counts matched
+after removing run-specific pointer addresses from parameter descriptions. All 189 parser test
+bodies matched byte for byte. The raw data, printed results and data tables from 13 circuits
+matched the pre-split build after excluding raw dates. The cases covered subcircuits, DC sweeps,
+measurements, transmission lines, SCR phase control, fixed and adaptive rings and a control loop.
 
 <a id="osdi-dc"></a>
 

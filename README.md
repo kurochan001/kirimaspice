@@ -95,7 +95,7 @@ Issues affecting existing simulation results come first. The proposed order comb
 | 1 | [Default time step](docs/notes/status-plan.md#step) | Done. Fixed steps remain the default. Set `ADAPTIVE_STEP=1` to opt in to adaptive steps. |
 | 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Done. The model covers currents below the holding current and commits the latch on acceptance. |
 | 3 | [Transient performance](docs/notes/status-plan.md#performance) | Investigation complete. Sharing charge integration coefficients slowed the BSIM4 ring and the RC ladder. |
-| 4 | [Split large files](docs/notes/status-plan.md#files) | Split `circuit_graph.cpp` and `directives.cpp` by responsibility first and check that results stay the same. |
+| 4 | [Split large files](docs/notes/status-plan.md#files) | Done. Five files were split by responsibility. Tests and representative circuit outputs agree. |
 | 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | In M0–M3, load compiled Verilog-A models, reproduce 1.65 V in a voltage divider and verify a diode DC sweep. |
 | 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | Find a state that repeats after one period in a driven circuit with a known period. |
 | 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | Evaluate waveform precision and partial reads before deciding whether to add HDF5 as an output format. |
