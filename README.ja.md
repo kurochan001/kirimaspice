@@ -91,7 +91,7 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 | 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | macOS arm64 で M0〜M3 の分圧回路の 1.65 V とダイオードの DC 掃引を検証済み。 |
 | 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | 周期が既知の外部駆動回路で、1周期の始点と終点の状態が一致する解を求める。 |
 | 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | [任意のアーカイブ出力](docs/notes/hdf5-output.ja.md)で波形を倍精度で保存し、必要な区間を読み出す。 |
-| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | macOS arm64 で AC・過渡解析を検証済み。次は混在解析での状態復元、実用モデルとノイズ。 |
+| 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | macOS arm64 で AC・過渡解析と混在解析での状態復元を検証済み。次は実用モデルとノイズ。 |
 
 ## 扱えるもの
 

@@ -2,7 +2,7 @@
 
 [日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
 
-**Development plan · 2026-12-30 · M0–M5 on macOS arm64**
+**Development plan · 2026-12-30 · M0–M6 on macOS arm64**
 The English version takes precedence if the two versions differ.
 The optional module can use externally compiled models for operating points, DC sweeps, AC and transient analysis.
 Track progress separately from the [existing development plan](status-plan.md).
@@ -170,6 +170,23 @@ steps it was 1.22e-13 V or less at 3.210 ms (BE). Both models rejected
 8, 9, 10, 9, 10 and 10 steps respectively. No sample exceeded tolerance.
 A separate [test](../../tests/unit/test_device_state_restore.cpp) uses
 cubic charge and discards an intermediate stage before retrying.
+
+### M6. Roll back a transient session
+
+For a fixed-step [C++ session](../MIXED_SIGNAL.md), open the trusted
+library on the parser before parsing the deck. Pass the parsed result
+to `TransientSession`. Each checkpoint keeps the terminal charge and
+integration history, the saved trial state, time and limiting status.
+The C interface has no library option.
+
+The [session tests](../../tests/unit/test_transient_session.cpp) compared
+390 points per method with uninterrupted runs, including a nonzero initial
+voltage and off-grid breakpoints. For all six methods the time, every node
+voltage and every branch current matched bit for bit on replay. A second
+test interleaved two sessions with 1 nF and 2 nF, rolled them back at
+different times and checked the digital output crossing and delay.
+These checks cover the charge models of M5. Explicit model state slots
+remain unsupported.
 
 | Milestone | Work | Acceptance tests |
 | --- | --- | --- |
