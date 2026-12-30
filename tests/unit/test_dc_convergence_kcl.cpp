@@ -71,6 +71,44 @@ TEST(DcConvergenceStep, ResolvesZeroCurrentThroughAnOpenResistorChain) {
     EXPECT_NEAR(op.solution.back(), 0.0, 1e-18);
 }
 
+// KCL fixes the supply current at -I1, even when the two node voltages
+// across a resistor cannot represent its voltage drop to the same precision.
+TEST(DcConvergenceStep, ResolvesSeriesCurrentDespiteRoundedVoltageDrops) {
+    for (const int r : {10, 1}) {
+        for (const Real current : {1e-12, -2e-12}) {
+            SCOPED_TRACE(fmt::format("R1={} ohm, I1={} A", r, current));
+            const auto op = solve(fmt::format(
+                "series current\nV1 a 0 1.2\nR1 a b {}\nR2 b c {}\nI1 c 0 {}\n"
+                ".options reltol=1e-9 abstol=1e-18 vntol=1e-12\n.op\n.end\n", r, 11 - r, current));
+            ASSERT_EQ(op.status, ConvergenceStatus::SUCCESS);
+            ASSERT_EQ(op.solution.size(), 4u);
+            EXPECT_NEAR(op.solution.back(), -current, 1e-18);
+            EXPECT_NEAR(voltage(op, "b"), 1.2 - r * current, 1e-15);
+            EXPECT_NEAR(voltage(op, "c"), 1.2 - 11 * current, 1e-15);
+        }
+    }
+}
+
+// Each node can have less than 1 aA of imbalance while the errors add
+// to more than that in the supply current.
+TEST(DcConvergenceStep, ResolvesCurrentWhenNodeErrorsAdd) {
+    const auto op = solve("series current\nV1 a 0 0.1\nR1 a b 100\nR2 b c 10\nI1 c 0 1e-10\n"
+                          ".options reltol=1e-9 abstol=1e-18 vntol=1e-12\n.op\n.end\n");
+    ASSERT_EQ(op.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(op.solution.size(), 4u);
+    EXPECT_NEAR(op.solution.back(), -1e-10, 1e-18);
+}
+
+// Two paths draw 1 pA and return 2 pA. Their net current is as small as
+// the default ABSTOL, but the supply current can still be resolved.
+TEST(DcConvergenceStep, ResolvesNetSupplyCurrentAtDefaultTolerances) {
+    const auto op = solve("split load\nVbias s 0 1.2\nR1 s a 10\nR2 a b 1\nI1 b 0 1e-12\n"
+                          "R3 s c 1\nR4 c d 10\nI2 0 d 2e-12\n.op\n.end\n");
+    ASSERT_EQ(op.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(op.solution.size(), 6u);
+    EXPECT_NEAR(op.solution.back(), 1e-12, 1e-18);
+}
+
 // At 500 pA the relative allowance is about 0.5 pA. Neither that nor
 // ABSTOL (1 pA) covers a change from zero, whatever VNTOL is in volts.
 TEST(DcConvergenceStep, BranchCurrentIsIndependentOfVoltageTolerance) {

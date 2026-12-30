@@ -205,14 +205,23 @@ DenseVector DCSolver::device_residual(const devices::Device& device, const Dense
 // Evaluate b - Gx from the original stamps, keeping the rounding error of
 // each product (fma) and each addition (Neumaier summation).
 Real DCSolver::refine_linear_solution(DenseVector& x, SolverStats& stats) const {
+    // A supply current can be as small as ABSTOL. For refinement alone,
+    // target half the precision of Real relative to the branch currents
+    // and each row's applied current. Keep that scale fixed across trials.
+    Real current_scale = config_.dc.abstol;
+    for (std::size_t i = mna_.num_nodes; i < x.size(); ++i) {
+        current_scale = std::max(current_scale, std::abs(x[i]));
+    }
+    const Real relative_goal = std::sqrt(std::numeric_limits<Real>::epsilon());
+
     struct Residual {
         DenseVector rhs;
         Real largest = 0.0;
         Real scaled = 0.0;
     };
-    const auto residual = [&](const DenseVector& at) {
+    const auto residual = [&](const DenseVector& rhs, const DenseVector& at) {
         ++stats.function_evals;
-        Residual r{mna_.b};
+        Residual r{rhs};
         DenseVector errors(at.size(), 0.0);
         const auto& g = mna_.G;
         for (std::size_t k = 0; k < g.values.size(); ++k) {
@@ -225,6 +234,10 @@ Real DCSolver::refine_linear_solution(DenseVector& x, SolverStats& stats) const 
             errors[i] += std::fma(a, b, -product) + lost;
             r.rhs[i] = sum;
         }
+        // KCL errors at different nodes can add in a single branch. Sum
+        // their magnitudes in units of each row's tolerance. Voltage
+        // constraints still count individually.
+        Real current_error = 0.0;
         for (std::size_t i = 0; i < r.rhs.size(); ++i) {
             r.rhs[i] += errors[i];
             const Real error = std::abs(r.rhs[i]);
@@ -232,25 +245,36 @@ Real DCSolver::refine_linear_solution(DenseVector& x, SolverStats& stats) const 
                 r.largest = r.scaled = std::numeric_limits<Real>::infinity();
                 break;
             }
-            const Real absolute = i < mna_.num_nodes ? config_.dc.abstol : config_.dc.vntol;
-            const Real tolerance = absolute + config_.dc.reltol * std::abs(mna_.b[i]);
             r.largest = std::max(r.largest, error);
-            r.scaled = std::max(r.scaled, error / std::max(tolerance, std::numeric_limits<Real>::min()));
+            const bool node = i < mna_.num_nodes;
+            const bool sum_currents = node && mna_.num_branches > 0;
+            const Real applied = std::abs(mna_.b[i]);
+            Real tolerance = (node ? config_.dc.abstol : config_.dc.vntol) + config_.dc.reltol * applied;
+            if (sum_currents) tolerance = std::min(tolerance, relative_goal * std::max(current_scale, applied));
+            const Real scaled = error / std::max(tolerance, std::numeric_limits<Real>::min());
+            if (sum_currents) current_error += scaled;
+            else r.scaled = std::max(r.scaled, scaled);
         }
+        r.scaled = std::max(r.scaled, current_error);
         return r;
     };
 
-    // Reuse the factors once for G dx = b - Gx. Keep the correction only
-    // if it improves the worst row in units of its tolerance. Newton's step
-    // and device-current checks still apply to the resulting candidate.
-    const auto before = residual(x);
+    // Reuse the factors once for G dx = r, where r = b - Gx.
+    const auto before = residual(mna_.b, x);
     if (before.scaled <= 1.0 || !std::isfinite(before.scaled)) return before.largest;
-    DenseVector corrected;
+    DenseVector dx;
     ++stats.linear_solves;
-    if (!lin_solver_->solve(before.rhs, corrected)) return before.largest;
-    for (std::size_t i = 0; i < x.size(); ++i) corrected[i] += x[i];
-    const auto after = residual(corrected);
-    if (after.scaled >= before.scaled) return before.largest;
+    if (!lin_solver_->solve(before.rhs, dx)) return before.largest;
+    DenseVector corrected(x);
+    for (std::size_t i = 0; i < x.size(); ++i) corrected[i] += dx[i];
+    const auto after = residual(mna_.b, corrected);
+    if (!std::isfinite(after.scaled)) return before.largest;
+
+    // Rounding x + dx can hide a small voltage drop even when the branch
+    // current improves. If the scaled residual did not improve, check r - G dx
+    // before that rounding, against the original row tolerances. Newton's
+    // step and device-current checks still use the rounded candidate.
+    if (after.scaled >= before.scaled && residual(before.rhs, dx).scaled > 1.0) return before.largest;
     x.swap(corrected);
     return after.largest;
 }
