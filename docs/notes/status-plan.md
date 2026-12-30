@@ -171,9 +171,9 @@ verify the diode DC sweep and pass regression tests with the module disabled.
 
 ## 6. Add periodic steady-state analysis (PSS)
 
-**Proposed first release.** Start with driven circuits whose period `T` is known. Integrate one period
-with the transient solver and use shooting to find an initial state that repeats at the end of the period.
-The simulator does not yet implement `.PSS`.
+**Library available.** The [C++ interface](../PERIODIC_ANALYSIS.md) implements driven shooting
+and the [initial specification](../spec/PSS.md). RC, RL, failure handling and the buck converter
+have regression tests. The netlist directive `.PSS` and command-line waveform output remain open.
 
 1. **Driven analysis.** Propose syntax, period input, supported devices, waveform output and iteration limits.
    Define the state passed between periods, including capacitor voltages, inductor currents and internal device

@@ -70,6 +70,7 @@
 
 [spec/](spec/) の文書は決定事項で、それぞれに状態が書いてあります。
 
+- [周期駆動回路の定常解](PERIODIC_ANALYSIS.ja.md)に C++ での RC の例と[仕様](spec/PSS.ja.md)があります。
 - [SCR と TRIAC の動作領域](spec/THYRISTOR.ja.md)に点弧、保持、ラッチの履歴を記します。
 - [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md)：SPICE の方言が分かれるところで、kirimaspice が
   ngspice に従う規則。規則 1〜5 は 2026-11-14 に承認されました。デジタル・アナログ混在の境界素子についての
