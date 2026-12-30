@@ -1,18 +1,18 @@
-# kirimaspice development plan | Six open items in Status
+# kirimaspice development plan | Six tasks from the status chart
 
 [日本語](status-plan.ja.md) · [Documentation guide](../README.md) · [Development tasks](../../TODO.md)
 
 **Proposal · 2026-12-29** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
 The English version takes precedence if the two versions differ.
 
-The [README status chart](../../README.md#status) shows **140 of 146 tasks complete, with six open**.
+The [README status chart](../../README.md#status) shows **141 of 146 tasks complete, with five open**.
 Address issues affecting existing analyses first. Separate measurements from structural changes before adding features.
 The [Verilog-A support plan through OSDI](verilog-a-osdi-plan.md) is tracked separately.
 Its two entries below show scheduling only. Neither changes the number of open Status items.
 
 | Order | Task | Decision or check | Open after completion |
 |---|---|---|---:|
-| 1 | [Default time step](#step) | Confirm the decision to retain fixed steps | 5 |
+| 1 | [Default time step](#step) | Done. Fixed steps remain the default. | 5 |
 | 2 | [SCR and TRIAC operating points](#devices) | Equations below the holding current and when to commit the latch state | 4 |
 | 3 | [Transient performance](#performance) | Accept the prototype or decide when to end the investigation | 3 |
 | 4 | [Large files](#files) | Include the fifth file and approve moving existing tests | 2 |
@@ -24,7 +24,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
 This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
 
-**Sequence.** Confirm the default step, then address the missing SCR and TRIAC operating points.
+**Sequence.** With the default step confirmed, address the missing SCR and TRIAC operating points.
 While the model equations await a decision, collect the transient baseline. The two ring benchmarks differed from
 ngspice-47 by about 1% or less, so limit optimization to a trial that shares coefficient calculations.
 Evaluate it before splitting files. Start with `circuit_graph.cpp` and `directives.cpp`,
@@ -41,8 +41,7 @@ All 28 related existing tests passed. The performance figures below are from the
 
 ## 1. Confirm the default time step
 
-The [analysis task](../../TODO.md#2-analyses) is open. The [handoff](../../HANDOFF.md) records a decision
-on December 24 to retain fixed steps and also lists the question as pending.
+The [analysis task](../../TODO.md#2-analyses) is complete. The [handoff](../../HANDOFF.md) records the decision to retain fixed steps.
 The [implementation](../../include/kirimaspice/core/types.hpp) and [tests](../../tests/unit/test_transient_adaptive_option.cpp)
 both default to fixed steps.
 
@@ -54,11 +53,11 @@ In the [RC example](../../examples/rc_step.sp), replace the analysis line with `
 | `.OPTIONS ADAPTIVE_STEP=0` | 502 | Same times and values as the default |
 | `.OPTIONS ADAPTIVE_STEP=1` | 40 | Adaptive stepping is active. The point count depends on the circuit |
 
-**Recommendation.** Retain fixed steps by default and select adaptive steps with `1`.
-Consider the [comparison across circuits](../TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps).
+**Decision.** Retain fixed steps by default and select adaptive steps with `1`.
+See the [comparison across circuits](../TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps).
 
-**Completion.** After maintainer confirmation, align the English and Japanese TODO and FAQ entries
-and the handoff. Check the omitted, zero and one cases. Keep the separate limitations on adaptive accuracy.
+**Verification.** The three cases above were reproduced on 2026-12-30 at `bfbc6b30`. All five
+`TransientAdaptiveOption` tests passed. The limitations on adaptive accuracy still apply.
 
 <a id="devices"></a>
 

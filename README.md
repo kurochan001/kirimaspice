@@ -87,12 +87,12 @@ signals in one FST file.
 ## Development roadmap
 
 Issues affecting existing simulation results come first. The proposed order combines
-[the six open tasks in the status chart](docs/notes/status-plan.md) with two stages of
+[the six tasks in the development plan](docs/notes/status-plan.md) with two stages of
 [Verilog-A support through OSDI](docs/notes/verilog-a-osdi-plan.md), tracked separately at steps 5 and 8.
 
 | Order | Task | Goal |
 | ---: | --- | --- |
-| 1 | [Default time step](docs/notes/status-plan.md#step) | Confirm whether to keep fixed steps as the default and check the documentation against the tests. |
+| 1 | [Default time step](docs/notes/status-plan.md#step) | Done. Fixed steps remain the default. Set `ADAPTIVE_STEP=1` to opt in to adaptive steps. |
 | 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Decide which equations apply below the holding current and when to commit the latch state. |
 | 3 | [Transient performance](docs/notes/status-plan.md#performance) | Compare speed and accuracy before and after reducing repeated work in BSIM3 and BSIM4 charge calculations. |
 | 4 | [Split large files](docs/notes/status-plan.md#files) | Split `circuit_graph.cpp` and `directives.cpp` by responsibility first and check that results stay the same. |

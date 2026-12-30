@@ -615,13 +615,12 @@ the model includes](TRANSIENT_ANALYSIS.md#device-model-limits).
 
 ### Is the time step adaptive?
 
-Not by default: the program steps by `tstep`, or by `tmax` when it is
-shorter, and onto the corners of the sources
+By default, or with `.OPTIONS ADAPTIVE_STEP=0`, the program uses fixed steps
+of `tstep` or `tmax`, whichever is shorter. It also stops at source breakpoints
 ([TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.md)). With
 `.OPTIONS ADAPTIVE_STEP=1` it chooses each step from the
 [LTE](GLOSSARY.md#lte), up to `tmax`; give a `tmax` longer than `tstep`
-to let the step grow. Fixed steps stay the default for now; how the two and
-ngspice-47 compare is in [a table](TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps).
+to let the step grow. See the [comparison of both modes with ngspice-47](TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps).
 
 The points of an adaptive run do not fall on round times. Read a value
 with `.MEASURE TRAN v1 FIND v(out) AT=1m`, which interpolates between the
