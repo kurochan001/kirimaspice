@@ -27,6 +27,8 @@ struct Derivative {
     double conductance, capacitance;
 };
 
+enum class Analysis { dc, ac };
+
 struct Evaluation {
     std::vector<double> currents;   // A leaving each node
     std::vector<double> charges;    // C leaving each node
@@ -52,7 +54,8 @@ public:
     [[nodiscard]] const std::vector<Collapse>& collapsed() const noexcept;
     /// Result is valid until the next evaluation of this instance.
     /// A limited result cannot converge. Honor stop/finish only at convergence.
-    [[nodiscard]] const Evaluation& evaluate(std::span<const double> potentials);
+    [[nodiscard]] const Evaluation& evaluate(std::span<const double> potentials,
+                                             Analysis analysis = Analysis::dc);
 
 private:
     struct Data;

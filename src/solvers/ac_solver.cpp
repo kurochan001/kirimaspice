@@ -198,12 +198,22 @@ void ACSolver::linearize_devices() {
     // Parallelize device linearization
     // Each device linearization is independent (modifies only device internal state)
     const auto& devices = circuit_.get_devices();
+    std::vector<std::exception_ptr> errors(devices.size());
 
     #ifdef _OPENMP
     #pragma omp parallel for schedule(static)
     #endif
     for (size_t i = 0; i < devices.size(); ++i) {
-        devices[i]->linearize_at(dc_solution_);
+        try {
+            devices[i]->linearize_at(dc_solution_);
+        } catch (...) {
+            // Like failed frequency solves, errors must leave the parallel
+            // region on the calling thread, in deterministic device order.
+            errors[i] = std::current_exception();
+        }
+    }
+    for (const auto& error : errors) {
+        if (error) std::rethrow_exception(error);
     }
 
     spdlog::debug("Linearized {} devices", devices.size());

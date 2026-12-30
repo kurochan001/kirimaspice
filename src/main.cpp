@@ -1701,6 +1701,12 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     // that of .DISTO is <base>_disto.csv
                     const std::string base = path_stem(output_base ? *output_base : netlist_file);
                     const std::string ac_csv = *with_suffix(base + "_ac.csv", suffix);
+                    if (osdi && config.ac_requested) {
+                        std::error_code error;
+                        if (std::filesystem::equivalent(*osdi, ac_csv, error)) {
+                            throw std::invalid_argument("AC output would overwrite the --osdi library");
+                        }
+                    }
                     const std::string disto_csv = *with_suffix(base + "_disto.csv", suffix);
                     const OutputFiles files{netlist_file, std::nullopt, ac_csv, disto_csv, base + suffix, suffix,
                                             raw_output_file, raw_binary_output_file, with_suffix(wav_output_file, suffix),

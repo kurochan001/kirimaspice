@@ -338,3 +338,25 @@ TEST(SmallSignalConsistency, Level1DepletionPmos) {
     // VS is the first voltage source, so its branch is the first one
     EXPECT_NEAR(x[parsed.circuit->num_nodes() - 1], -1.25e-4, 1e-10);
 }
+
+#ifdef KIRIMASPICE_TEST_OSDI_OHMIC
+TEST(SmallSignalConsistency, OsdiDividerAndCapacitor) {
+    parser::NetlistParser parser;
+    parser.open_trusted_osdi(KIRIMASPICE_TEST_OSDI_OHMIC);
+    auto parsed = parser.parse_string(
+        "External resistance with a built-in capacitor\n"
+        "V1 in 0 DC 1 AC 1\nN1 in out k_resistor r=500 scale=2\nC1 out 0 1u\n"
+        ".ac lin 3 79.57747154594767 238.732414637843\n.end\n");
+    ASSERT_NE(parsed.circuit, nullptr);
+    ACSolver solver(*parsed.circuit, parsed.config);
+    const auto result = solver.solve();
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(result.frequency_points.size(), 3u);
+    const auto output = parsed.circuit->get_node_id("out") - 1;
+    for (const auto& point : result.frequency_points) {
+        const auto reference = 1.0 / Complex(1.0, point.omega * 1e-3);
+        EXPECT_NEAR(point.solution[output].real(), reference.real(), 1e-6);
+        EXPECT_NEAR(point.solution[output].imag(), reference.imag(), 1e-6);
+    }
+}
+#endif

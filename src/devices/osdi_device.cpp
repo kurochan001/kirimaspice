@@ -78,6 +78,7 @@ public:
         }
         instance_ = std::move(next);
         temperature_ = kelvin;
+        small_signal_.reset();
     }
 
     void stamp_dc_linear(MNASystem&, const DenseVector&) const override {}
@@ -98,10 +99,7 @@ public:
     }
 
     void check_request(const DenseVector& solution) const {
-        const auto& result = evaluate(solution);
-        if (!result.limited && (result.finish_requested || result.stop_requested)) {
-            throw ModelRequestedStop(name() + (result.finish_requested ? " requested $finish" : " requested $stop"));
-        }
+        check_stop(evaluate(solution));
     }
 
     void stamp_transient(MNASystem&, const DenseVector&, Real, IntegrationMethod,
@@ -109,17 +107,37 @@ public:
         throw std::invalid_argument(name() + ": OSDI transient analysis is unsupported");
     }
 
-    void stamp_ac(ComplexMNASystem&, Real, const DenseVector&) const override {
-        throw std::invalid_argument(name() + ": OSDI AC analysis is unsupported");
+    void linearize_at(const DenseVector& dc_solution) override {
+        small_signal_.reset();
+        const auto& point = evaluate(dc_solution, osdi::Analysis::ac);
+        if (point.limited) throw DeviceEvaluationError(name() + ": limited OSDI small-signal bias");
+        check_stop(point);
+        // Frequency workers must never mutate the instance or share its scratch space.
+        small_signal_ = point.jacobian;
+    }
+
+    void stamp_ac(ComplexMNASystem& sys, Real omega, const DenseVector&) const override {
+        if (!small_signal_) throw std::logic_error(name() + ": missing OSDI linearization");
+        for (const auto& entry : *small_signal_) {
+            const auto row = nodes_[entry.row], column = nodes_[entry.column];
+            if (row == NODE_GND || column == NODE_GND) continue;
+            sys.Y.add_entry(row - 1, column - 1, Complex(entry.conductance, omega * entry.capacitance));
+        }
     }
 
 private:
-    const osdi::Evaluation& evaluate(const DenseVector& x) const {
+    void check_stop(const osdi::Evaluation& result) const {
+        if (!result.limited && (result.finish_requested || result.stop_requested)) {
+            throw ModelRequestedStop(name() + (result.finish_requested ? " requested $finish" : " requested $stop"));
+        }
+    }
+
+    const osdi::Evaluation& evaluate(const DenseVector& x, osdi::Analysis analysis = osdi::Analysis::dc) const {
         for (std::size_t i = 0; i < nodes_.size(); ++i) {
             potentials_[i] = core::safe_get_node_voltage(x, nodes_[i]);
         }
         try {
-            const auto& values = instance_.evaluate(potentials_);
+            const auto& values = instance_.evaluate(potentials_, analysis);
             limited_ = values.limited;
             return values;
         } catch (const std::runtime_error& error) {
@@ -135,6 +153,7 @@ private:
     std::vector<NodeId> nodes_;
     mutable DenseVector potentials_;
     mutable bool limited_ = false;
+    std::optional<std::vector<osdi::Derivative>> small_signal_;
 };
 
 }  // namespace

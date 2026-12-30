@@ -1374,6 +1374,11 @@ gtest_discover_tests(test_source_waveforms PROPERTIES TIMEOUT 1200)
 
 add_executable(test_small_signal_consistency unit/test_small_signal_consistency.cpp)
 target_link_libraries(test_small_signal_consistency PRIVATE kirimaspice_lib GTest::gtest_main)
+if(KIRIMASPICE_WITH_OSDI)
+    add_dependencies(test_small_signal_consistency osdi_ohmic)
+    target_compile_definitions(test_small_signal_consistency PRIVATE
+        KIRIMASPICE_TEST_OSDI_OHMIC="$<TARGET_FILE:osdi_ohmic>")
+endif()
 gtest_discover_tests(test_small_signal_consistency PROPERTIES TIMEOUT 1200)
 
 add_executable(test_behavioral_source unit/test_behavioral_source.cpp)

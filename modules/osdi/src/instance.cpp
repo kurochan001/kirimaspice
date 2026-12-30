@@ -24,7 +24,7 @@ using abi::Word;
 constexpr Word absent = std::numeric_limits<Word>::max();
 constexpr Word set_value = 1, set_instance = 4;
 constexpr Word limited = 1, fatal = 2, finish = 4, stop = 8;
-constexpr Word residuals = 1 | 2, derivatives = 4 | 8, dc = 2048, static_point = 32768;
+constexpr Word residuals = 1 | 2, derivatives = 4 | 8, dc = 2048, ac = 4096, static_point = 32768;
 
 struct Release {
     void operator()(void* p) const { std::free(p); }
@@ -198,12 +198,13 @@ struct Instance::Data {
         }
     }
 
-    const Evaluation& evaluate(std::span<const double> potentials) {
+    const Evaluation& evaluate(std::span<const double> potentials, Analysis analysis) {
         if (potentials.size() != d.node_count) throw std::invalid_argument("OSDI node count mismatch");
         check_finite(potentials);
         std::ranges::copy(potentials, solution.begin());
+        const Word mode = analysis == Analysis::ac ? ac : dc | static_point;
         abi::Simulation info{parameters, 0.0, solution.data(), nullptr, nullptr,
-                             residuals | derivatives | dc | static_point};
+                             residuals | derivatives | mode};
         void* inst = instance.get();
         void* mod = model.get();
         const std::lock_guard lock(native_calls);
@@ -243,8 +244,8 @@ std::size_t Instance::node_count() const noexcept { return data_->d.node_count; 
 
 const std::vector<Collapse>& Instance::collapsed() const noexcept { return data_->collapsed; }
 
-const Evaluation& Instance::evaluate(std::span<const double> potentials) {
-    return data_->evaluate(potentials);
+const Evaluation& Instance::evaluate(std::span<const double> potentials, Analysis analysis) {
+    return data_->evaluate(potentials, analysis);
 }
 
 }  // namespace kirimaspice::osdi

@@ -5,6 +5,7 @@
 """Trusted OSDI inputs. Supply only libraries compiled locally from the indicated tests."""
 
 import argparse
+import csv
 import json
 import math
 from pathlib import Path
@@ -119,6 +120,39 @@ class Circuit(unittest.TestCase):
                 if not code:
                     self.assertLess(log.index("converged"), log.index(message))
 
+    def ac(self, circuit, sweep):
+        self.run_deck(circuit + sweep + "\n", "--osdi", LIBRARY)
+        with (self.work / "deck_ac.csv").open() as data:
+            return [{key: float(value) for key, value in row.items()}
+                    for row in csv.DictReader(line for line in data if not line.startswith("#"))]
+
+    def test_ac(self):
+        deck = ("V1 in 0 DC 0 AC 1\nN1 in out k_resistor r=1k\n"
+                "N2 out 0 k_capacitor c=1u\n")
+        fc = 1 / (2 * math.pi * 1e-3)
+        data = self.ac(deck, f".ac lin 101 {fc / 2} {1.5 * fc}")
+        self.assertEqual(len(data), 101)
+        for row in data:
+            expected = 1 / (1 + 1j * row["frequency"] / fc)
+            self.assertAlmostEqual(row["v(out)_real"], expected.real, delta=1e-6)
+            self.assertAlmostEqual(row["v(out)_imag"], expected.imag, delta=1e-6)
+        self.assertAlmostEqual(data[50]["frequency"], fc, delta=1e-10)
+        self.assertAlmostEqual(data[50]["v(out)_mag_dB"], -10 * math.log10(2), delta=1e-5)
+        self.assertAlmostEqual(data[50]["v(out)_phase_deg"], -45.0, delta=1e-4)
+
+        diode = "V1 in 0 DC 0.55 AC 1\nR1 in out 1k\nN1 out 0 k_diode\n"
+        # The finite difference divides voltage errors by 20 uV. Resolve the
+        # two operating points more tightly than the default Newton tolerance.
+        diode += ".options reltol=1e-9 vntol=1e-12 abstol=1e-15\n"
+        (row,) = self.ac(diode, ".ac lin 1 1 1")
+        for values in self.data(diode + ".dc V1 0.54999 0.55001 0.00001\n", LIBRARY):
+            low, _, high = values["v(out)"]
+            slope = (high - low) / 2e-5
+            self.assertGreater(slope, 0.01)
+            self.assertLess(slope, 0.99)
+            self.assertAlmostEqual(row["v(out)_real"], slope, delta=1e-5)
+            self.assertAlmostEqual(row["v(out)_imag"], 0.0, delta=1e-8)
+
     def test_compiler_output(self):
         self.divider(DIVIDER.replace("k_resistor", "k_series"), SERIES)
         self.divider(DIVIDER.replace("k_resistor r=1k", "k_series r=800 lead=200"), SERIES, 2.97)
@@ -141,7 +175,7 @@ def load_tests(loader, tests, pattern):
     if LIBRARY:
         cases += ["test_models", "test_rejections"]
     if SERIES:
-        cases.append("test_compiler_output")
+        cases += ["test_compiler_output", "test_ac"]
     if CALLBACKS:
         cases.append("test_callbacks")
     return unittest.TestSuite(Circuit(case) for case in cases)

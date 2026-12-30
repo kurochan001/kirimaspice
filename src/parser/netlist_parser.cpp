@@ -1314,12 +1314,12 @@ private:
             line.use_initial_conditions = own.use_initial_conditions;
         }
         if (config.osdi_catalog) {
-            if (config.periodic || config.tran_requested || config.ac_requested || config.tf.enabled ||
+            if (config.periodic || config.tran_requested || config.tf.enabled ||
                 !config.sensitivity.outputs.empty() || !config.ac_sensitivity.empty() || config.noise.enabled ||
                 config.pz.enabled || config.sparam.enabled || config.distortion.enabled ||
                 config.directives_read.contains(".MC") || config.directives_read.contains(".MONTECARLO") ||
                 config.wcase.enabled || config.optimizer.enabled) {
-                throw ParseError("OSDI supports only .OP and independent-source .DC", 0);
+                throw ParseError("OSDI supports only .OP, independent-source .DC and .AC", 0);
             }
             for (const auto& sweep : state.dc_lines) {
                 if (sweep.parameter || sweep.nested_sweep || sweep.source_name.empty() ||
