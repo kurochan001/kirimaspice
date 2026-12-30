@@ -125,7 +125,7 @@
 | 順 | 項目 | 状態 |
 | --- | --- | --- |
 | 1 | OSDI の単独試験と各解析 | [M0～M7](docs/notes/verilog-a-osdi-plan.ja.md) を macOS arm64 で検証。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルで ngspice 47 と照合。Linux での動作は未確認。 |
-| 2 | AC などの結果を raw ファイルに書く | 未着手。`--raw-out` と `--raw-binary-out` のファイルに入るのは、動作点、DC、過渡解析、周期定常解析、雑音 |
+| 2 | AC などの結果を raw ファイルに書く | [AC の複素数出力](docs/spec/AC_RAW.ja.md)を両形式で実装。ngspice 47 で読み戻し、Python API からもプロットを選べる。出力先が入力や AC の CSV と重なる指定はエラー。 |
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。
 拡張機能の側の状況は、[kirimasim-vscode の引き継ぎ](https://github.com/kurochan001/kirimasim-vscode/blob/main/HANDOFF.ja.md)にある。

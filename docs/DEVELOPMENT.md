@@ -296,8 +296,8 @@ shows an SVG file. The scripts print the numbers that the documents quote.
   `debug_csc.txt`, `debug_b.txt` and `debug_x.txt` in the current
   directory ([Reference Manual](REFERENCE_MANUAL.md#environment-variables));
   a mixed-signal session does not read it.
-- `--raw-out` and `--raw-binary-out` write operating point, DC sweep and transient signals selected by `.SAVE`.
+- `--raw-out` and `--raw-binary-out` write the signals that `.SAVE` selects for operating point, DC sweep, AC, transient and periodic steady state.
   A noise analysis writes separate plots for densities and integrated noise regardless of `.SAVE`.
-  The [Python tools](USER_MANUAL.md#use-the-python-tools) read the first ASCII plot.
+  The [Python tools](USER_MANUAL.md#use-the-python-tools) let you select an ASCII plot by index. The REPL uses the first real plot.
 - Use `--result run.json` to inspect the [final result](RUN_RESULT.md). To check run control and retries, run
   `ctest --test-dir build -R '^cli_(run_control|run_result|nonconvergence|retry_step)$' --output-on-failure`.

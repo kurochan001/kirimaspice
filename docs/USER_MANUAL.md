@@ -639,7 +639,9 @@ Not every run writes every file:
 | operating point | yes | — | — |
 | DC sweep | yes | — | — |
 | transient | yes | yes | — |
-| AC, distortion | — | — | yes, one each |
+| periodic steady state | one period | — | — |
+| AC | complex voltages and currents | — | yes |
+| distortion | — | — | yes |
 | noise | two plots, densities and integrated noise | — | — |
 | transfer function, sensitivity | — | — | — |
 
@@ -694,7 +696,7 @@ are installed. Each looks for the program at `build/kirimaspice` and takes
 
 | Script | For | Reads | Optional |
 | --- | --- | --- | --- |
-| `kirimaspice_pyapi.py` | running a netlist from Python | the first plot of the ASCII raw file | pandas (`to_dataframe`, `--csv`) |
+| `kirimaspice_pyapi.py` | running a netlist from Python | a plot of the ASCII raw file | pandas (`to_dataframe`, `--csv`) |
 | `kirimaspice_repl.py` | an interactive shell | the raw file of each `run` | matplotlib (`plot`), numpy (`expr`) |
 | `ngspice_shim.py` | tools that call `ngspice -b` | — (writes the raw file) | — |
 
@@ -727,8 +729,13 @@ print(vout[time.index(1e-3)])    # 0.6321053249481
 - Both raise an exception when the program fails. The program's
   own output is not captured: its results go to standard output and its
   log lines to standard error, as when it runs alone.
-- Only the first plot of the raw file is read: for a netlist with `.op` and
-  `.tran`, the result holds the operating point and not the transient.
+- By default you get the first plot. With `.op` followed by `.ac`, use
+  `session.run_file(path, plot=1)` to read the AC sweep. The same index works
+  with `run_netlist` and the command-line option `--plot 1`. Indices start at zero.
+- For AC, `result.series("v(out)")` gives complex voltages and `result.series("frequency")`
+  gives frequencies with zero imaginary part. To read all the plots of an existing
+  ASCII file, iterate over `iter_ascii_raw(Path("waves.raw"))` from the same module.
+  Each result has a `plotname` and an `is_complex` flag. The REPL reads the first real plot.
 - `result.to_dataframe()` needs pandas.
 
 From the command line, `python3 tools/kirimaspice_pyapi.py <netlist>`

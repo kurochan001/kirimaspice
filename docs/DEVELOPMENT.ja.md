@@ -248,8 +248,8 @@ cmake --build build-bench --target bench_device_stamping
   MNA の系を、今のディレクトリの `debug_coo.txt`、`debug_csc.txt`、`debug_b.txt`、`debug_x.txt` に書きます
   （[リファレンスマニュアル](REFERENCE_MANUAL.ja.md#環境変数)）。ミックスドシグナルのセッションは、これを
   読みません。
-- `--raw-out` と `--raw-binary-out` は動作点、DC スイープ、過渡解析の信号を書きます。
+- `--raw-out` と `--raw-binary-out` は動作点、DC スイープ、AC、過渡解析、周期定常解析の信号を書きます。
   `.SAVE` で信号を絞れます。雑音解析では `.SAVE` にかかわらず密度と積分値を別々のプロットに書きます。
-  [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)が読むのは ASCII の最初のプロットです。
+  [Python のツール](USER_MANUAL.ja.md#python-のツールを使う)では ASCII のプロットを番号で選べます。REPL は最初の実数プロットを読みます。
 - `--result run.json` で[最終結果](RUN_RESULT.ja.md)を確認できます。実行制御と再試行を調べるには
   `ctest --test-dir build -R '^cli_(run_control|run_result|nonconvergence|retry_step)$' --output-on-failure` を実行します。

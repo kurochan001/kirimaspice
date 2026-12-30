@@ -53,7 +53,7 @@ kirimaspice --version | --help | -h
 | `-h`、`--help` | 使い方を表示し、0 で終わる |
 | `--version` | `kirimaspice <版>` を表示し、0 で終わる |
 | `-o <パス>` | CSV と Touchstone の基底名を指定。末尾の拡張子を除く。このパス自体には波形を書かない |
-| `--raw-out <ファイル>` | 動作点、DC スイープ、過渡解析、周期定常解析、雑音解析の結果を ASCII の SPICE3 raw ファイルに書く。雑音は密度と積分値の 2 プロット |
+| `--raw-out <ファイル>` | 動作点、DC スイープ、AC、過渡解析、周期定常解析、雑音解析の結果を ASCII の SPICE3 raw ファイルに書く。雑音は密度と積分値の 2 プロット |
 | `--hdf5-out <ファイル>` | [任意ビルド](notes/hdf5-output.ja.md)で動作点、DC 掃引、過渡解析、雑音解析を 1 つの新規ファイルに保存。`--control` との併用は不可 |
 | `--raw-binary-out <ファイル>` | 同じものをバイナリの SPICE3 raw ファイルに書く |
 | `--wav-out <ファイル>` | 過渡解析の結果を WAV ファイルに書く |
@@ -2139,7 +2139,7 @@ flowchart TD
 | 感度 | DC は出力とパラメーターごとの微分、AC は各周波数・各パラメーターでの複素微分 | — | — | — |
 | 周期定常解析 | 点数、補正回数、周期評価回数、刻み数、反復数、残差比、所要時間 | 書く | — | — |
 | 過渡解析 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて `.MEASURE TRAN` の測定 | 書く | 書く | — |
-| AC | `.PRINT AC` の表、続いて `.MEASURE AC` の測定 | — | — | 必ず書く。名前は `-o` またはネットリストから |
+| AC | `.PRINT AC` の表、続いて `.MEASURE AC` の測定 | 複素数のプロット | — | 必ず書く。名前は `-o` またはネットリストから |
 | S パラメータ | —（結果は [Touchstone のファイル](#touchstonesp)に書く） | — | — | — |
 | ひずみ | `.PRINT DISTO` の表 | — | — | —（必ず[専用の CSV ファイル](#ひずみの-csv)に書く） |
 | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | 書く（プロット 2 つ） | — | — |
@@ -2810,12 +2810,13 @@ WAV、CSV、Touchstone のファイルは拡張子の前に `_<名前>_<値>` �
 
 ヘッダには `Title`（ネットリストのタイトルではなく `kirimaspice <プロット名>`。DC スイープでは
 `kirimaspice <電源> sweep`）、`Date`、`Plotname`、
-`Flags: real`、`No. Variables`、`No. Points`、`Variables` があり、その後に `Values` が続きます。
+`Flags`（AC は `complex`、ほかは `real`）、`No. Variables`、`No. Points`、`Variables` があり、その後に `Values` が続きます。
 
 | 解析 | `Plotname` | 変数 |
 | --- | --- | --- |
 | 動作点 | `DC Operating Point` | `v(<ノード>)`、続いて `i(<電源>)` と、ネットリストが名指すほかの[電流](#出力の信号) |
 | DC スイープ | `DC Sweep`。電源が 2 つなら `DC Sweep (2D)` | 掃引する電源（型 `sweep`）、`v(<ノード>)`、`i(<電源>)` |
+| AC | `AC Analysis` | `frequency`（Hz）、選んだノードの電圧と枝の電流 |
 | 周期定常解析 | `Periodic Steady-State Analysis` | 1 周期分の `time`、電圧、電流 |
 | 過渡解析 | `Transient Analysis` | `time`、`v(<ノード>)`、`i(<電源>)` |
 | ノイズ | `Noise Spectral Density Curves` | `frequency`、`onoise_spectrum`、`inoise_spectrum` |
@@ -2826,6 +2827,12 @@ WAV、CSV、Touchstone のファイルは拡張子の前に `_<名前>_<値>` �
 名指すものです。実行した解析ごとに、同じファイルにプロットを 1 つ（ノイズ解析は 2 つ）追加します。
 点ごとに、変数 1 つにつき値が 1 つあり、最初の値は点の番号と同じ行にあります。
 
+AC ではスイープごとに 1 プロットを作り、各値を `実部,虚部` の形で書きます。周波数の虚部は 0 です。
+AC の `write all` と同じく、`.SAVE` と `.PROBE` で電圧と電流を選べます。素子の動作点の値は省きます。
+`.SAVE none` なら周波数だけが残ります。別に書く CSV には、各実行の最後のスイープが入ります。
+2 種類の raw、入力ファイル、AC の CSV、`--result`、`--wav-out` には別々のパスを指定してください。
+raw の出力先がこれらと重なると終了コード 2 で止まります。
+
 ノイズ解析のプロットの名前と量（`voltage-density`）は、ngspice-47 と同じです（2026-12-28 に実行）。`.NOISE` の行に
 `<要約の点数>` があれば、素子ごとの分（`onoise_r1`、`onoise_r1_thermal`）も入ります。ここでその素子にない種類の雑音は
 入りません。`.SAVE` があっても、このプロットは全部書きます。ngspice-47 は、`.SAVE` がほかの信号だけを名指すと、
@@ -2835,13 +2842,14 @@ WAV、CSV、Touchstone のファイルは拡張子の前に `_<名前>_<値>` �
 
 ヘッダも名前も同じです。その後に `Binary:` と、値を
 8 バイトの IEEE の倍精度で、マシンのバイト順（x86-64 と arm64 ではリトルエンディアン）に、点ごとに
-並べます。DC スイープのバイナリファイルのタイトルは `kirimaspice DC Sweep Analysis` です。
+並べます。AC の値は実部と虚部の順に各 8 バイトです。DC スイープのバイナリファイルのタイトルは `kirimaspice DC Sweep Analysis` です。
 
 [`--control`](RUN_CONTROL.ja.md#伸びていく波形) を付けると、過渡解析のプロットは、解析の間、ファイルの中で伸びていきます。
 
 ngspice-47 は、どちらの raw ファイルも読み込めます。2026-11-14 に、kirimaspice が書いた 502 点の過渡解析の
-プロットを、ASCII でもバイナリでも、ngspice の `load` コマンドで同じ値として読めました。ほかのプロットや、
-ほかの読み込み側は未確認です。
+プロットを、ASCII でもバイナリでも、ngspice の `load` コマンドで同じ値として読めました。
+2026-12-30 には、[RC フィルター](spec/AC_RAW.ja.md)の AC を両形式で読み戻しました。
+遮断周波数で出力電圧は `0.5 - 0.5j` V、電源に入る電流は `-0.5 - 0.5j` mA でした。ほかのプロットや読み込み側は未確認です。
 
 ### AC の CSV
 

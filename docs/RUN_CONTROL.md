@@ -156,13 +156,13 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
 | `progress` | while a transient runs, at most about 20 times in a second | `time`, `points`, `step`: the length of the last step in seconds |
 | `paused` | at a pause | `time`, `points` and `reason` (`start`, `until`, `step` or `request`). With retries enabled, also [`nonconvergence`](#pausing-on-failure) |
 | `output` | when the run prints | `text`: what an ordinary run writes to standard output, in parts of up to 64 KiB: tables, measures, `echo` |
-| `completed` | after each analysis | `analysis`, `plot`; for `op`, `dc` and `tran` also `points`, and for a transient `time` |
+| `completed` | after each analysis | `analysis`, `plot`; for `op`, `dc`, `ac` and `tran` also `points`, and for a transient `time` |
 | `finished` | last | `reason`: `end`, `request` or `error`; `exit`: the [exit code](REFERENCE_MANUAL.md#exit-codes); when the run ended within an analysis, also `analysis`, `plot`, `time` and `points` |
 
 - `points` is the number of points in the results. It is 0 before the start time of `.tran`,
   while `time` goes on.
 - `plot` is the number of the plot in the binary raw file, from 0. It is there
-  only with `--raw-binary-out` and for `op`, `dc`, `tran` and `noise`, which have a plot in it. A noise analysis has
+  only with `--raw-binary-out` and for `op`, `dc`, `ac`, `tran` and `noise`, which have a plot in it. A noise analysis has
   two, the densities and behind them the totals; `plot` is the number of the first.
 
 ### Errors
@@ -270,7 +270,8 @@ the program was killed.
 
 Before each `progress`, `paused`, `completed` and `finished`, the file has at least the `points` that the event names. To
 follow a run, read the header once and then, at each event, the points that are new: each
-has 8 bytes for each variable. The plot is in the file once `points` is not 0. Before that, the file may be missing, or
+has 8 bytes for each transient variable. When skipping a preceding AC plot, allow 16 bytes per variable per frequency.
+The AC completion event reports the number of frequencies in `points`. The plot is in the file once `points` is not 0. Before that, the file may be missing, or
 be the one of an earlier run. `.SAVE` chooses the variables, as without `--control`. The number in the header has spaces behind it.
 Apart from these and the date, the finished file is the one that an ordinary run writes.
 

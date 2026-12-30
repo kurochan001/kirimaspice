@@ -242,9 +242,9 @@ It has a line every 100 Hz, so line 10 is 1 kHz and line 30 is 3 kHz:
 ### Why does Python see the operating point and not the transient?
 
 A raw file holds plots in execution order. Noise contributes two plots, densities and integrated noise.
-The Python tools read the first plot. With `.op` and `.tran` in one netlist, that is
-the operating point. Remove `.op`: the transient computes its own starting
-point.
+The Python API reads the first plot by default. If `.op` comes before `.tran`,
+select the second plot with `session.run_file(path, plot=1)` or `--plot 1`.
+The REPL reads the first real plot.
 
 ### Can I run several netlists at the same time?
 

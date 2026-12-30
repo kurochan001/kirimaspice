@@ -26,6 +26,7 @@ and the handling of pulses shorter than a time step. Build from source on Linux 
 Check the [known limitations](KNOWN_ISSUES.md) before using a result for a design decision.
 
 **Output on `main`.** Save waveforms with `--raw-binary-out waves.raw`.
+AC sweeps include complex voltages and currents.
 Use `-o` to set the base name for CSV and Touchstone.
 
 **New on `main` after v0.0.5.** If a transient step still hits the Newton iteration limit after automatic recovery,
@@ -371,7 +372,7 @@ Two 1 kΩ resistors divide 3.3 V in half, so the program prints
 | Diode I–V curve (`.DC`) | `examples/diode_iv.sp --raw-out diode.raw` | Standard output summarizes the sweep. Read `i(v1)` in `diode.raw` for the source current at each voltage. |
 | RC charging curve (`.TRAN`) | `examples/rc_step.sp --raw-out step.raw` | Read `time` and `v(out)` in `step.raw`. |
 | RC thermal noise (`.NOISE`) | `examples/rc_noise.sp --raw-out noise.raw` | `noise.raw` contains two plots, the spectral densities and the integrated noise. |
-| RC frequency response (`.AC`) | `examples/rc_lowpass_ac.sp -o lowpass` | Read magnitude in dB and phase in degrees in `lowpass_ac.csv` in the working directory. |
+| RC frequency response (`.AC`) | `examples/rc_lowpass_ac.sp -o lowpass --raw-out ac.raw` | Read complex `v(out)` in `ac.raw`, or magnitude in dB and phase in degrees in `lowpass_ac.csv`. |
 
 To see how a netlist becomes these results, read
 [How the circuit solver works](docs/SOLVER_ALGORITHMS.md). It follows an RC

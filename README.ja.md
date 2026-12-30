@@ -23,7 +23,7 @@ kirimaspice は、開発初期のオープンソースの SPICE 回路シミュ�
 Linux または macOS でソースからビルドできます。
 設計判断に結果を使う前に、[既知の問題](KNOWN_ISSUES.ja.md)を確認してください。
 
-**開発版 `main` の出力**　波形は `--raw-binary-out waves.raw` で保存します。
+**開発版 `main` の出力**　波形は `--raw-binary-out waves.raw` で保存します。AC では電圧と電流が複素数で入ります。
 `-o` は CSV と Touchstone の基底名を指定します。
 
 **開発版 `main` で追加した機能**　過渡解析で Newton 反復が上限に達し、自動復旧も尽きたときに、
@@ -352,7 +352,7 @@ build/kirimaspice examples/test_simple_divider.sp
 | ダイオードの I–V 特性 `.DC` | `examples/diode_iv.sp --raw-out diode.raw` | 標準出力はスイープの要約です。各電圧での電源電流は `diode.raw` の `i(v1)` で読めます。 |
 | RC の充電波形 `.TRAN` | `examples/rc_step.sp --raw-out step.raw` | `step.raw` の `time` と `v(out)` が時刻と出力電圧です。 |
 | RC の熱雑音 `.NOISE` | `examples/rc_noise.sp --raw-out noise.raw` | `noise.raw` に雑音密度と積分値の 2 つのプロットが入ります。 |
-| RC の周波数応答 `.AC` | `examples/rc_lowpass_ac.sp -o lowpass` | カレントディレクトリの `lowpass_ac.csv` に振幅（dB）と位相（度）が出ます。 |
+| RC の周波数応答 `.AC` | `examples/rc_lowpass_ac.sp -o lowpass --raw-out ac.raw` | `ac.raw` に複素数の `v(out)`、`lowpass_ac.csv` に振幅（dB）と位相（度）が出ます。 |
 
 ネットリストがこうした結果になるまでの計算は、[回路方程式の解き方](docs/SOLVER_ALGORITHMS.ja.md)で追えます。
 充電波形の例題と同じ `R1`（1 kΩ）と `C1`（1 µF）の RC 回路で、ネットリストが行列になり、波形の 1 点になるまでを

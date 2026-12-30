@@ -560,7 +560,9 @@ build/kirimaspice --set R1=2k --probe 'i(R1)' --raw-binary-out step.raw --result
 | 動作点 | 書く | — | — |
 | DC スイープ | 書く | — | — |
 | 過渡解析 | 書く | 書く | — |
-| AC、ひずみ | — | — | それぞれ書く |
+| 周期定常解析 | 1 周期分 | — | — |
+| AC | 複素数の電圧と電流 | — | 書く |
+| ひずみ | — | — | 書く |
 | 雑音 | 密度と積分値の 2 プロット | — | — |
 | 伝達関数、感度 | — | — | — |
 
@@ -606,7 +608,7 @@ pandas、matplotlib、numpy が入っていると機能が増えます。どれ�
 
 | スクリプト | 用途 | 読むもの | あれば使うもの |
 | --- | --- | --- | --- |
-| `kirimaspice_pyapi.py` | Python からネットリストを実行する | ASCII の raw ファイルの最初のプロット | pandas（`to_dataframe`、`--csv`） |
+| `kirimaspice_pyapi.py` | Python からネットリストを実行する | ASCII の raw ファイルの指定したプロット | pandas（`to_dataframe`、`--csv`） |
 | `kirimaspice_repl.py` | 対話的なシェル | `run` ごとの raw ファイル | matplotlib（`plot`）、numpy（`expr`） |
 | `ngspice_shim.py` | `ngspice -b` を呼ぶツール | —（raw ファイルを書く） | — |
 
@@ -636,8 +638,12 @@ print(vout[time.index(1e-3)])    # 0.6321053249481
   隣に書く CSV は、実行のあとで消します。
 - プログラムが失敗すると、どちらも例外を投げます。プログラム自身の出力は取り込みません。単独で
   動かしたときと同じく、結果は標準出力に、ログの行は標準エラーに出ます。
-- raw ファイルの最初のプロットだけを読みます。`.op` と `.tran` のあるネットリストでは、結果は動作点で、
-  過渡解析ではありません。
+- 既定では先頭のプロットを読みます。`.op` の後に `.ac` を実行したときは、
+  `session.run_file(path, plot=1)` で AC を選べます。`run_netlist` の `plot=1` やコマンドラインの
+  `--plot 1` でも同様です。番号は 0 から数えます。
+- AC の `result.series("v(out)")` は複素数の電圧、`result.series("frequency")` は虚部が 0 の周波数です。
+  保存済みの ASCII ファイルの全プロットは、同じモジュールの `iter_ascii_raw(Path("waves.raw"))`
+  で順に読めます。それぞれの結果に `plotname` と `is_complex` があります。REPL は最初の実数プロットを読みます。
 - `result.to_dataframe()` には pandas が要ります。
 
 コマンドラインから `python3 tools/kirimaspice_pyapi.py <ネットリスト>` と実行すると、信号の名前と、

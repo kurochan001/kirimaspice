@@ -60,7 +60,7 @@ says which.
 | `-h`, `--help` | print the usage and exit with 0 |
 | `--version` | print `kirimaspice <version>` and exit with 0 |
 | `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
-| `--raw-out <file>` | write operating point, DC sweep, transient, periodic steady-state and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
+| `--raw-out <file>` | write operating point, DC sweep, AC, transient, periodic steady-state and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
 | `--hdf5-out <file>` | [Optional build](notes/hdf5-output.md). Save operating points, DC sweeps, transients and noise in a new file. Unavailable with `--control`. |
 | `--raw-binary-out <file>` | the same as a binary SPICE3 raw file |
 | `--wav-out <file>` | write the transient result as a WAV file |
@@ -2516,7 +2516,7 @@ function, sensitivity, transient, AC, S-parameters, distortion, noise. What each
 | sensitivity | DC output and parameter derivatives, or complex AC derivatives per parameter and frequency | — | — | — |
 | periodic steady state | points, corrections, periods evaluated, steps, iterations, residual ratio and elapsed time | yes | — | — |
 | transient | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures of `.MEASURE TRAN` | yes | yes | — |
-| AC | the table of `.PRINT AC`, then the measures of `.MEASURE AC` | — | — | always, named after `-o` or the netlist |
+| AC | the table of `.PRINT AC`, then the measures of `.MEASURE AC` | complex plot | — | always, named after `-o` or the netlist |
 | S-parameters | — (the results are in the [Touchstone file](#touchstone-sp)) | — | — | — |
 | distortion | the tables of `.PRINT DISTO` | — | — | — (always its own [CSV file](#distortion-csv)) |
 | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | yes, two plots | — | — |
@@ -3225,13 +3225,14 @@ Under a `.TEMP` list of several values, each run's results follow a line
 ### SPICE3 raw, ASCII (`--raw-out`)
 
 The header has `Title` (`kirimaspice <plot name>`, and for a DC sweep
-`kirimaspice <source> sweep`; not the netlist's title), `Date`, `Plotname`, `Flags: real`, `No. Variables`, `No. Points`
+`kirimaspice <source> sweep`; not the netlist's title), `Date`, `Plotname`, `Flags` (`complex` for AC, `real` otherwise), `No. Variables`, `No. Points`
 and `Variables`, followed by `Values`.
 
 | Analysis | `Plotname` | Variables |
 | --- | --- | --- |
 | operating point | `DC Operating Point` | `v(<node>)`, then `i(<source>)` and the other [currents](#output-signals) the netlist names |
 | DC sweep | `DC Sweep` or, with two sources, `DC Sweep (2D)` | the swept source(s) (type `sweep`), `v(<node>)`, `i(<source>)` |
+| AC | `AC Analysis` | `frequency` in Hz, then selected node voltages and branch currents |
 | periodic steady state | `Periodic Steady-State Analysis` | `time`, voltages and currents for one period |
 | transient | `Transient Analysis` | `time`, `v(<node>)`, `i(<source>)` |
 | noise | `Noise Spectral Density Curves` | `frequency`, `onoise_spectrum`, `inoise_spectrum` |
@@ -3244,6 +3245,12 @@ the nodes and sources are those it names. Each analysis run appends its plot
 to the same file, a noise analysis its two. Each point holds one value per variable, the first on the
 line with the point index.
 
+Each AC sweep has its own plot. Each value is a pair `real,imaginary`, including the frequency with zero imaginary part.
+As for `write all` in AC, `.SAVE` and `.PROBE` select voltages and currents. Device operating values are omitted.
+With `.SAVE none` only the frequency remains. The separate CSV still holds the last sweep of each run.
+Give the two raw files, the netlist, the AC CSV and the files of `--result` and `--wav-out` distinct paths.
+A collision with a raw file gives exit code 2.
+
 The plots of a noise analysis have the names and quantities (`voltage-density`) of ngspice-47 (run 2026-12-28), and with
 `<points per summary>` on the `.NOISE` line also the part of each element (`onoise_r1`, `onoise_r1_thermal`), without the kinds of
 noise that the element does not have here. `.SAVE` leaves them whole; ngspice-47 does not run the analysis when
@@ -3252,14 +3259,16 @@ noise that the element does not have here. `.SAVE` leaves them whole; ngspice-47
 ### SPICE3 raw, binary (`--raw-binary-out`)
 
 The same header and names, then `Binary:` and the values as 8-byte IEEE doubles in the byte order of
-the machine (little-endian on x86-64 and arm64), point after point. For a
+the machine (little-endian on x86-64 and arm64), point after point. Each AC value takes two doubles, real part first. For a
 DC sweep the binary file's title is `kirimaspice DC Sweep Analysis`.
 
 With [`--control`](RUN_CONTROL.md#the-waveforms-while-they-grow), the plot of a transient grows in the file while it runs.
 
 ngspice-47 loads both raw files: on 2026-11-14 its `load` command read a
 transient plot of 502 points written by kirimaspice, ASCII and binary,
-with the same values. Other plots and other readers are not confirmed.
+with the same values. On 2026-12-30 it read both encodings of the [RC filter](spec/AC_RAW.md).
+At cutoff it gave `0.5 - 0.5j` V at the output and `-0.5 - 0.5j` mA into the source.
+Other plots and other readers are not confirmed.
 
 ### AC CSV
 

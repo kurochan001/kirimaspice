@@ -1427,7 +1427,7 @@ static void print_usage(std::ostream& os, const char* program) {
        << "                              measures and diagnostics (docs/RUN_RESULT.md)\n"
        << "  -o <path>                   Use the path stem for CSV and Touchstone names\n"
        << "                              (does not write a waveform to this path)\n"
-       << "  --raw-out <file>            Write SPICE3 ASCII raw for OP, DC, TRAN, PSS and NOISE\n"
+       << "  --raw-out <file>            Write SPICE3 ASCII raw for OP, DC, AC, TRAN, PSS and NOISE\n"
        << "  --raw-binary-out <file>     Write the same plots in SPICE3 binary raw\n"
        << "  --osdi <absolute-path>     Open a trusted native OSDI library for N elements\n"
        << "  --hdf5-out <file>           Save OP, DC, TRAN and NOISE in a new HDF5 file\n"
