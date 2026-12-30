@@ -123,8 +123,8 @@ private:
     bool check_convergence(const DenseVector& x_new, const DenseVector& x_old,
                            Real extra_gmin = 0.0) const;
 
-    /// Compute residual: f = Gx - b
-    void compute_residual(const DenseVector& x, DenseVector& f) const;
+    /// Refine the linear solve if needed and return the largest absolute residual.
+    Real refine_linear_solution(DenseVector& x, SolverStats& stats) const;
 
     /// Initialize solution vector with reasonable guess
     void initialize_solution(DenseVector& x) const;

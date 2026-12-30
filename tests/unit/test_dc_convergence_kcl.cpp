@@ -60,6 +60,17 @@ Real voltage(const OperatingPoint& op, const std::string& node) {
 
 }  // namespace
 
+// The open end draws no DC current. A direct solve can leave the supply
+// carrying the rounding error of the much larger G * V terms.
+TEST(DcConvergenceStep, ResolvesZeroCurrentThroughAnOpenResistorChain) {
+    const auto op = solve("open end\nV1 a 0 1.2\nR1 a b 10\nR2 b c 1\n"
+                          ".options reltol=1e-9 abstol=1e-18 vntol=1e-12\n.op\n.end\n");
+    ASSERT_EQ(op.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(op.solution.size(), 4u);
+    EXPECT_NEAR(voltage(op, "c"), 1.2, 1e-12);
+    EXPECT_NEAR(op.solution.back(), 0.0, 1e-18);
+}
+
 // At 500 pA the relative allowance is about 0.5 pA. Neither that nor
 // ABSTOL (1 pA) covers a change from zero, whatever VNTOL is in volts.
 TEST(DcConvergenceStep, BranchCurrentIsIndependentOfVoltageTolerance) {

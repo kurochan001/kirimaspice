@@ -201,26 +201,58 @@ DenseVector DCSolver::device_residual(const devices::Device& device, const Dense
     return f;
 }
 
-void DCSolver::compute_residual(const DenseVector& x, DenseVector& f) const {
-    // Residual: f = Gx - b
-    f.resize(x.size());
-    std::fill(f.begin(), f.end(), 0.0);
-
-    // Compute Gx using COO format
-    for (std::size_t k = 0; k < mna_.G.values.size(); ++k) {
-        std::uint32_t i = mna_.G.rows[k];
-        std::uint32_t j = mna_.G.cols[k];
-        Real value = mna_.G.values[k];
-
-        if (i < x.size() && j < x.size()) {
-            f[i] += value * x[j];
+// A small branch current can be lost when large conductance terms cancel.
+// Evaluate b - Gx from the original stamps, keeping the rounding error of
+// each product (fma) and each addition (Neumaier summation).
+Real DCSolver::refine_linear_solution(DenseVector& x, SolverStats& stats) const {
+    struct Residual {
+        DenseVector rhs;
+        Real largest = 0.0;
+        Real scaled = 0.0;
+    };
+    const auto residual = [&](const DenseVector& at) {
+        ++stats.function_evals;
+        Residual r{mna_.b};
+        DenseVector errors(at.size(), 0.0);
+        const auto& g = mna_.G;
+        for (std::size_t k = 0; k < g.values.size(); ++k) {
+            const auto i = g.rows[k];
+            const Real a = -g.values[k], b = at[g.cols[k]];
+            const Real product = a * b;
+            const Real old = r.rhs[i];
+            const Real sum = old + product;
+            const Real lost = std::abs(old) >= std::abs(product) ? (old - sum) + product : (product - sum) + old;
+            errors[i] += std::fma(a, b, -product) + lost;
+            r.rhs[i] = sum;
         }
-    }
+        for (std::size_t i = 0; i < r.rhs.size(); ++i) {
+            r.rhs[i] += errors[i];
+            const Real error = std::abs(r.rhs[i]);
+            if (!std::isfinite(error)) {
+                r.largest = r.scaled = std::numeric_limits<Real>::infinity();
+                break;
+            }
+            const Real absolute = i < mna_.num_nodes ? config_.dc.abstol : config_.dc.vntol;
+            const Real tolerance = absolute + config_.dc.reltol * std::abs(mna_.b[i]);
+            r.largest = std::max(r.largest, error);
+            r.scaled = std::max(r.scaled, error / std::max(tolerance, std::numeric_limits<Real>::min()));
+        }
+        return r;
+    };
 
-    // Subtract b
-    for (std::size_t i = 0; i < std::min(f.size(), mna_.b.size()); ++i) {
-        f[i] -= mna_.b[i];
-    }
+    // Reuse the factors once for G dx = b - Gx. Keep the correction only
+    // if it improves the worst row in units of its tolerance. Newton's step
+    // and device-current checks still apply to the resulting candidate.
+    const auto before = residual(x);
+    if (before.scaled <= 1.0 || !std::isfinite(before.scaled)) return before.largest;
+    DenseVector corrected;
+    ++stats.linear_solves;
+    if (!lin_solver_->solve(before.rhs, corrected)) return before.largest;
+    for (std::size_t i = 0; i < x.size(); ++i) corrected[i] += x[i];
+    const auto after = residual(corrected);
+    if (after.scaled >= before.scaled) return before.largest;
+    x.swap(corrected);
+    return after.largest;
 }
 
 bool DCSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_old,
@@ -372,17 +404,7 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
             dump_mna_system_to_files(x_new);
         }
 
-        // Compute residual for convergence check
-        DenseVector f_new;
-        compute_residual(x_new, f_new);
-        stats.function_evals++;
-
-        // Log iteration info
-        Real max_residual = 0.0;
-        for (Real r : f_new) {
-            max_residual = std::max(max_residual, std::abs(r));
-        }
-
+        const Real max_residual = refine_linear_solution(x_new, stats);
         Real max_change = 0.0;
         for (std::size_t i = 0; i < x_new.size(); ++i) {
             max_change = std::max(max_change, std::abs(x_new[i] - x_old[i]));
@@ -951,17 +973,7 @@ ConvergenceStatus DCSolver::solve_with_source_stepping(DenseVector& solution, So
                 return ConvergenceStatus::NUMERICAL_ERROR;
             }
 
-            // Compute residual for convergence check
-            DenseVector f_new;
-            compute_residual(x_new, f_new);
-            stats.function_evals++;
-
-            // Log iteration info
-            Real max_residual = 0.0;
-            for (Real r : f_new) {
-                max_residual = std::max(max_residual, std::abs(r));
-            }
-
+            const Real max_residual = refine_linear_solution(x_new, stats);
             Real max_change = 0.0;
             for (std::size_t i = 0; i < x_new.size(); ++i) {
                 max_change = std::max(max_change, std::abs(x_new[i] - x_old[i]));
@@ -1120,17 +1132,7 @@ ConvergenceStatus DCSolver::solve_with_gmin_stepping(DenseVector& solution, Solv
                 return ConvergenceStatus::NUMERICAL_ERROR;
             }
 
-            // Compute residual for convergence check (without Gmin contribution)
-            DenseVector f_new;
-            compute_residual(x_new, f_new);
-            stats.function_evals++;
-
-            // Log iteration info
-            Real max_residual = 0.0;
-            for (Real r : f_new) {
-                max_residual = std::max(max_residual, std::abs(r));
-            }
-
+            const Real max_residual = refine_linear_solution(x_new, stats);
             Real max_change = 0.0;
             for (std::size_t i = 0; i < x_new.size(); ++i) {
                 max_change = std::max(max_change, std::abs(x_new[i] - x_old[i]));
