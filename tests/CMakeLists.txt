@@ -51,6 +51,11 @@ add_test(NAME cli_linear_raw
         --binary $<TARGET_FILE:kirimaspice>
 )
 
+add_test(NAME cli_device_bias
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_device_bias.py
+        --binary $<TARGET_FILE:kirimaspice>
+)
+
 set(OSDI_CLI_FIXTURES)
 if(KIRIMASPICE_WITH_OSDI)
     list(APPEND OSDI_CLI_FIXTURES --library $<TARGET_FILE:osdi_ohmic>
