@@ -37,3 +37,30 @@ forward bias, temperature changes, analytic slopes, opposite terminal signs
 and alternating calls to independent instances. For each scalar require
 absolute error at most `a + 1e-9 |reference|`, with `a` equal to 1e-15 A,
 1e-15 S, 1e-20 C or 1e-20 F according to the quantity.
+
+## Operating point and DC sweep
+
+Enable the `N` element only when the host has explicitly opened one
+trusted library, through the parser API or `--osdi <absolute-path>`.
+Use `Nname node... module [parameter=value ...]` with all terminals in
+declaration order. The module name selects a descriptor in the opened
+library. Resolve each override in its declared scope. Each element owns
+its own model defaults. Use SPICE values and braced expressions.
+Reject unknown names, repeated parameters, invalid terminal counts and
+unsupported analyses. Opening a library cannot be requested in the deck.
+
+Begin with batch `.OP` and independent source `.DC`. Use the circuit
+temperature for setup. Map uncollapsed internal electrical nodes to
+separate unknowns. Merge collapsed nodes with each other, a terminal or
+ground. Reject a short between distinct external nodes or a topology
+change after allocation. Form the Newton matrix from the current
+derivatives and the right-hand side from their product with the present
+voltages minus the current leaving each node. A ground row is omitted.
+
+For a 3.3 V source and two 1 kΩ resistors, check 1.65 V at the midpoint
+and −1.65 mA through the source from its positive terminal. Include a
+series resistance of 0 Ω and a nonzero value with the same total.
+Sweep a voltage source across a diode from −0.2 V to 0.6 V and compare
+its signed current with the negative of the diode equation above.
+For these circuit checks use absolute error at most
+`a + 1e-6 |reference|`, with `a` of 1e-8 V or 1e-11 A.
