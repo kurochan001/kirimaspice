@@ -2,10 +2,9 @@
 
 [日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
 
-**Proposal · 2026-12-29 · Not implemented**
+**Development plan · 2026-12-30 · M0 complete**
 The English version takes precedence if the two versions differ.
-kirimaspice cannot yet read Verilog-A source or load compiled `.osdi` files.
-The names, supported versions and build settings below are proposals.
+The simulator cannot yet compile Verilog-A or solve a circuit with an external model.
 Track progress separately from the [existing development plan](status-plan.md).
 
 The first goal is to replace one resistor in the [voltage divider](../../examples/test_simple_divider.sp)
@@ -59,8 +58,23 @@ Serialize evaluations of the same library until it has been verified for concurr
 
 ## 2. Milestones and acceptance criteria
 
-Work has yet to start on any milestone. At each stage, record the target versions, test environment,
-results and remaining limitations before updating the support table.
+**M0 verification.** On 2026-12-30, macOS arm64, Release, a copy of `modules/osdi/` alone
+built and passed its test with Apple Clang 21. The standalone test also passed with GCC 16.
+In separate builds of the simulator, all 2,557 tests passed with the default off (GCC 16)
+and all 2,558 passed with the option on (Apple Clang 21).
+
+```sh
+cmake -S modules/osdi -B build/osdi -DCMAKE_BUILD_TYPE=Release
+cmake --build build/osdi
+ctest --test-dir build/osdi --output-on-failure
+```
+
+**M1 is partial.** The [standalone API](../../modules/osdi/include/kirimaspice/osdi/probe.hpp)
+opens a trusted file given explicitly by absolute path. It checks the version, required exports
+and declared count per section 2.1 of the 0.3 draft. Native code may run at open time.
+Use only trusted files. Tests use original symbol fixtures. The probe reads no descriptor records.
+Compiler output, model enumeration, evaluation, simulator integration and Linux operation
+remain unverified. A netlist cannot invoke this API.
 
 | Milestone | Work | Acceptance tests |
 | --- | --- | --- |
