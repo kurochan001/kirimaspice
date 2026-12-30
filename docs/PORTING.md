@@ -2,7 +2,7 @@
 
 [日本語](PORTING.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-29** for v0.0.5. This guide is for running with
+**Updated 2026-12-30** for [`main`](../CHANGELOG.md#unreleased). This guide is for running with
 kirimaspice a netlist written for ngspice. It says what is the same, how
 the commands map, and what to check in the netlist, in the order in which
 it is usually met. Each difference was found by running kirimaspice and
@@ -52,6 +52,7 @@ Three tables show at a glance what carries over. The ngspice columns are
 from its manual (version 42, Table 2.1, sections 2.2 and 11.2); the
 kirimaspice columns were checked by running v0.0.3 on 2026-12-26, and the row of `.CONTROL`
 with commit `448c8ad` on 2026-12-27.
+The `N` and `.PSS` examples were run on `main` at `9743a7fc` on 2026-12-30.
 
 **First letters.** Look for the rows in bold: the letter exists in both
 programs and means another device.
@@ -64,7 +65,12 @@ programs and means another device.
 | `O` | Lossy line, parameters on an `LTRA` card | The same, with `L` and `C` above 0; or parameters on its own line |
 | `A` | Any XSPICE code model | `adc_bridge` and `dac_bridge` only, in a mixed-signal session |
 | **`Y`** | **Single lossy line (TXL)** | **TRIAC** |
-| `N`, `P`, `U` | Verilog-A or numerical device, coupled lines, RC line or digital block | Parse error |
+| `N` | Verilog-A or numerical device | Experimental [OSDI 0.5](notes/verilog-a-osdi-plan.md#run) on `main` for compiled Verilog-A models. Unavailable in v0.0.5. |
+| `P`, `U` | Coupled lines, RC line or digital block | Parse error |
+
+For `N`, build with `-DKIRIMASPICE_WITH_OSDI=ON`. Pass one trusted library to `--osdi` by absolute path.
+The netlist cannot open the library. List all terminals in declaration order, then the exported module name and the overrides,
+as in [`N1 high out k_resistor r=500 scale=2`](../examples/osdi_divider.sp).
 
 **MOSFET levels.** `LEVEL=10` is accepted by both and is not the same device.
 

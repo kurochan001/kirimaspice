@@ -446,9 +446,9 @@ ngspice について書いていることは、それぞれのマニュアルに
 
 ## プラットフォーム
 
-- [開発版 `60f1a7ae` の結果](README.ja.md#現状)は、macOS（arm64、GCC 16.2.0、ngspice 47）で全件合格です。
-  Ubuntu 24.04（x86-64）の GCC と Clang では、ngspice が必要な 1 件を除いて合格しました。
-  macOS の Homebrew Clang と Apple Clang はこのコミットでは未確認です。
+- [開発版 `9743a7fc`](README.ja.md#現状) は macOS arm64 の GCC 16.2.0、ngspice 47 で全 2,575 件に合格しました。
+  Apple Clang 21 で OSDI を有効にすると全 2,583 件に合格しました。Ubuntu 24.04 x86-64 の通常の CI では GCC と Clang で各 2,574 件が合格し、
+  ngspice が必要な 1 件をスキップしました。[Linux での OSDI 検証結果](docs/notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証)もあります。
 - 2026-11-14 に、arm64 の新しい `ubuntu:24.04` のコンテナ（macOS 上の Colima）で、README の手順どおりに
   行いました。GCC 13.3.0、CMake 3.28.3、Ninja 1.11.1、Python 3.12.3、Git 2.43.0、`libsuitesparse-dev`
   1:7.6.1+dfsg-1build1 で、ビルドでき、登録された 1097 件のテストのうち、1066 件が合格、23 件がスキップ、

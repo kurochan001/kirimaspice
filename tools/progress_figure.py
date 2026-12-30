@@ -25,7 +25,7 @@ def checklist(path):
 
 
 def roadmap(path):
-    """Read the proposed order and labels from the plan's linked task table."""
+    """Read the original order and labels from the plan's linked task table."""
     rows = re.findall(r"^\| (\d+) \| \[([^\]]+)\]\(#([\w-]+)\)",
                       path.read_text(encoding="utf-8"), re.M)
     if not rows or any(int(n) != i for i, (n, _, _) in enumerate(rows, 1)):
@@ -49,8 +49,8 @@ def render(groups, tasks, day, japanese):
     plan = band + 119
     rows = (len(tasks) + 1) // 2
     height = plan + 96 + 33 * rows
-    plan_label = "今後の開発計画" if japanese else "Development roadmap"
-    order = "着手順（案）" if japanese else "Proposed order"
+    plan_label = "開発計画と結果" if japanese else "Development roadmap"
+    order = "当初の計画順" if japanese else "Original order"
     separate = ("Verilog-A（OSDI）対応は TODO の残り件数に含めません。" if japanese else
                 "Verilog-A support via OSDI is tracked separately from the TODO count.")
     task_list = ", ".join(f"{i}. {name}" for i, (_, name) in enumerate(tasks, 1))

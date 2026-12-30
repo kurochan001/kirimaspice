@@ -459,7 +459,7 @@ v0.0.1 ではこの場合もこのメッセージになるため、電源の名�
 | `.SUBCKT`、`.MODEL`、`.PARAM`、`.LIB` のセクション、`B` 電源 | ngspice と同じように読む |
 | BSIM4 のカード（`LEVEL` 14、54） | 読む。`MOBMOD` は 0 から 6 |
 | BSIM3 のカード（`LEVEL` 8、49） | `VERSION` にかかわらず BSIM3v3.3 として読む（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
-| BSIM-CMG などの Verilog-A モデル | 使えない |
+| BSIM-CMG などの Verilog-A モデル | 開発版 `main` で [OSDI 0.5](notes/verilog-a-osdi-plan.ja.md#run) を有効にし、信頼できるコンパイル済みライブラリを `--osdi` で指定。BSIM-CMG 112.1.0 で確認済み。v0.0.5 では利用不可 |
 | ngspice にない LTspice の書き方 | [多くを読む](PORTING.ja.md#ltspice-用のネットリスト) |
 | ngspice にない PSPICE、HSPICE、Spectre の文法 | 全体としては未確認。PSPICE の書き方の一部は読む（`SDT()`、`B` 電源の `limit(x,low,high)`、[`.DC`](REFERENCE_MANUAL.ja.md#dc-の掃引) の掃引など） |
 | 暗号化された部分 | 読めない |
@@ -720,9 +720,9 @@ ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/act
 
 ### どのプラットフォームで動きますか？
 
-開発版 `60f1a7ae` は macOS（arm64、GCC 16.2.0）と Ubuntu 24.04（x86-64、GCC と Clang）で
-ビルドし、テストしました。v0.0.5 も Ubuntu の CI で確認しました（[結果](../README.ja.md#現状)）。
-このコミットでの macOS の Clang、Windows、WSL 2 は未確認です。
+[開発版 `9743a7fc`](../README.ja.md#現状) を macOS arm64 の GCC 16.2.0 と Apple Clang 21、
+Ubuntu 24.04 x86-64 の GCC と Clang で検証しました。Ubuntu の通常の CI は ngspice が必要な 1 件をスキップします。
+ngspice を入れた実行と OSDI を有効にした実行の結果は README に分けて掲載しています。このコミットでの Windows と WSL 2 は未確認です。
 
 ### 複数のスレッドを使いますか？
 

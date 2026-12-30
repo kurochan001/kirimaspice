@@ -136,6 +136,8 @@ file of comments and blank lines alone counts as no.
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | a push to `main`, or by hand | `tools/local_ci.py` on Ubuntu 24.04 with GCC and with clang; a history scan with `tools/check_banned.py --history` |
 | `.github/workflows/nightly.yml` | 18:17 UTC every day, or by hand | `tools/local_ci.py` with AddressSanitizer; `tools/local_ci.py` with ngspice installed, so that the ngspice comparisons run |
+| [`ai-policy.yml`](../.github/workflows/ai-policy.yml) | pull requests and pushes to `main` | Check policy documents and commit trailers |
+| [`osdi.yml`](../.github/workflows/osdi.yml) | manual, [OSDI on Linux](notes/verilog-a-osdi-plan.md#linux-x86-64-verification) | Choose `suite` for standalone and integrated tests, or `bsim-cmg` for compiled Verilog-A circuits and an ngspice 47 comparison |
 
 The workflows run on GitHub's standard runners; they do not use
 self-hosted runners, as the public logs of a job name the machine that ran

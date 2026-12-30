@@ -504,7 +504,7 @@ unknown device type or `LEVEL` is an error.
 | `.SUBCKT`, `.MODEL`, `.PARAM`, `.LIB` sections, `B` sources | Read as ngspice reads them |
 | BSIM4 cards (`LEVEL` 14 or 54) | Read, with `MOBMOD` 0 to 6 |
 | BSIM3 cards (`LEVEL` 8 or 49) | Read as BSIM3v3.3, whatever their `VERSION` ([known issues](../KNOWN_ISSUES.md#device-models)) |
-| BSIM-CMG and other Verilog-A models | Not available |
+| BSIM-CMG and other Verilog-A models | On `main`, enable [OSDI 0.5](notes/verilog-a-osdi-plan.md#run) and pass a trusted compiled library to `--osdi`. Tested with BSIM-CMG 112.1.0. Unavailable in v0.0.5. |
 | Forms of LTspice that ngspice does not share | [Many are read](PORTING.md#netlists-written-for-ltspice) |
 | Syntax of PSPICE, HSPICE or Spectre that ngspice does not share | Not confirmed as a whole; some forms of PSPICE are read, such as `SDT()`, `limit(x,low,high)` in a `B` source and the sweeps of [`.DC`](REFERENCE_MANUAL.md#sweeps-of-dc) |
 | Encrypted parts | Not readable |
@@ -812,9 +812,9 @@ place at a time; sessions on several threads were not tested.
 
 ### Which platforms does it run on?
 
-Development build `60f1a7ae` passed the tests on macOS (arm64, GCC 16.2.0) and Ubuntu 24.04
-(x86-64, GCC and Clang). CI also tested v0.0.5 on Ubuntu ([results](../README.md#status)).
-Clang on macOS, Windows and WSL 2 are unconfirmed for this commit.
+We tested [`9743a7fc`](../README.md#status) on macOS arm64 with GCC 16.2.0 and Apple Clang 21
+and on Ubuntu 24.04 x86-64 with GCC and Clang. The regular Ubuntu jobs skip the test that needs ngspice.
+The README lists separate runs with ngspice and OSDI. Windows and WSL 2 remain unverified for this commit.
 
 ### Does it use more than one thread?
 

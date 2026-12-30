@@ -8,6 +8,7 @@ analyses the program offers and reading the results. It was reviewed on
 with GCC 16.2.0; the program reported `kirimaspice v0.0.0`, and the values
 its examples show were checked by running that build. On 2026-12-29 all seven complete netlists in this manual ran successfully
 with both the v0.0.5 release and development build `60f1a7ae`.
+All seven also ran successfully on `main` at `9743a7fc` on 2026-12-30.
 
 For lookup by option, element, directive or output format, use the
 [Reference Manual](REFERENCE_MANUAL.md). For what is known to be wrong or
@@ -215,6 +216,19 @@ C1 out 0 1u
 .end
 ```
 
+### Try a compiled Verilog-A model
+
+On `main`, enable `-DKIRIMASPICE_WITH_OSDI=ON` and follow the [divider instructions](notes/verilog-a-osdi-plan.md#run)
+to compile the example models for your platform. **Use only a trusted library. Opening it can execute native code.**
+With the binary and library in `build/external`, run
+
+```sh
+build/external/kirimaspice --osdi "$PWD/build/external/devices.osdi" examples/osdi_divider.sp
+```
+
+In [the netlist](../examples/osdi_divider.sp), `N1 high out k_resistor r=500 scale=2` gives a 1 kΩ resistor.
+Together with `R2` it divides 3.3 V in half. Check for `V(out) = 1.65 V`.
+
 ## Choose the analyses
 
 Choose the main question first; the detailed syntax and the directives
@@ -262,11 +276,12 @@ The program runs these analyses:
 | `.SENS v(out) AC DEC 10 1k 100k` | complex AC sensitivity from 1 kHz to 100 kHz, with ten points per decade |
 | `.NOISE V(<out>) <source> DEC\|OCT\|LIN <n> <fstart> <fstop>` | the output noise and the input-referred noise over frequency |
 | `.DISTO DEC\|OCT\|LIN <n> <fstart> <fstop> [<f2overf1>]` | the harmonics, or the products of two tones, of small signals |
+| `.PSS <period> <step> [MAXITER=n]` | [One steady-state period](PERIODIC_ANALYSIS.md) of a driven circuit on `main`. Specify both times in seconds and run `.PSS` alone. |
 | `.TEMP <t1> <t2> ...` (°C) | every analysis at each temperature (see below) |
 | `.STEP PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | every analysis once for each value of the parameter (see below) |
 | `.FOUR <f> v(<node>) ...` | the harmonics of each signal, after the transient |
 
-A netlist can ask for more than one; they run in the order DC sweep,
+Apart from `.PSS`, a netlist can request several analyses. They run in the order DC sweep,
 operating point, transfer function, sensitivity, transient, AC, distortion, noise. With both `.OP` and `.DC`, both run, as
 in ngspice. A netlist that asks for none runs the operating point as for `.OP`:
 it prints the voltages and currents and writes the output files.
@@ -623,6 +638,7 @@ use `build/kirimaspice inspect --format=json examples/rc_step.sp`.
 
 | Option | File |
 | --- | --- |
+| `--hdf5-out <file>` | New HDF5 archive for operating points, DC sweeps, transients and noise. Requires `-DKIRIMASPICE_WITH_HDF5=ON`. |
 | `--raw-out <file>` | SPICE3 raw, ASCII |
 | `--raw-binary-out <file>` | SPICE3 raw, binary |
 | `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
@@ -631,6 +647,10 @@ use `build/kirimaspice inspect --format=json examples/rc_step.sp`.
 | AC and distortion analyses | A separate CSV for each (automatic) |
 | the command `wrdata <file> <signals>` of a `.control` block | a text table of the signals and expressions that it names ([form](REFERENCE_MANUAL.md#table-files-wrdata)) |
 | the command `write <file> <signals>` of a `.control` block | SPICE3 raw, binary or ASCII, of the signals and expressions that it names, or of all ([form](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)) |
+
+Use separate paths for inputs and outputs. For example, `-o lowpass` on an AC run reserves `lowpass_ac.csv`,
+so name the raw file `lowpass.raw`. Batch runs reject a collision with exit code 2.
+The check includes files read by `.INCLUDE` and `.LIB`, hard links and names generated for `.STEP` and `.TEMP`.
 
 Not every run writes every file:
 

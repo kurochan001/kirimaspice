@@ -117,6 +117,8 @@ noreply でないコミットの作者です。出てはいけない名前は、
 | --- | --- | --- |
 | `.github/workflows/ci.yml` | `main` への push、または手動 | Ubuntu 24.04 で GCC と clang による `tools/local_ci.py`。`tools/check_banned.py --history` による履歴の検査 |
 | `.github/workflows/nightly.yml` | 毎日 18:17 UTC、または手動 | AddressSanitizer 付きの `tools/local_ci.py`。ngspice を入れた `tools/local_ci.py`（ngspice との比較が実行される） |
+| [`ai-policy.yml`](../.github/workflows/ai-policy.yml) | プルリクエスト、`main` への push | 方針文書とコミットのトレーラーを検査 |
+| [`osdi.yml`](../.github/workflows/osdi.yml) | 手動で [OSDI on Linux](notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証) を実行 | `suite` は単独・結合試験、`bsim-cmg` はコンパイル済み Verilog-A モデルの回路試験と ngspice 47 との照合 |
 
 ワークフローは GitHub の標準のランナーで動き、セルフホストのランナーは使いません。ジョブの公開ログに、
 実行したマシンの名前が出るためです。履歴の検査の非公開パターンは、リポジトリのシークレット

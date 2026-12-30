@@ -2,8 +2,8 @@
 
 [English](README.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-機能を 1 つずつ見せる小さなネットリストです。どれにも解析解があり、CTest がそれぞれを実行して、
-表に書いたその例の許容誤差の範囲で解析解と比べます（`tests/scripts/test_examples.py`、テスト `example_*`）。
+表の各ネットリストで機能を 1 つずつ紹介します。CTest が表の回路を実行し、
+右端の列に示す許容誤差の範囲で解析解と比べます（`tests/scripts/test_examples.py`、テスト `example_*`）。
 別記のない実測値は、はじめの 6 例が 2026-12-06 のコミット `60c52d5`、続く 7 例が 2026-12-23 の `c8575ad`、続く 3 例が
 2026-12-24、最後の 2 例が 2026-12-25 に実行したときのものです。CTest が比べるのは解析解で、これらの桁ではありません。[ビルド](../docs/USER_MANUAL.ja.md#ビルド)してから、ソースの最上位で
 例を実行します。
@@ -30,6 +30,11 @@
 | [bjt_distortion.sp](bjt_distortion.sp) | `.DISTO`、`DISTOF1`、`.PRINT DISTO` | ひずみ | 1 kHz での V(c1) の HD2 | 0.966503 % | 0.966503 % | 相対 1e-5 |
 | [buck_converter.sp](buck_converter.sp) | パワー MOSFET、素子の電流、電力を求める `par('...')`、自分の熱で温まるダイオード | 過渡解析 | 負荷の電力と損失の合計 | 9.4036 W（電源が出す電力） | 9.4034 W | 1e-3 W |
 | [gm_over_id.sp](gm_over_id.sp) | 動作点の値の出力 `@m1[gm]` と、それを使う `.MEASURE` | DC スイープ | 求めた幅での、gm/ID = 15 /V のときの gm | 1 mS | 0.99955 mS | 2e-6 S |
+
+## 開発版 `main` の追加例
+
+- [`periodic_rc.sp`](periodic_rc.sp) は [`.PSS`](../docs/PERIODIC_ANALYSIS.ja.md) で矩形波に対する RC 回路の定常応答を 1 周期分保存します。周期 100 µs、刻み 1 µs で両端を含めて 101 点です。
+- [`osdi_divider.sp`](osdi_divider.sp) は 1 kΩ の抵抗の片方をコンパイル済みの Verilog-A モデルで置き換えます。[OSDI のビルドと実行の手順](../docs/notes/verilog-a-osdi-plan.ja.md#run)に従い、`out` が 1.65 V になることを確認してください。
 
 ## 分圧回路
 

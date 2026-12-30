@@ -642,9 +642,9 @@ says otherwise.
 
 ## Platforms
 
-- [Development build `60f1a7ae`](README.md#status) passed all tests on macOS (arm64, GCC 16.2.0, ngspice 47).
-  On Ubuntu 24.04 (x86-64), GCC and Clang passed all except the one skipped test that needs ngspice.
-  Homebrew Clang and Apple Clang on macOS are unconfirmed for this commit.
+- [Development build `9743a7fc`](README.md#status) passed all 2,575 tests on macOS arm64 with GCC 16.2.0 and ngspice 47.
+  With Apple Clang 21 and OSDI enabled, all 2,583 passed. On Ubuntu 24.04 x86-64, the regular GCC and Clang jobs
+  each passed 2,574 and skipped the one test requiring ngspice. See the separate [Linux OSDI results](docs/notes/verilog-a-osdi-plan.md#linux-x86-64-verification).
 - On 2026-11-14, the README's steps were followed in a fresh `ubuntu:24.04`
   container on arm64 (Colima on macOS): GCC 13.3.0, CMake 3.28.3, Ninja
   1.11.1, Python 3.12.3, Git 2.43.0 and `libsuitesparse-dev`

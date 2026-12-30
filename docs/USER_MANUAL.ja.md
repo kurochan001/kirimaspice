@@ -7,6 +7,7 @@
 GCC 16.2.0 でビルドし、プログラムは `kirimaspice v0.0.0` と表示しました。例が示す値は、そのビルドを
 実行して確かめました。2026-12-29 に、このマニュアルに完全な形で載せた 7 件のネットリストが、
 公開版 v0.0.5 と開発版 `60f1a7ae` の両方で正常に終了することを確認しました。
+2026-12-30 に開発版 `9743a7fc` でも 7 件すべてが正常に終了しました。
 
 オプション、素子、ディレクティブ、出力形式を引くときは[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)を
 使ってください。間違っていることや足りないことは [KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md) にあります。
@@ -189,6 +190,19 @@ C1 out 0 1u
 .end
 ```
 
+### コンパイル済みの Verilog-A モデルを試す
+
+開発版 `main` を `-DKIRIMASPICE_WITH_OSDI=ON` でビルドし、[分圧回路の手順](notes/verilog-a-osdi-plan.ja.md#run)に沿って
+使う環境向けにモデルをコンパイルします。**ライブラリを開くとネイティブコードが実行されることがあります。信頼できるものだけを指定してください。**
+実行ファイルとライブラリを `build/external` に置いた場合は次のように実行します。
+
+```sh
+build/external/kirimaspice --osdi "$PWD/build/external/devices.osdi" examples/osdi_divider.sp
+```
+
+[ネットリスト](../examples/osdi_divider.sp)の `N1 high out k_resistor r=500 scale=2` は 1 kΩ の抵抗です。
+`R2` と合わせて 3.3 V を半分に分けます。出力に `V(out) = 1.65 V` と表示されることを確認してください。
+
 ## 解析を選ぶ
 
 まず調べたいことから主な解析を選びます。詳しい構文、温度ごとの実行、高調波の指定は後の表にあります。
@@ -234,11 +248,12 @@ C1 out 0 1u
 | `.SENS v(out) AC DEC 10 1k 100k` | 1 kHz から 100 kHz まで、1 デケードにつき 10 点での複素 AC 感度 |
 | `.NOISE V(<出力>) <電源> DEC\|OCT\|LIN <n> <fstart> <fstop>` | 周波数ごとの出力の雑音と入力換算の雑音 |
 | `.DISTO DEC\|OCT\|LIN <n> <fstart> <fstop> [<f2overf1>]` | 小さい信号の高調波、または 2 つの音の相互変調 |
+| `.PSS <周期> <刻み> [MAXITER=n]` | 開発版 `main` で駆動回路の[定常波形 1 周期分](PERIODIC_ANALYSIS.ja.md)を求めます。時間はどちらも秒で指定し、`.PSS` を単独で実行します。 |
 | `.TEMP <t1> <t2> ...`（°C） | 各温度でのすべての解析（下を参照） |
 | `.STEP PARAM <名前> <開始> <終了> <刻み>`、`.STEP PARAM <名前> LIST <値>` | パラメーターの値ごとに 1 回ずつ、すべての解析（下を参照） |
 | `.FOUR <f> v(<ノード>) ...` | 過渡解析の後に、それぞれの信号の高調波 |
 
-1 つのネットリストで複数を指定できます。実行の順は、DC スイープ、動作点、伝達関数、感度、過渡解析、AC、ひずみ、ノイズです。
+`.PSS` を除き、1 つのネットリストで複数の解析を指定できます。実行の順は、DC スイープ、動作点、伝達関数、感度、過渡解析、AC、ひずみ、ノイズです。
 `.OP` と `.DC` の両方があると、ngspice と同じく両方を実行します。何も指定しないネットリストでは、`.OP` が
 あるものとして動作点を実行し、電圧と電流を表示して、出力ファイルも書きます。
 
@@ -544,6 +559,7 @@ build/kirimaspice --set R1=2k --probe 'i(R1)' --raw-binary-out step.raw --result
 
 | オプション | ファイル |
 | --- | --- |
+| `--hdf5-out <ファイル>` | 動作点、DC 掃引、過渡解析、雑音解析の結果を新規の HDF5 ファイルに保存。`-DKIRIMASPICE_WITH_HDF5=ON` が必要 |
 | `--raw-out <ファイル>` | SPICE3 raw、ASCII |
 | `--raw-binary-out <ファイル>` | SPICE3 raw、バイナリ |
 | `-o <パス>` | CSV と Touchstone の基底名を指定。末尾の拡張子を除く。このパス自体には波形を書かない |
@@ -552,6 +568,10 @@ build/kirimaspice --set R1=2k --probe 'i(R1)' --raw-binary-out step.raw --result
 | AC 解析、ひずみ解析 | それぞれの結果の CSV（自動） |
 | `.control` ブロックのコマンド `wrdata <ファイル> <信号>` | 名指した信号と式のテキストの表（[書式](REFERENCE_MANUAL.ja.md#表のファイルwrdata)） |
 | `.control` ブロックのコマンド `write <ファイル> <信号>` | 名指した信号と式、またはすべての信号の SPICE3 raw、バイナリか ASCII（[書式](REFERENCE_MANUAL.ja.md#control-ブロックの-raw-ファイルwrite)） |
+
+入力と各出力には別々のパスを使います。たとえば AC 解析に `-o lowpass` を指定すると `lowpass_ac.csv` が作られるので、
+raw ファイルには `lowpass.raw` など別の名前を付けます。バッチ実行ではパスが重なると終了コード 2 で止まります。
+`.INCLUDE` と `.LIB` で読み込んだファイル、ハードリンク、`.STEP` や `.TEMP` で生成した名前も検査します。
 
 どの実行でもすべてのファイルを書くわけではありません。
 

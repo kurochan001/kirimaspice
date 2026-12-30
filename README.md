@@ -32,6 +32,7 @@ Use `-o` to set the base name for CSV and Touchstone.
 **New on `main` after v0.0.5.** If a transient step still hits the Newton iteration limit after automatic recovery,
 a host can change the settings and [retry that step](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge).
 Both builds report `0.0.5`. Check the `hello` reply for `retryStep/1` to detect support.
+See [unreleased changes](CHANGELOG.md#unreleased) for `.PSS`, optional OSDI and HDF5 support, and the removal of SSF output.
 
 AI tools generated most of the code. People are
 responsible for the specifications, the tests and the review, under the
@@ -58,17 +59,20 @@ point at a time.
 
 ## Status
 
-![Progress by area, verified mixed-signal milestones M1–M5 and the proposed order of development tasks.](docs/figures/development-progress.svg)
+![Progress by area, verified mixed-signal milestones M1–M5 and the eight development steps.](docs/figures/development-progress.svg)
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Development roadmap](#development-roadmap) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-30, `7f187da7` passed all 2,575 CTest tests on macOS.
+On 2026-12-30, `9743a7fc` passed all 2,575 CTest tests in the default macOS build and all 2,583 with OSDI enabled.
 Regular Ubuntu CI skips the one test that runs ngspice because those jobs omit ngspice.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64, GCC 16.2.0, ngspice 47 (`7f187da7`, local) | 2,575 | 2,575 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC or Clang, per job ([`7f187da7`](https://github.com/kurochan001/kirimaspice/actions/runs/52738076096)) | 2,575 | 2,574 | 0 | 1 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`9743a7fc`, local) | 2,575 | 2,575 | 0 | 0 | 0 |
+| macOS arm64, Apple Clang 21, ngspice 47, OSDI (`9743a7fc`, local) | 2,583 | 2,583 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([`9743a7fc`](https://github.com/kurochan001/kirimaspice/actions/runs/52753735076)) | 2,575 | 2,574 | 0 | 1 | 0 |
+| Ubuntu 24.04, GCC, ngspice 42 ([`9c49d4ef`, Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52750676399)) | 2,575 | 2,575 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC, ngspice 42, OSDI ([`94d725ff`, suite](https://github.com/kurochan001/kirimaspice/actions/runs/52749882765)) | 2,583 | 2,583 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.5](https://github.com/kurochan001/kirimaspice/actions/runs/52318526316)) | 2,554 | 2,553 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)) | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC, ngspice 42 ([v0.0.3, nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)) | 2,424 | 2,424 | 0 | 0 | 0 |
@@ -87,18 +91,18 @@ signals in one FST file.
 
 ## Development roadmap
 
-Issues affecting existing simulation results come first. The proposed order combines
-[the six tasks in the development plan](docs/notes/status-plan.md) with two stages of
-[Verilog-A support through OSDI](docs/notes/verilog-a-osdi-plan.md), tracked separately at steps 5 and 8.
+The [six tasks in the development plan](docs/notes/status-plan.md) are complete.
+Steps 5 and 8 cover [OSDI support](docs/notes/verilog-a-osdi-plan.md), tracked separately.
+The table follows the original plan order.
 
-| Order | Task | Goal |
+| Order | Task | Result |
 | ---: | --- | --- |
 | 1 | [Default time step](docs/notes/status-plan.md#step) | Done. Fixed steps remain the default. Set `ADAPTIVE_STEP=1` to opt in to adaptive steps. |
 | 2 | [SCR and TRIAC operating points](docs/notes/status-plan.md#devices) | Done. The model covers currents below the holding current and commits the latch on acceptance. |
 | 3 | [Transient performance](docs/notes/status-plan.md#performance) | Investigation complete. Sharing charge integration coefficients slowed the BSIM4 ring and the RC ladder. |
 | 4 | [Split large files](docs/notes/status-plan.md#files) | Done. Five files were split by responsibility. Tests and representative circuit outputs agree. |
 | 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | M0–M3 verified on macOS arm64 and Linux x86-64, including a 1.65 V divider and a diode DC sweep. |
-| 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | Find a state that repeats after one period in a driven circuit with a known period. |
+| 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | [`.PSS`](docs/PERIODIC_ANALYSIS.md) saves one verified period of a driven circuit with a known period. |
 | 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | [Optional archives](docs/notes/hdf5-output.md) preserve double precision and support partial reads. |
 | 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | AC, transient and session rollback tests passed on macOS arm64 and Linux x86-64. BSIM-CMG 112.1.0 matched ngspice 47 in DC, AC, transient and noise spectrum tests on both platforms. |
 
@@ -122,6 +126,7 @@ The parser accepts these elements:
 | `S`, `W` | Switches controlled by a voltage or a current |
 | `S` with three nodes, `Y` | SCR, TRIAC |
 | `T`, `O` | Lossless and lossy transmission lines |
+| `N` | Compiled Verilog-A model from a trusted [OSDI 0.5 library](docs/notes/verilog-a-osdi-plan.md#run) selected with `--osdi` (experimental, off by default) |
 | `X` | Subcircuit instance |
 
 For `M`, the `LEVEL` of the `.model` selects the model: 1 (default), 3,
@@ -153,8 +158,8 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 ## Compared with other SPICE simulators
 
 These tables compare SPICE simulators that are free to use. The kirimaspice
-column describes [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5).
-Features marked “planned” are on the [development roadmap](#development-roadmap) and are unavailable in v0.0.5.
+column describes [`main` at `9743a7fc`](#status). See the [unreleased changes](CHANGELOG.md#unreleased)
+for differences from [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5).
 The other columns summarize the sources below, including older manuals where noted.
 "Not confirmed" means support is unknown. A shared directive or
 model name does not guarantee the same defaults or results.
@@ -221,7 +226,7 @@ Both can miss a peak between the sampled values. If a netlist contains a
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | Levels 1 and 3, BSIM3v3.3, BSIM4 4.8.3 | Levels 1–6 and 9, BSIM3, BSIM4, BSIMSOI, HiSIM2, HiSIM_HV | Most of Spice3's models, the BSIM family, PSP | Levels 1–3, BSIM3, BSIM4, BSIMSOI, EKV (IV guide) | MOS3 and BSIM3 (user examples) | Levels 1–6, with BSIM1 and BSIM2 | Levels 1–3 |
-| FinFET | Simplified model (`LEVEL=12`) | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
+| FinFET | Simplified model (`LEVEL=12`) or BSIM-CMG 112.1.0 through optional OSDI | BSIM-CMG through OSDI | BSIM-CMG | Not confirmed | Not confirmed | No | No |
 | Verilog-A models | Experimental [OSDI 0.5](docs/notes/verilog-a-osdi-plan.md#run) for OP, DC, AC, transient and noise analysis | Compiled by OpenVAF, loaded through OSDI | Converted to C++ by ADMS | Not confirmed | Not confirmed | No | No |
 | Power devices | VDMOS, IGBT, SiC MOSFET, GaN HEMT, SCR, TRIAC | VDMOS | VDMOS (`LEVEL=18`) | VDMOS, IGBT | SiC and GaN transistors, vertical MOSFET | Not confirmed | Not confirmed |
 | Device self-heating (examples) | Diodes and VDMOS with [`THERMAL`](docs/REFERENCE_MANUAL.md#self-heating-of-power-devices) | Diodes, VDMOS, VBIC | MEXTRAM (`LEVEL=505`) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
@@ -260,7 +265,7 @@ These tables do not compare speed. See [How fast is it?](docs/FAQ.md#how-fast-is
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Netlist and model import | Follows ngspice where dialects differ; reads [many forms of LTspice](docs/PORTING.md#netlists-written-for-ltspice); others not confirmed | Modes for PSPICE, LTspice and HSPICE | XDM translates PSpice, HSPICE and a subset of Spectre | Third-party `.MODEL` and `.SUBCKT` files | SPICE netlists and other makers' models | SPICE2 | — |
-| Output files | SPICE3 raw (ASCII, binary), WAV, CSV (AC, `.DISTO`, `.MC`), text tables | Raw, text tables, WAV | `.prn` text, CSV, raw (ASCII, binary) | Raw (binary, ASCII), WAV | `.qraw`, export at equal time steps | Raw (ASCII, binary) | Printed listing |
+| Output files | SPICE3 raw (ASCII, binary), WAV, CSV (AC, `.DISTO`, `.MC`), Touchstone, text tables, optional HDF5 | Raw, text tables, WAV | `.prn` text, CSV, raw (ASCII, binary) | Raw (binary, ASCII), WAV | `.qraw`, export at equal time steps | Raw (ASCII, binary) | Printed listing |
 | Touchstone export | `.SP` writes `.sNp` (v1 for a common Z0, v2.0 for differing Z0) | `wrs2p` (two ports, v1) | `.LIN` (v1 or v2) | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Viewing a waveform | Plot with the [Python tools](docs/USER_MANUAL.md#use-the-python-tools) or follow signals between waveforms and the schematic in VS Code | Built-in plots, `pyplot` with matplotlib | Other programs | Built-in viewer | Built-in viewer | nutmeg | Line-printer plots |
 | Signal selection | `.SAVE` for raw files, `.PROBE` for extra currents | `.SAVE`, `.PROBE` | `.PRINT` (`.SAVE` writes bias conditions) | `.SAVE` | `.SAVE` | `.SAVE` | `.PRINT`, `.PLOT` |
@@ -354,6 +359,13 @@ ctest --test-dir build --output-on-failure
 
 The build directory may be anywhere; `tools/local_ci.py` uses `build/`. If SuiteSparse is installed elsewhere, add
 `-DCMAKE_PREFIX_PATH=<its prefix>` to the first command.
+
+Two features on `main` are off by default. Add the desired flags to the `cmake -S` command and rebuild.
+
+| CMake flag | What it enables |
+| --- | --- |
+| `-DKIRIMASPICE_WITH_OSDI=ON` | Load one trusted native library with `--osdi`. [Compile and run the divider](docs/notes/verilog-a-osdi-plan.md#run). |
+| `-DKIRIMASPICE_WITH_HDF5=ON` | Save [waveform archives](docs/notes/hdf5-output.md) with `--hdf5-out`. Requires the HDF5 C library and headers with Shuffle and DEFLATE support. |
 
 ## Running
 

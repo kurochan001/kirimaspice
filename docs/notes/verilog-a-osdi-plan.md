@@ -275,16 +275,27 @@ Record separate pass or fail results for AC, transient and noise analyses.
 
 On 2026-12-30 we ran both checks on Ubuntu 24.04.5 LTS x86-64 with GCC 13.3.0.
 To repeat a check, select [OSDI on Linux](../../.github/workflows/osdi.yml) in GitHub Actions and choose a test.
-The default push builds keep OSDI off.
+The push and Nightly builds keep OSDI off. Each manual run executes only the selected job.
+The following commands start separate runs. The second downloads the compiler, model and reference binary.
+
+```sh
+gh workflow run osdi.yml --ref main -f test=suite
+gh workflow run osdi.yml --ref main -f test=bsim-cmg
+```
 
 - [`suite`](https://github.com/kurochan001/kirimaspice/actions/runs/52747575872) at `bce8df6c` used CMake 3.31.6
   and ngspice 42. All three standalone tests passed. The simulator build with
   `KIRIMASPICE_WITH_OSDI=ON` passed all 2,583 tests, including those three and the CLI,
   small-signal, charge rollback and session tests. None were skipped or disabled.
+  [`94d725ff`](https://github.com/kurochan001/kirimaspice/actions/runs/52749882765) passed the same suite after the output path checks changed.
 - [`bsim-cmg`](https://github.com/kurochan001/kirimaspice/actions/runs/52748288577) at `2b47b5b6` checked the
   SHA-256 digests of the OpenVAF-Reloaded v24.0.3mob, BSIM-CMG 112.1.0 and ngspice 47
   downloads before extracting them on the runner. The compiler printed `unknown` for its version.
   The two simulators loaded the same locally compiled OSDI 0.5 library. All points met the M7 tolerances.
+- [`bsim-cmg` at `9743a7fc`](https://github.com/kurochan001/kirimaspice/actions/runs/52753734383) also compiled `devices.va`, `internal.va` and `noise.va`
+  from [the project tests](../../modules/osdi/tests). All nine [CLI tests](../../tests/scripts/test_cli_osdi.py) passed,
+  covering library selection, inspection, the diode sweep at 26.85 and 100 °C, internal nodes, AC, transient and noise.
+  The BSIM-CMG comparison passed again.
 
 | Quantity | Points | Maximum absolute difference |
 | --- | ---: | ---: |

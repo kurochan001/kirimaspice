@@ -2,14 +2,14 @@
 
 [日本語](ssf-migration.ja.md) · [Save the results](../USER_MANUAL.md#save-the-results) · [HDF5 output](hdf5-output.md)
 
-**Applies to development builds after v0.0.5.** SSF generation ends immediately, with no dual-write period.
+**Applies to development builds after v0.0.5.** The simulator no longer writes SSF files.
 The published v0.0.5 release and existing files are unchanged. Migration can proceed independently of HDF5.
 
 ## Changing a command
 
 | Goal | Options on the development build |
 |---|---|
-| Save operating points, DC sweeps, transients and noise | `--raw-binary-out waves.raw` |
+| Save operating points, DC sweeps, AC, transients, periodic steady state and noise | `--raw-binary-out waves.raw` |
 | Inspect waveforms as text | `--raw-out waves.raw` |
 | Set a base name for AC, distortion and Monte Carlo CSV or Touchstone | `-o waves` |
 | Keep both waveforms and a CSV base name | `--raw-binary-out waves.raw -o waves` |
@@ -21,8 +21,8 @@ An existing SSF file can belong to an earlier run.
 ```sh
 # Transient waveforms
 build/kirimaspice --raw-binary-out waves.raw examples/rc_step.sp
-# Write the AC result to waves_ac.csv
-build/kirimaspice -o waves examples/rc_lowpass_ac.sp
+# Save complex AC values in ac.raw alongside waves_ac.csv
+build/kirimaspice -o waves --raw-out ac.raw examples/rc_lowpass_ac.sp
 ```
 
 Legacy SSF can round −50 pA to 0 A and collapse times less than 1 ns apart.
@@ -30,11 +30,11 @@ Keep existing data. For full precision repeat the analysis using the original ne
 and save raw under a new name. Changing a file extension cannot convert the data.
 There is no SSF reader or automatic converter.
 
-## Implementation and migration order
+## Migration checklist
 
-1. **Simulator.** Remove the SSF writer, public header, build targets, dedicated tests and Zstandard dependency
-   together. C++ users of `SSFWriter` must adapt calls to the `RawBinaryWriter` API.
-   Retain coverage for `.SAVE` selection, `.STEP` and `.TEMP` outputs, multiple analyses, WAV and control mode.
+1. **Simulator.** The SSF writer, public header, build targets, dedicated tests and Zstandard dependency
+   were removed together. C++ users of `SSFWriter` must adapt calls to the `RawBinaryWriter` API.
+   Tests still cover `.SAVE` selection, `.STEP` and `.TEMP` outputs, multiple analyses, WAV and control mode.
 2. **Extension.** The current kirimasim-vscode arguments `--raw-binary-out=waves.raw -o waves.ssf`
    still produce `waves.raw` and any applicable files such as `waves_ac.csv`. The viewer uses raw.
    These arguments can remain while supporting older versions. Passing `-o waves` to an older binary

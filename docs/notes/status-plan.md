@@ -2,13 +2,13 @@
 
 [日本語](status-plan.ja.md) · [Documentation guide](../README.md) · [Development tasks](../../TODO.md)
 
-**Proposal · 2026-12-29** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
+**Proposed 2026-12-29 · Results updated 2026-12-30** · Measurements for the original five items use [`a306c03f`](https://github.com/kurochan001/kirimaspice/commit/a306c03f716178d2fcd5890cc809d87f6a698b51).
 The English version takes precedence if the two versions differ.
 
 The [README status chart](../../README.md#status) shows **146 of 146 tasks complete**.
-Address issues affecting existing analyses first. Separate measurements from structural changes before adding features.
+All six tasks below are complete. The table follows the original plan order.
 The [Verilog-A support plan through OSDI](verilog-a-osdi-plan.md) is tracked separately.
-Its two entries below show scheduling only. Neither changes the number of open Status items.
+Its two entries are excluded from the remaining task count.
 
 | Order | Task | Decision or check | Open after completion |
 |---|---|---|---:|
@@ -21,8 +21,7 @@ Its two entries below show scheduling only. Neither changes the number of open S
 | 7 | [HDF5 output](#hdf5) | Done. Optional waveform archives, disabled by default. | 0 |
 | 8 | [Extend OSDI support](#osdi-more) (separate) | M4–M7 verified on macOS arm64 and Linux x86-64 | 0 |
 
-The counts assume no new tasks. [Known issues](../../KNOWN_ISSUES.md) are tracked separately.
-This is a proposed order. Approve specifications, acceptance thresholds and dependencies separately for each item.
+[Known issues](../../KNOWN_ISSUES.md) are tracked separately. Specifications, acceptance thresholds and dependencies require separate approval for each item.
 
 **Sequence.** The first four tasks and PSS are complete. While preparing the OSDI compiler,
 we verified PSS with built-in devices. The optional HDF5 writer completes

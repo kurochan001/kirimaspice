@@ -251,16 +251,26 @@ M6 は M5 の状態復元が前提です。M7 の DC 比較は M3 から始め�
 
 2026-12-30 に Ubuntu 24.04.5 LTS x86-64 と GCC 13.3.0 で次の 2 構成を確認しました。
 再実行するには GitHub Actions の [OSDI on Linux](../../.github/workflows/osdi.yml) で試験を選びます。
-通常のプッシュ時は OSDI を無効にしています。
+プッシュ時と Nightly は OSDI を無効にしています。手動実行では選んだジョブだけが動きます。
+次のコマンドはそれぞれ別の試験を開始します。2 行目ではコンパイラ、モデル、比較用の実行ファイルを取得します。
+
+```sh
+gh workflow run osdi.yml --ref main -f test=suite
+gh workflow run osdi.yml --ref main -f test=bsim-cmg
+```
 
 - [`suite`](https://github.com/kurochan001/kirimaspice/actions/runs/52747575872)（`bce8df6c`、CMake 3.31.6、ngspice 42）
   では単独ビルドの 3 件が合格しました。本体を `KIRIMASPICE_WITH_OSDI=ON` でビルドすると、
   この 3 件と CLI、小信号、電荷の巻き戻し、セッションを含む全 2,583 件が合格しました。
   スキップ、無効はともに 0 件です。
+  出力先の検査を変更したあとの [`94d725ff`](https://github.com/kurochan001/kirimaspice/actions/runs/52749882765) でも同じ試験に合格しました。
 - [`bsim-cmg`](https://github.com/kurochan001/kirimaspice/actions/runs/52748288577)（`2b47b5b6`）
   では OpenVAF-Reloaded 配布版 v24.0.3mob、BSIM-CMG 112.1.0、ngspice 47 の SHA-256 を照合してから
   ランナー上で展開しました。コンパイラの版表示は `unknown` です。その場でコンパイルした同じ OSDI 0.5
   ライブラリを両シミュレーターで読み込み、すべての比較点が M7 の許容範囲に収まりました。
+- [`9743a7fc` の `bsim-cmg`](https://github.com/kurochan001/kirimaspice/actions/runs/52753734383) では[プロジェクトの試験用モデル](../../modules/osdi/tests)
+  `devices.va`、`internal.va`、`noise.va` もコンパイルしました。ライブラリの選択、接続の確認、26.85 ℃ と 100 ℃ でのダイオードの掃引、
+  内部節点、AC・過渡・雑音解析を含む [CLI 試験](../../tests/scripts/test_cli_osdi.py)全 9 件に合格し、BSIM-CMG の照合にも再度合格しました。
 
 | 比較量 | 点数 | 最大絶対誤差 |
 | --- | ---: | ---: |

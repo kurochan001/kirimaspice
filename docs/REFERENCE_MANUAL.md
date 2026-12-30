@@ -18,6 +18,9 @@ Where an entry was read in the code but not run, it says so. For a guided first 
 the [User Manual](USER_MANUAL.md); for what is wrong or missing, see
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
+On 2026-12-30, all ten complete netlists in this manual ran successfully on `main` at `9743a7fc`.
+See [unreleased changes](../CHANGELOG.md#unreleased) for differences from v0.0.5.
+
 ## Contents
 
 - [Command line](#command-line)
@@ -61,6 +64,7 @@ says which.
 | `--version` | print `kirimaspice <version>` and exit with 0 |
 | `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
 | `--raw-out <file>` | write operating point, DC sweep, AC, transient, periodic steady-state and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
+| `--osdi <absolute-path>` | Open one trusted native [OSDI 0.5 library](notes/verilog-a-osdi-plan.md#run) for `N` elements. Opening it can execute code. Batch only, incompatible with `--control`. |
 | `--hdf5-out <file>` | [Optional build](notes/hdf5-output.md). Save operating points, DC sweeps, transients and noise in a new file. Unavailable with `--control`. |
 | `--raw-binary-out <file>` | the same as a binary SPICE3 raw file |
 | `--wav-out <file>` | write the transient result as a WAV file |
@@ -465,8 +469,14 @@ semiconductor devices do.
 | TRIAC | `Y<name> <mt2> <mt1> <gate> [parameters]` | `NAME=value` parameters only; `.MODEL` has no TRIAC type, so a model name is an error |
 | Lossless line | `T<name> <a+> <a-> <b+> <b-> Z0=<v> TD=<v>`, or `F=<f> [NL=<n>]` for `TD` | all positive; `NL` is the length in wavelengths at the frequency `F`, 0.25 by default, so that `TD` = `NL`/`F`; `ZO` is accepted for `Z0`; the transient takes no step longer than `TD` |
 | Lossy line | `O<name> <a+> <a-> <b+> <b-> R=<v> L=<v> C=<v> G=<v> TD=<v>`, or `O<name> <a+> <a-> <b+> <b-> <model>` | per unit length; `TD`, `L` and `C` above 0; the length is `TD`/√(`L`·`C`). `<model>` is an `LTRA` card as in ngspice, `.model lm ltra(r=5 l=250n c=100p g=0 len=2)`, whose `LEN` gives `TD`; its other parameters control ngspice's own calculation and are named in a warning. DC and AC use the line's exact two-port; the transient solves the same equations in time, for any loss, with no step longer than `TD` ([device model limits](TRANSIENT_ANALYSIS.md#device-model-limits)) |
+| External model | `N<name> <nodes...> <module> [name=value ...]` | List all terminals in declaration order. The module must be exported by the library selected with `--osdi`. |
 | Subcircuit instance | `X<name> <nodes...> <subckt> [M=<n>] [NAME=<v> ...]` | `M`: n copies in parallel ([below](#parameters-that-many-elements-take)) |
 | Mixed-signal bridge | `A<name> [<inputs>] [<outputs>] <model>` | `<model>` is an `ADC_BRIDGE` card (nodes in, digital names out) or a `DAC_BRIDGE` card (digital names in, nodes out); the two lists, in brackets, are of equal length and pair in order; the card's parameters are in [NETLIST_CONVENTIONS.md](spec/NETLIST_CONVENTIONS.md#6-mixed-signal-boundary-elements). Only a mixed-signal session of the library simulates it ([MIXED_SIGNAL.md](MIXED_SIGNAL.md)): the program stops with `<name> requires a mixed-signal session` and exit code 2 |
+
+For example, [`N1 high out k_resistor r=500 scale=2`](../examples/osdi_divider.sp) connects the `k_resistor` module
+between `high` and `out`. The netlist cannot load a library. With `--osdi` the batch CLI accepts `.OP`,
+`.DC` with one independent source, `.AC`, `.TRAN` without `UIC` and `.NOISE`.
+Omit `.CONTROL` blocks. `inspect` can list connections without loading the native code.
 
 In the `POLY` form, as in SPICE, the output is a polynomial of the `<n>`
 controls x1 ... xn (the voltages of the node pairs of `E` and `G`, written
@@ -2141,9 +2151,9 @@ whether a supplied perimeter includes the gate edge (default 1).
 
 ### FinFET (`LEVEL=12`)
 
-The FinFET is kirimaspice's own simplified model
-(`src/devices/finfet.cpp`), not BSIM-CMG. Its terminals are drain, gate and
-source; a bulk node on the `M` line is accepted and not used. Every
+`LEVEL=12` selects the built-in simplified FinFET (`src/devices/finfet.cpp`).
+To use [BSIM-CMG 112.1.0](notes/verilog-a-osdi-plan.md#linux-x86-64-verification), load it separately as an `N` element with `--osdi`.
+The built-in model uses drain, gate and source. It accepts a bulk node on the `M` line and ignores it. Every
 parameter of the `.MODEL` card goes to the device, and one that the FinFET
 does not have, or a value out of range, gives a warning and is ignored. Of
 the element line's parameters only `L` is read; it overrides the card.
@@ -3449,6 +3459,8 @@ and larger values are clipped. 8-bit samples are unsigned; 16-, 24- and
 | `BUILD_BENCHMARKS` | OFF | build the benchmarks |
 | `ENABLE_COVERAGE` | OFF | add `--coverage` (GCC and Clang) |
 | `SANITIZE_ADDRESS` | OFF | build with AddressSanitizer (GCC and Clang) |
+| `KIRIMASPICE_WITH_OSDI` | OFF | enable experimental [OSDI models](notes/verilog-a-osdi-plan.md#run) and `--osdi` |
+| `KIRIMASPICE_WITH_HDF5` | OFF | enable [`--hdf5-out`](notes/hdf5-output.md) using the HDF5 C library with Shuffle and DEFLATE |
 | `KIRIMASPICE_WITH_SUNDIALS` | OFF | sets a macro only |
 | `KIRIMASPICE_SOLVER` | `KLU` | default backend name |
 

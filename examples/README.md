@@ -2,9 +2,8 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-Small netlists that show one feature each. Every one has an analytic
-solution, and CTest runs each one and compares the result with it, within
-the tolerance given for that example in the table
+Each netlist in the table illustrates a feature. CTest runs these circuits and compares each result
+with the analytic solution using the tolerance in the last column
 (`tests/scripts/test_examples.py`, tests `example_*`). Unless labelled otherwise, the measurements of the first
 six examples are from `60c52d5` on 2026-12-06, those of the next seven from
 `c8575ad` on 2026-12-23, those of the next three from 2026-12-24 and those of the last two from 2026-12-25; CTest checks them against the analytic values, not these
@@ -33,6 +32,11 @@ digits. Run the examples from the top of the source tree after
 | [bjt_distortion.sp](bjt_distortion.sp) | `.DISTO`, `DISTOF1` and `.PRINT DISTO` | distortion | HD2 of V(c1) at 1 kHz | 0.966503 % | 0.966503 % | 1e-5 relative |
 | [buck_converter.sp](buck_converter.sp) | a power MOSFET, currents of elements, `par('...')` for powers and a diode that heats itself | transient | load and losses together | 9.4036 W, what the sources deliver | 9.4034 W | 1e-3 W |
 | [gm_over_id.sp](gm_over_id.sp) | operating values as outputs, `@m1[gm]`, and `.MEASURE` over them | DC sweep | gm at gm/ID = 15 /V with the width it finds | 1 mS | 0.99955 mS | 2e-6 S |
+
+## Additional examples on `main`
+
+- [`periodic_rc.sp`](periodic_rc.sp) uses [`.PSS`](../docs/PERIODIC_ANALYSIS.md) to save one period of the RC response to a square wave. A 100 µs period at 1 µs intervals gives 101 samples including both endpoints.
+- [`osdi_divider.sp`](osdi_divider.sp) replaces one 1 kΩ resistor with a compiled Verilog-A model. Follow the [OSDI build and run instructions](../docs/notes/verilog-a-osdi-plan.md#run) and check for 1.65 V at `out`.
 
 ## Voltage divider
 

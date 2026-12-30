@@ -2,10 +2,15 @@
 
 [English](README.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-29 更新**　[公開版 v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) と開発版 `60f1a7ae` の両方で、過渡解析を制御し、実行結果を JSON で取得できます。
+**2026-12-30 更新**　[公開版 v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) と開発版 `9743a7fc` の両方で、過渡解析を制御し、実行結果を JSON で取得できます。
 [収束しなかったステップの再試行](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) は開発版の追加機能です。
 `--version` の表示は両方とも `kirimaspice 0.0.5` です。結果を報告するときは、ビルドしたコミットも添えてください。
 過去の測定値には測定時の版やコミットを記しています。
+
+開発版 `main` では [`.PSS`](PERIODIC_ANALYSIS.ja.md) で駆動回路の定常波形を 1 周期分保存できます。
+コンパイル済みの Verilog-A モデルには [`--osdi`](notes/verilog-a-osdi-plan.ja.md#run)、波形の圧縮保存には
+[`--hdf5-out`](notes/hdf5-output.ja.md) を使います。後者 2 つはビルド時に有効にします。
+AC の複素数 raw 出力と SSF からの移行については[未リリースの変更](../CHANGELOG.ja.md#未リリース)をご覧ください。
 
 ![README から五つの道が分かれる。使う：例題、ユーザーマニュアル、リファレンス。ngspice から：ngspice からの移行、ネットリストの決まり、既知の問題。モデルを選ぶ：素子モデル、モデルごとの対応、既知の問題。仕組みを知る：回路方程式の解き方、過渡解析、設計。つなぐ・変える：混在シミュレーション、開発、CLAUDE.md。](figures/documents-map.ja.svg)
 
@@ -83,9 +88,9 @@
 [notes/](notes/) の文書と検証改善計画は計画と提案で、それぞれに状態が書いてあります。人が
 承認するまで、どれも決定事項ではありません。
 
-- [6件の開発計画（2026-12-29）](notes/status-plan.ja.md)に、着手順、測定結果、判断事項、完了条件をまとめています。
+- [開発計画 6 件の結果](notes/status-plan.ja.md)に、測定結果、判断事項、完了条件をまとめています。
 - [線形ソルバーは KLU だけで十分か](notes/klu-and-sparse.ja.md)に、RC 回路の雑音の比較と Sparse 1.3 を再検討する条件をまとめています。
-- [Verilog-A モデルの OSDI 対応](notes/verilog-a-osdi-plan.ja.md#run)では分圧回路の実行方法、単独試験と今後の計画を説明します。
+- [Verilog-A モデルの OSDI 対応](notes/verilog-a-osdi-plan.ja.md#run)では、分圧回路の実行方法と、BSIM-CMG を含む macOS arm64 と [Linux x86-64 の検証結果](notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証)を説明します。
 - [SSF からの移行](notes/ssf-migration.ja.md)と [任意の HDF5 出力と読み出し例](notes/hdf5-output.ja.md)。
 - [デジタル・アナログ混在シミュレーションの開発計画](notes/mixed-signal-cosim-plan.ja.md)には、当初の設計案、M1〜M5 の完了条件と実装結果があります。
 - [2026-12-07 のハンドオフ](notes/claude-code-handoff-2026-12-07.ja.md)：kirimasim シリーズのレビューがここに残したこと。

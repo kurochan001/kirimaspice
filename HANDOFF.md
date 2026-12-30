@@ -1,9 +1,9 @@
 # 開発引き継ぎ（2026年12月30日更新）
 
 [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) は 2026-12-28 に `b77303b9` からソースで正式公開した。
-[リリースノート](CHANGELOG.ja.md)に計算結果や出力形式の変更をまとめた。
-その後に `main` に入った [`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) は未リリース。
-両方とも `--version` は `0.0.5` なので、対応の有無は `hello` の `result.extensions` で確認する。
+[未リリースの変更](CHANGELOG.ja.md#未リリース)には、過渡解析の再試行、`.PSS`、任意の OSDI と HDF5、AC の複素数 raw 出力、SSF 出力の廃止が含まれる。
+公開版と開発版の `--version` はどちらも `0.0.5`。結果にはビルドしたコミットを添える。
+[`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) への対応は `hello` の `result.extensions` で確認する。
 
 ## 再開の手順
 
@@ -122,6 +122,10 @@
 
 ## 12月30日の検証結果
 
+[`9743a7fc` の試験結果](README.ja.md#現状)は macOS arm64 の GCC 16.2.0 で全 2,575 件、OSDI 有効の Apple Clang 21 で全 2,583 件が合格。
+[Ubuntu の通常 CI](https://github.com/kurochan001/kirimaspice/actions/runs/52753735076) は GCC と Clang で各 2,574 件が合格し、ngspice が必要な 1 件をスキップした。
+ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52750676399) は `9c49d4ef` で 2,575 件が合格した。
+
 | 順 | 項目 | 状態 |
 | --- | --- | --- |
 | 1 | OSDI の単独試験と各解析 | [M0～M7](docs/notes/verilog-a-osdi-plan.ja.md) を macOS arm64 で検証。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルで ngspice 47 と照合。[Linux x86-64 での単体・結合試験と実モデルの比較](docs/notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証)も合格。 |
@@ -131,8 +135,10 @@
 
 ## OSDI の変更を検証するとき
 
-通常の CI は OSDI を無効にしている。GitHub Actions の [OSDI on Linux](.github/workflows/osdi.yml) で
-`suite` を選ぶと本体を OSDI 有効で確認できる。`bsim-cmg` を選ぶと外部ツールとモデルを取得して ngspice 47 と比較する。
+通常の CI は OSDI を無効にしている。GitHub Actions の [OSDI on Linux](.github/workflows/osdi.yml) で試験を選ぶ。
+`suite` では単独ビルドの 3 件と、その 3 件を含む OSDI 有効の本体 2,583 件を実行する。
+`bsim-cmg` では外部ツールとモデルを取得し、プロジェクトの Verilog-A モデルをコンパイルして CLI 試験 9 件を実行し、BSIM-CMG を ngspice 47 と照合する。
+[実行コマンドと結果](docs/notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証)を参照。
 
 プロジェクト全体の開発項目は [TODO](TODO.ja.md)、既知の問題は [KNOWN_ISSUES](KNOWN_ISSUES.ja.md)、既存のテストや公開文書を変える手順は [開発規則](AGENTS.md) にある。
 拡張機能の側の状況は、[kirimasim-vscode の引き継ぎ](https://github.com/kurochan001/kirimasim-vscode/blob/main/HANDOFF.ja.md)にある。

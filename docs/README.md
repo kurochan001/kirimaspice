@@ -2,10 +2,15 @@
 
 [日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-29.** Both [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) and development build `60f1a7ae` support transient control and JSON results.
+**Updated 2026-12-30.** Both [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) and development build `9743a7fc` support transient control and JSON results.
 [Retrying a failed step](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) requires the development build.
 Both report `kirimaspice 0.0.5` with `--version`. Include the commit you built when reporting a result.
 Earlier measurements retain the version or commit used for the run.
+
+On `main`, use [`.PSS`](PERIODIC_ANALYSIS.md) for one period of a driven waveform,
+[`--osdi`](notes/verilog-a-osdi-plan.md#run) for compiled Verilog-A models and
+[`--hdf5-out`](notes/hdf5-output.md) for compressed archives. The last two options require a build with the feature enabled.
+[Unreleased changes](../CHANGELOG.md#unreleased) cover complex AC raw plots and migration from SSF.
 
 ![Five paths from the README. To use it: Examples, User Manual, Reference Manual. From ngspice: Moving from ngspice, Netlist conventions, Known issues. To choose a model: Device models, What each includes, Known issues. To understand it: How the solver works, Transient analysis, Architecture. To connect or change it: Mixed-signal, Development, CLAUDE.md.](figures/documents-map.svg)
 
@@ -102,9 +107,9 @@ The documents under [notes/](notes/) and the validation plan are plans
 and proposals; each gives its status, and none of them is a decision until
 a person approves it.
 
-- [Development plan for six tasks (2026-12-29)](notes/status-plan.md) covers the proposed order, measurements, decisions and acceptance criteria.
+- [Results of the six development tasks](notes/status-plan.md) include measurements, decisions and acceptance criteria.
 - [Is KLU enough for kirimaspice?](notes/klu-and-sparse.md) compares RC noise results and explains when to reconsider Sparse 1.3.
-- [Verilog-A models through OSDI](notes/verilog-a-osdi-plan.md#run) covers the experimental divider, standalone tests and further milestones.
+- [Verilog-A models through OSDI](notes/verilog-a-osdi-plan.md#run) covers the divider, macOS arm64 checks and [Linux x86-64 tests](notes/verilog-a-osdi-plan.md#linux-x86-64-verification) with BSIM-CMG.
 - [Moving from SSF](notes/ssf-migration.md) and the [optional HDF5 output and reader](notes/hdf5-output.md).
 - [Mixed-signal co-simulation with kirimasim](notes/mixed-signal-cosim-plan.md):
   original design options, M1–M5 acceptance criteria and implementation results.

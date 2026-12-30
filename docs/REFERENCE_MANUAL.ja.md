@@ -14,6 +14,9 @@ ngspice-47 を挙げた項目は ngspice-47 も実行して確かめました。
 [ユーザーマニュアル](USER_MANUAL.ja.md)に、間違っていることや足りないことは
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.ja.md) にあります。
 
+2026-12-30 に、このマニュアルに完全な形で載せたネットリスト 10 件が開発版 `9743a7fc` ですべて正常に終了しました。
+公開版 v0.0.5 との差は[未リリースの変更](../CHANGELOG.ja.md#未リリース)にまとめています。
+
 ## 目次
 
 - [コマンドライン](#コマンドライン)
@@ -54,6 +57,7 @@ kirimaspice --version | --help | -h
 | `--version` | `kirimaspice <版>` を表示し、0 で終わる |
 | `-o <パス>` | CSV と Touchstone の基底名を指定。末尾の拡張子を除く。このパス自体には波形を書かない |
 | `--raw-out <ファイル>` | 動作点、DC スイープ、AC、過渡解析、周期定常解析、雑音解析の結果を ASCII の SPICE3 raw ファイルに書く。雑音は密度と積分値の 2 プロット |
+| `--osdi <絶対パス>` | `N` 素子用の [OSDI 0.5 ライブラリ](notes/verilog-a-osdi-plan.ja.md#run)を 1 個開く。ネイティブコードが実行され得るため信頼できるものだけを指定。バッチ専用で `--control` との併用は不可 |
 | `--hdf5-out <ファイル>` | [任意ビルド](notes/hdf5-output.ja.md)で動作点、DC 掃引、過渡解析、雑音解析を 1 つの新規ファイルに保存。`--control` との併用は不可 |
 | `--raw-binary-out <ファイル>` | 同じものをバイナリの SPICE3 raw ファイルに書く |
 | `--wav-out <ファイル>` | 過渡解析の結果を WAV ファイルに書く |
@@ -405,8 +409,14 @@ ngspice は `.MC` がなくても乱数を引きます（2026-12-24 に実行）
 | TRIAC | `Y<名前> <mt2> <mt1> <ゲート> [パラメーター]` | `名前=値` のパラメーターだけ。`.MODEL` に TRIAC の型はないので、モデル名はエラー |
 | 無損失線路 | `T<名前> <a+> <a-> <b+> <b-> Z0=<v> TD=<v>`。`TD` の代わりに `F=<f> [NL=<n>]` も可 | どれも正。`NL` は周波数 `F` での波長を単位とする長さ（既定は 0.25）で、`TD` = `NL`/`F`。`Z0` の代わりに `ZO` も可。過渡解析の刻みは `TD` より長くならない |
 | 有損失線路 | `O<名前> <a+> <a-> <b+> <b-> R=<v> L=<v> C=<v> G=<v> TD=<v>`、または `O<名前> <a+> <a-> <b+> <b-> <モデル>` | 単位長さあたり。`TD`、`L`、`C` は正。長さは `TD`/√(`L`·`C`)。`<モデル>` は ngspice と同じ `LTRA` のカード（`.model lm ltra(r=5 l=250n c=100p g=0 len=2)`）で、`LEN` から `TD` が決まる。カードのほかのパラメーターは ngspice の計算を調整するもので、警告で名指しして使わない。DC と AC は線路の正確な 2 ポートを使う。過渡解析は、同じ式を時間で解く。損失の大きさに制限はなく、刻みは `TD` より長くならない（[デバイスモデルの制約](TRANSIENT_ANALYSIS.ja.md#デバイスモデルの制約)） |
+| 外部モデル | `N<名前> <ノード...> <モジュール> [名前=値 ...]` | 全端子を宣言順に並べ、`--osdi` で指定したライブラリが公開するモジュール名を書く |
 | サブサーキットのインスタンス | `X<名前> <ノード...> <サブサーキット> [M=<n>] [名前=<v> ...]` | `M`：n 個を並列に置く（[下を参照](#多くの素子に共通のパラメーター)） |
 | 混合信号のブリッジ | `A<名前> [<入力>] [<出力>] <モデル>` | `<モデル>` は `ADC_BRIDGE` のカード（入力がノード、出力がデジタルの名前）か `DAC_BRIDGE` のカード（入力がデジタルの名前、出力がノード）。角かっこの 2 つの列は同じ長さで、順に対応する。カードのパラメーターは [NETLIST_CONVENTIONS.ja.md](spec/NETLIST_CONVENTIONS.ja.md#6-混合信号の境界素子) にある。シミュレーションするのはライブラリの混合信号のセッションだけ（[MIXED_SIGNAL.ja.md](MIXED_SIGNAL.ja.md)）で、プログラムは `<名前> requires a mixed-signal session` を出し、終了コード 2 で終わる |
+
+たとえば [`N1 high out k_resistor r=500 scale=2`](../examples/osdi_divider.sp) は `high` と `out` の間に `k_resistor` を接続します。
+ネットリストからライブラリを読み込むことはできません。`--osdi` を付けたバッチ実行で使える解析は `.OP`、
+独立電源 1 個の `.DC`、`.AC`、`UIC` を付けない `.TRAN`、`.NOISE` です。
+`.CONTROL` ブロックは使えません。`inspect` ではネイティブコードを読み込まずに接続を確認できます。
 
 `POLY` の形では、SPICE と同じく、出力は `<n>` 個の制御 x1 ... xn（`E` と `G` ではノードの組の電圧で、
 `<a> <b>` または `(<a>,<b>)` と書く。`F` と `H` では電源の電流）の多項式です。係数は順に、1、x1 ... xn、
@@ -1814,8 +1824,9 @@ ngspice-47 でも同じ電流になります。
 
 ### FinFET（`LEVEL=12`）
 
-FinFET は、kirimaspice 独自の簡略化したモデルです（`src/devices/finfet.cpp`）。BSIM-CMG
-ではありません。端子はドレイン、ゲート、ソースで、`M` の行のバルクのノードは受け付けますが使い
+`LEVEL=12` は組み込みの簡略化した FinFET モデル（`src/devices/finfet.cpp`）を選びます。
+[BSIM-CMG 112.1.0](notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証) を使うときは `--osdi` で別途読み込み、`N` 素子で指定します。
+組み込みモデルの端子はドレイン、ゲート、ソースで、`M` の行のバルクのノードは受け付けますが使い
 ません。`.MODEL` のカードのパラメーターはすべてデバイスに渡し、FinFET にないパラメーターや範囲外の
 値は、警告を出して無視します。素子の行のパラメーターは `L` だけを読み、それはカードより優先します。
 
@@ -3013,6 +3024,8 @@ PCM で、ノード（グラウンドを除く）ごとに 1 チャンネルで�
 | `BUILD_BENCHMARKS` | OFF | ベンチマークをビルドする |
 | `ENABLE_COVERAGE` | OFF | `--coverage` を付ける（GCC と Clang） |
 | `SANITIZE_ADDRESS` | OFF | AddressSanitizer 付きでビルドする（GCC と Clang） |
+| `KIRIMASPICE_WITH_OSDI` | OFF | 実験用の [OSDI モデル](notes/verilog-a-osdi-plan.ja.md#run)と `--osdi` を有効にする |
+| `KIRIMASPICE_WITH_HDF5` | OFF | Shuffle と DEFLATE に対応した HDF5 の C ライブラリで [`--hdf5-out`](notes/hdf5-output.ja.md) を有効にする |
 | `KIRIMASPICE_WITH_SUNDIALS` | OFF | マクロを定義するだけ |
 | `KIRIMASPICE_SOLVER` | `KLU` | 既定のバックエンドの名前 |
 

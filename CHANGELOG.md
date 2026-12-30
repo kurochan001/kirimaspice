@@ -9,6 +9,12 @@
   the base name for CSV and Touchstone. See the [migration guide](docs/notes/ssf-migration.md).
 - Added [periodic steady-state analysis](docs/PERIODIC_ANALYSIS.md) for driven circuits of known period through `.PSS` and the C++ API.
 - Added [HDF5 output](docs/notes/hdf5-output.md). Build with `KIRIMASPICE_WITH_HDF5=ON` to use `--hdf5-out`.
+- Added experimental [OSDI 0.5 support](docs/notes/verilog-a-osdi-plan.md#run). Build with `KIRIMASPICE_WITH_OSDI=ON` and use `--osdi` with a trusted native library to run `N` elements in operating-point, DC, AC, transient and noise analyses.
+- AC sweeps now write complex voltages and currents to both [ASCII and binary raw files](docs/spec/AC_RAW.md). Python readers can select an AC plot from a multi-plot ASCII file.
+- Batch runs check output paths against the netlist, included files and other outputs, including generated CSV and Touchstone files. A collision stops the run with exit code 2.
+- Improved the accuracy of small branch currents in DC analysis and the rounding of numbers with scale suffixes. SCR and TRIAC operating points now cover the transition below the holding current.
+- Fixed stale branch currents after a failed DC sweep. Temperatures at or below absolute zero now cause an input error.
+- Noise totals now integrate each independent source's power before summing. This affects bands where sources have different spectral shapes.
 - A host that enables [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) can pause at the last accepted point
   when a transient still hits the Newton iteration limit after automatic recovery.
   Change one or more of `ITL4`, `RELTOL`, `ABSTOL` and `VNTOL` to retry at the same step size.

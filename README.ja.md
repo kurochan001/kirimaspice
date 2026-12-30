@@ -29,6 +29,7 @@ Linux または macOS でソースからビルドできます。
 **開発版 `main` で追加した機能**　過渡解析で Newton 反復が上限に達し、自動復旧も尽きたときに、
 制御側のプログラムで設定を変え、[同じステップを試し直せます](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す)。
 この機能は v0.0.5 には含まれません。どちらも `--version` では `0.0.5` と表示されるため、`hello` の応答に `retryStep/1` があるかを確認します。
+`.PSS`、任意で有効にできる OSDI と HDF5、SSF 出力の廃止については[未リリースの変更](CHANGELOG.ja.md#未リリース)をご覧ください。
 
 コードの大部分は AI のツールが生成しています。仕様、テスト、レビューには、
 [AI ポリシー](docs/spec/AI_POLICY.ja.md)のもとで人が責任を持ちます。
@@ -53,17 +54,20 @@ Linux または macOS でソースからビルドできます。
 
 ## 現状
 
-![開発分野別の完了・残り件数、検証済みの混在シミュレーション M1〜M5、今後の開発項目と着手順の案。](docs/figures/development-progress.ja.svg)
+![開発分野別の完了・残り件数、検証済みの混在シミュレーション M1〜M5、開発計画の 8 項目。](docs/figures/development-progress.ja.svg)
 
-上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [今後の開発計画](#今後の開発計画) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
+上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [開発計画と結果](#開発計画と結果) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-30 に、開発版 `7f187da7` は macOS で CTest 全 2,575 件に合格しました。
+2026-12-30 に、開発版 `9743a7fc` は macOS の既定構成で CTest 全 2,575 件、OSDI 有効時に全 2,583 件に合格しました。
 Ubuntu の通常の CI では ngspice を入れないため、ngspice を直接実行する比較テスト 1 件をスキップします。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64、GCC 16.2.0、ngspice 47（`7f187da7`、ローカル） | 2,575 | 2,575 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC・Clang の各ジョブ（[`7f187da7`](https://github.com/kurochan001/kirimaspice/actions/runs/52738076096)） | 2,575 | 2,574 | 0 | 1 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（`9743a7fc`、ローカル） | 2,575 | 2,575 | 0 | 0 | 0 |
+| macOS arm64、Apple Clang 21、ngspice 47、OSDI 有効（`9743a7fc`、ローカル） | 2,583 | 2,583 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[`9743a7fc`](https://github.com/kurochan001/kirimaspice/actions/runs/52753735076)） | 2,575 | 2,574 | 0 | 1 | 0 |
+| Ubuntu 24.04、GCC、ngspice 42（[`9c49d4ef`、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52750676399)） | 2,575 | 2,575 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC、ngspice 42、OSDI 有効（[`94d725ff`、suite](https://github.com/kurochan001/kirimaspice/actions/runs/52749882765)） | 2,583 | 2,583 | 0 | 0 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.5](https://github.com/kurochan001/kirimaspice/actions/runs/52318526316)） | 2,554 | 2,553 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)） | 2,424 | 2,423 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC、ngspice 42（[v0.0.3、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292)） | 2,424 | 2,424 | 0 | 0 | 0 |
@@ -77,19 +81,21 @@ C++ API と C API では、呼び出し側が固定ステップの過渡解析�
 kirimasim と組み合わせたデジタル・アナログ混在シミュレーションで、実数値による電圧源の駆動、双方向 GPIO、アナログとデジタルの波形の同一 FST への記録を検証しました。
 [組み込み手順](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) · [接続例・タイミング図・検証結果](docs/MIXED_SIGNAL.ja.md)
 
-## 今後の開発計画
+<a id="今後の開発計画"></a>
 
-既存の解析結果に影響する課題を優先します。以下は[開発計画の6件](docs/notes/status-plan.ja.md)に、
-別に管理する [Verilog-A モデルの OSDI 対応](docs/notes/verilog-a-osdi-plan.ja.md)の2段階（5、8）を加えた着手順の案です。
+## 開発計画と結果
 
-| 順 | 開発項目 | 目標 |
+[開発計画の 6 件](docs/notes/status-plan.ja.md)は完了しました。5 と 8 は別に管理する
+[Verilog-A モデルの OSDI 対応](docs/notes/verilog-a-osdi-plan.ja.md)です。当初の計画順に結果を示します。
+
+| 順 | 開発項目 | 結果 |
 | ---: | --- | --- |
 | 1 | [既定の時間刻み](docs/notes/status-plan.ja.md#step) | 完了。既定は固定刻みを維持し、`ADAPTIVE_STEP=1` で可変刻みを選ぶ。 |
 | 2 | [SCR・TRIAC の動作点](docs/notes/status-plan.ja.md#devices) | 完了。保持電流を下回る場合の式を追加し、解を受け入れるときにラッチを確定する。 |
 | 3 | [過渡解析の性能](docs/notes/status-plan.ja.md#performance) | 調査完了。積分係数を共有すると BSIM4 リングと RC ラダーが遅くなったため、現行の実装を維持。 |
 | 4 | [大きなファイルの分割](docs/notes/status-plan.ja.md#files) | 完了。5本を責務ごとに分け、テストと代表回路の出力が一致することを確認。 |
 | 5 | [OSDI の単独試験と DC 解析](docs/notes/status-plan.ja.md#osdi-dc) | macOS arm64 と Linux x86-64 で M0〜M3 の分圧回路の 1.65 V とダイオードの DC 掃引を検証済み。 |
-| 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | 周期が既知の外部駆動回路で、1周期の始点と終点の状態が一致する解を求める。 |
+| 6 | [周期定常解析（PSS）](docs/notes/status-plan.ja.md#pss) | [`.PSS`](docs/PERIODIC_ANALYSIS.ja.md) で周期が既知の外部駆動回路を解析し、収束を確認した 1 周期を保存。 |
 | 7 | [HDF5 出力](docs/notes/status-plan.ja.md#hdf5) | [任意のアーカイブ出力](docs/notes/hdf5-output.ja.md)で波形を倍精度で保存し、必要な区間を読み出す。 |
 | 8 | [OSDI の対応拡大](docs/notes/status-plan.ja.md#osdi-more) | macOS arm64 と Linux x86-64 で AC・過渡解析と混在解析での状態復元を検証済み。BSIM-CMG 112.1.0 の DC・AC・過渡解析と雑音スペクトルを両方で ngspice 47 と照合済み。 |
 
@@ -113,6 +119,7 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 | `S`、`W` | 電圧か電流で制御するスイッチ |
 | ノードが 3 つの `S`、`Y` | SCR、TRIAC |
 | `T`、`O` | 無損失と有損失の伝送線路 |
+| `N` | `--osdi` で指定した信頼できる [OSDI 0.5 ライブラリ](docs/notes/verilog-a-osdi-plan.ja.md#run)のコンパイル済み Verilog-A モデル（実験用、既定は無効） |
 | `X` | サブサーキットのインスタンス |
 
 `M` では、`.model` の `LEVEL` でモデルを選びます。1（既定）、3、8 または 49（BSIM3）、
@@ -139,8 +146,8 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 ## ほかの SPICE シミュレータとの比較
 
-無料で使える SPICE シミュレータを比べます。kirimaspice の列は [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) が対象です。
-「対応予定」は[今後の開発計画](#今後の開発計画)に含まれ、v0.0.5 では使えない機能です。
+無料で使える SPICE シミュレータを比べます。kirimaspice の列は[開発版 `9743a7fc`](#現状) が対象です。
+[公開版 v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) との差は[未リリースの変更](CHANGELOG.ja.md#未リリース)にまとめています。
 ほかの列は節末の資料に基づき、旧版のマニュアルを使った箇所は出典に示しました。
 「未確認」は資料で確認できなかった項目で、非対応という意味ではありません。同じ指令名やモデル名でも、既定値や結果が異なることがあります。
 
@@ -205,7 +212,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | MOSFET | レベル 1 と 3、BSIM3v3.3、BSIM4 4.8.3 | レベル 1〜6 と 9、BSIM3、BSIM4、BSIMSOI、HiSIM2、HiSIM_HV | Spice3 のモデルの大部分、BSIM の各モデル、PSP | レベル 1〜3、BSIM3、BSIM4、BSIMSOI、EKV（IV の資料） | MOS3、BSIM3（利用例） | レベル 1〜6（BSIM1、BSIM2 を含む） | レベル 1〜3 |
-| FinFET | 簡略なモデル（`LEVEL=12`） | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
+| FinFET | 簡略なモデル（`LEVEL=12`）、または OSDI 有効時に BSIM-CMG 112.1.0 | OSDI で BSIM-CMG | BSIM-CMG | 未確認 | 未確認 | なし | なし |
 | Verilog-A のモデル | 実験用の [OSDI 0.5](docs/notes/verilog-a-osdi-plan.ja.md#run) で動作点・DC・AC・過渡・ノイズ解析に対応 | OpenVAF でコンパイルし OSDI で読む | ADMS で C++ に変換 | 未確認 | 未確認 | なし | なし |
 | パワーデバイス | VDMOS、IGBT、SiC MOSFET、GaN HEMT、SCR、TRIAC | VDMOS | VDMOS（`LEVEL=18`） | VDMOS、IGBT | SiC と GaN のトランジスタ、縦型 MOSFET | 未確認 | 未確認 |
 | 素子の自己発熱（例） | ダイオードと VDMOS の [`THERMAL`](docs/REFERENCE_MANUAL.ja.md#パワー素子の自己発熱) | ダイオード、VDMOS、VBIC | MEXTRAM（`LEVEL=505`） | 未確認 | 未確認 | 未確認 | 未確認 |
@@ -242,7 +249,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | ネットリスト・モデルの取り込み | 方言が違うところは ngspice に合わせる。[LTspice の書き方も多くを読む](docs/PORTING.ja.md#ltspice-用のネットリスト)。ほかは未確認 | PSPICE、LTspice、HSPICE 向けのモード | XDM で PSpice、HSPICE と Spectre の一部を変換 | 他社の `.MODEL`、`.SUBCKT` ファイル | SPICE のネットリストと他社のモデル | SPICE2 | — |
-| 出力ファイル | SPICE3 raw（ASCII、バイナリ）、WAV、CSV（AC、`.DISTO`、`.MC`）、テキストの表 | raw、テキストの表、WAV | `.prn` のテキスト、CSV、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | `.qraw`、等間隔の時刻で書き出し | raw（ASCII、バイナリ） | 印字したリスト |
+| 出力ファイル | SPICE3 raw（ASCII、バイナリ）、WAV、CSV（AC、`.DISTO`、`.MC`）、Touchstone、テキストの表、任意の HDF5 | raw、テキストの表、WAV | `.prn` のテキスト、CSV、raw（ASCII、バイナリ） | raw（バイナリ、ASCII）、WAV | `.qraw`、等間隔の時刻で書き出し | raw（ASCII、バイナリ） | 印字したリスト |
 | Touchstone の書き出し | `.SP` で `.sNp`（基準インピーダンスが共通なら v1、異なる場合は v2.0） | `wrs2p`（2 ポート、v1） | `.LIN`（v1 または v2） | 未確認 | 未確認 | 未確認 | 未確認 |
 | 波形を見る | [Python のツール](docs/USER_MANUAL.ja.md#python-のツールを使う)で描画。VS Code では回路図と波形を相互参照 | 組み込みのプロット、matplotlib を使う `pyplot` | ほかのプログラム | 組み込みのビューア | 組み込みのビューア | nutmeg | ラインプリンタのプロット |
 | 出力信号の選択 | raw に保存する信号は `.SAVE` で指定。`.PROBE` で電流を追加 | `.SAVE`、`.PROBE` | `.PRINT`（`.SAVE` は動作点の保存） | `.SAVE` | `.SAVE` | `.SAVE` | `.PRINT`、`.PLOT` |
@@ -334,6 +341,13 @@ ctest --test-dir build --output-on-failure
 
 ビルドディレクトリはどこに置いてもかまいません。`tools/local_ci.py` は `build/` を使います。
 SuiteSparse がほかの場所にある場合は、最初のコマンドに `-DCMAKE_PREFIX_PATH=<その場所>` を加えます。
+
+開発版 `main` では次の 2 機能を選べます。既定はどちらも無効です。使う機能の指定を `cmake -S` の行に追加して再ビルドします。
+
+| CMake での指定 | 有効になる機能 |
+| --- | --- |
+| `-DKIRIMASPICE_WITH_OSDI=ON` | `--osdi` で信頼できるネイティブライブラリを 1 個読み込みます。[分圧回路のコンパイルと実行](docs/notes/verilog-a-osdi-plan.ja.md#run) |
+| `-DKIRIMASPICE_WITH_HDF5=ON` | `--hdf5-out` で[波形を保存](docs/notes/hdf5-output.ja.md)します。Shuffle と DEFLATE に対応した HDF5 の C ライブラリとヘッダーが必要です。 |
 
 ## 実行
 
