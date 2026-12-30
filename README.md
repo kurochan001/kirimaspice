@@ -99,7 +99,7 @@ Issues affecting existing simulation results come first. The proposed order comb
 | 5 | [OSDI module and DC analysis](docs/notes/status-plan.md#osdi-dc) | M0–M3 verified on macOS arm64, including a 1.65 V divider and a diode DC sweep. |
 | 6 | [Periodic steady-state analysis (PSS)](docs/notes/status-plan.md#pss) | Find a state that repeats after one period in a driven circuit with a known period. |
 | 7 | [HDF5 output](docs/notes/status-plan.md#hdf5) | [Optional archives](docs/notes/hdf5-output.md) preserve double precision and support partial reads. |
-| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | AC, transient and session rollback tests passed on macOS arm64. Next are practical models and noise. |
+| 8 | [Extend OSDI support](docs/notes/status-plan.md#osdi-more) | AC, transient and session rollback tests passed on macOS arm64. BSIM-CMG 112.1.0 matched ngspice 47 in DC, AC and transient tests. Next is noise. |
 
 ## What it handles
 

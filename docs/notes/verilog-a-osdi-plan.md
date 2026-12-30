@@ -188,6 +188,42 @@ different times and checked the digital output crossing and delay.
 These checks cover the charge models of M5. Explicit model state slots
 remain unsupported.
 
+### M7. Compare a compact model
+
+The University of California, Berkeley developed
+[BSIM-CMG](https://www.bsim.berkeley.edu/models/bsimcmg/). This check
+used the 112.1.0 release of 2026-04-28. Its archive contains `LICENSE.txt`
+(ECL-2.0) and `NOTICE.txt`. Review the terms before use. The model and
+its documentation are external. The SHA-256 of the tested archive was
+`9c70a7c9fcfafe66fb1582655bbfd36714b90ecba137a9dd83c76b3a0bd9e50a`.
+
+Set `CMG_DIR` to the extracted directory and compile the unmodified `code/bsimcmg.va`
+with the same compiler as above. From the project root, run the
+[comparison](../../tests/scripts/compare_osdi_cmg.py). Both simulators
+execute the library. Use a trusted local build and trusted executables.
+
+```sh
+openvaf-r -o build/external/cmg.osdi "$CMG_DIR/code/bsimcmg.va"
+python3 -B tests/scripts/compare_osdi_cmg.py --binary build/external/kirimaspice \
+    --library build/external/cmg.osdi --ngspice "$(command -v ngspice)"
+```
+
+On macOS arm64, OpenVAF-Reloaded exported `bsimcmg_va` with terminals
+`d g s e t`. The [test conditions](../spec/OSDI.md) use a 30 nm gate,
+two fins, grounded source, substrate and temperature terminals, and
+default model settings. Both hosts used `reltol=1e-8 vntol=1e-11 abstol=1e-14`.
+No point exceeded tolerance against ngspice 47.
+
+| Analysis | Points | Largest observed difference |
+| --- | ---: | --- |
+| DC, 2 temperatures × 2 drain biases | 68 | 4.58e-20 A or less at 0.6 V gate bias (26.85 °C, drain 0.5 V). Both gate currents were zero. |
+| AC, 1 kHz to 1 GHz | 25 | Complex gain within 1.12e-16 at 17.783 MHz |
+| Transient, trapezoidal, 5 ps step | 2,001 | At 5 ps, within 7.66e-8 V and 7.66e-11 A. The reference used at most 5 ps and its 2,008 points were interpolated linearly. |
+
+These are host comparisons for one configuration. They do not establish
+accuracy against measurements, foundry parameters or other model options.
+Noise is a separate check.
+
 | Milestone | Work | Acceptance tests |
 | --- | --- | --- |
 | M0 Standalone build | Support standalone and in-tree builds. Default `KIRIMASPICE_WITH_OSDI` to `OFF` | Build the module alone and the simulator with the option off and on in separate builds. With the option off, pass existing regression tests without an external model compiler or model files |

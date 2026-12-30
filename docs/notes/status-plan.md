@@ -202,7 +202,7 @@ protection of existing files.
 
 [M4 and M5](verilog-a-osdi-plan.md) passed the AC gain, transient and step rejection tests on macOS arm64.
 M6 reproduced the continuous run bit for bit after rollback in fixed-step C++ sessions with charge models.
-DC comparisons for practical models in M7 can start immediately after M3.
+M7 passed DC, AC and transient comparisons for BSIM-CMG 112.1.0 with ngspice 47.
 Record results separately for each analysis, including noise.
 
 ## Record completion
