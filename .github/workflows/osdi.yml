@@ -1,0 +1,43 @@
+# Copyright (c) 2026 The kirimaspice Authors
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+name: OSDI on Linux
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  osdi:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install build dependencies and ngspice
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3 libsuitesparse-dev ngspice
+      - name: Record platform and versions
+        run: |
+          git rev-parse HEAD
+          uname -sm
+          grep '^PRETTY_NAME=' /etc/os-release
+          g++ --version | head -n 1
+          cmake --version | head -n 1
+          dpkg-query -W libsuitesparse-dev ngspice
+      - name: Build and test the standalone OSDI module
+        run: |
+          cmake -S modules/osdi -B "$RUNNER_TEMP/osdi" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build "$RUNNER_TEMP/osdi" --parallel 4
+          ctest --test-dir "$RUNNER_TEMP/osdi" --no-tests=error --output-on-failure
+      - name: Run the full suite with OSDI enabled
+        run: python3 tools/local_ci.py --jobs 4 --cmake-arg=-DKIRIMASPICE_WITH_OSDI=ON
+      - name: Show the tests that exercise OSDI
+        run: |
+          grep -Ei 'Test +#[0-9]+: .*osdi' build/local-ci/ctest.log
+      - name: Show logs on failure
+        if: failure()
+        run: tail -n 200 build/local-ci/*.log
