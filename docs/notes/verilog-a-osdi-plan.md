@@ -2,7 +2,7 @@
 
 [日本語](verilog-a-osdi-plan.ja.md) · [Project README](../../README.md) · [Documentation guide](../README.md)
 
-**Development plan · 2026-12-30 · M0–M7 on macOS arm64**
+**Development plan · 2026-12-30 · M0–M7 on macOS arm64 · Linux x86-64 verification**
 The English version takes precedence if the two versions differ.
 The optional module can use externally compiled models for operating points, DC sweeps, AC, transient and noise analysis.
 Track progress separately from the [existing development plan](status-plan.md).
@@ -94,7 +94,7 @@ openvaf-r -o build/osdi/devices.osdi modules/osdi/tests/devices.va
 build/osdi/tests/test_osdi_equations "$PWD/build/osdi/devices.osdi"
 ```
 
-**Limits.** Linux operation is unverified. State variables, flow unknowns
+**Limits.** State variables, flow unknowns
 and built-in limit callbacks are unsupported. With
 AddressSanitizer on both host and test libraries on macOS, unloading and loading
 different fixtures triggered duplicate-global reports. The instrumented host
@@ -271,6 +271,29 @@ M3 completes the first working example. M4 and M5 can proceed in parallel after 
 M6 depends on state restoration in M5. DC comparisons for M7 can start at M3.
 Record separate pass or fail results for AC, transient and noise analyses.
 
+### Linux x86-64 verification
+
+On 2026-12-30 we ran both checks on Ubuntu 24.04.5 LTS x86-64 with GCC 13.3.0.
+To repeat a check, select [OSDI on Linux](../../.github/workflows/osdi.yml) in GitHub Actions and choose a test.
+The default push builds keep OSDI off.
+
+- [`suite`](https://github.com/kurochan001/kirimaspice/actions/runs/52747575872) at `bce8df6c` used CMake 3.31.6
+  and ngspice 42. All three standalone tests passed. The simulator build with
+  `KIRIMASPICE_WITH_OSDI=ON` passed all 2,583 tests, including those three and the CLI,
+  small-signal, charge rollback and session tests. None were skipped or disabled.
+- [`bsim-cmg`](https://github.com/kurochan001/kirimaspice/actions/runs/52748288577) at `2b47b5b6` checked the
+  SHA-256 digests of the OpenVAF-Reloaded v24.0.3mob, BSIM-CMG 112.1.0 and ngspice 47
+  downloads before extracting them on the runner. The compiler printed `unknown` for its version.
+  The two simulators loaded the same locally compiled OSDI 0.5 library. All points met the M7 tolerances.
+
+| Quantity | Points | Maximum absolute difference |
+| --- | ---: | ---: |
+| DC drain supply current | 68 | 4.40457e-20 A |
+| Complex AC gain, CSV and raw | 25 | 1.53638e-16 |
+| Transient drain voltage | 2,001 | 7.65288e-8 V |
+| Output noise density | 25 | 6.75092e-16 V/√Hz |
+| Input-referred noise density | 25 | 9.31559e-15 V/√Hz |
+
 ## 3. Implementation constraints
 
 - **Loading** — Treat `.osdi` files as native code. Open only trusted files that the user explicitly selects.
@@ -306,7 +329,6 @@ This proposal leaves dependencies, existing expected values and CI settings unch
 - On Linux x86-64 and macOS arm64, record the compiler, ABI, model, parameters, analysis conditions
   and reference tool version. Check compilation and loading separately.
   Distinguish tests that have yet to run from unsupported cases and failures.
-  The M0–M7 results above are for macOS arm64. Linux x86-64 remains untested.
 - Set absolute and relative tolerances in advance for voltage, current and charge in their respective units.
   Compare transient waveforms at the same observation times. Record the maximum error and its time,
   the first point outside tolerance and the number of rejected steps.
