@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, Iterator, List, Optional, Union, cast
 
 try:
     import pandas as pd  # type: ignore
@@ -20,94 +20,23 @@ except Exception:  # pragma: no cover
     HAS_PANDAS = False
 
 
-def parse_ascii_raw(path: Path) -> List[Dict[str, float]]:
-    # Try to read as text first, handle binary RAW files gracefully
-    try:
-        text = path.read_text(encoding='utf-8', errors='strict').splitlines()
-    except UnicodeDecodeError:
-        # File is binary, try to read header in binary mode
-        try:
-            with open(path, 'rb') as f:
-                header_bytes = f.read(4096)  # Read first 4KB for header
-                header = header_bytes.decode('utf-8', errors='ignore')
-                if 'Binary:' in header or 'binary' in header.lower():
-                    raise ValueError(
-                        f"Binary RAW file detected: {path}\n"
-                        f"ngspice produced binary format. Please use 'set wr_singlescale' and "
-                        f"'set wr_vecnames' options to force ASCII output, or implement binary RAW parser."
-                    )
-                else:
-                    raise ValueError(f"Unknown binary file format: {path}")
-        except Exception as e:
-            raise ValueError(f"Failed to read RAW file {path}: {e}")
-
-    names: List[str] = []
-    values: List[float] = []
-    nvars = None
-    npts = None
-    in_vars = False
-    in_values = False
-    for line in text:
-        stripped = line.strip()
-        lower = line.lower()
-        if lower.startswith("no. variables"):
-            nvars = int(line.split(":")[1])
-        elif lower.startswith("no. points"):
-            npts = int(line.split(":")[1])
-        elif line.startswith("Variables:"):
-            in_vars = True
-            continue
-        elif line.startswith("Values:"):
-            in_vars = False
-            in_values = True
-            continue
-        if in_vars:
-            if not stripped:
-                continue
-            parts = stripped.split()
-            if len(parts) >= 2:
-                names.append(parts[1].lower())
-        elif in_values:
-            if not stripped:
-                continue
-            parts = stripped.replace("\t", " ").split()
-            if not parts:
-                continue
-            token = parts[-1]
-            if "," in token:
-                raise ValueError("Complex RAW values are not supported by the real-valued API")
-            try:
-                values.append(float(token))
-            except ValueError as exc:
-                raise ValueError("RAW file contains an invalid sample") from exc
-            if nvars and npts and len(values) >= nvars * npts:
-                break
-    if not names:
-        raise ValueError("RAW file contains no variable metadata")
-    if nvars != len(names) or npts is None or npts < 0:
-        raise ValueError("RAW header counts do not match variable metadata")
-    if len(values) != nvars * npts:
-        raise ValueError("RAW value count does not match declared point count")
-    step = len(names)
-    rows: List[Dict[str, float]] = []
-    for idx in range(0, len(values), step):
-        row = {names[offset]: values[idx + offset] for offset in range(step)}
-        rows.append(row)
-    return rows
+Value = Union[float, complex]
 
 
 @dataclass
 class RawResult:
     """Structured access to RAW samples."""
 
-    samples: List[Dict[str, float]]
+    samples: List[Dict[str, Value]]
+    plotname: str = ""
+    is_complex: bool = False
 
     def signals(self) -> Iterable[str]:
         if not self.samples:
             return []
         return self.samples[0].keys()
 
-    def series(self, name: str) -> List[float]:
+    def series(self, name: str) -> List[Value]:
         if not self.samples or name not in self.samples[0]:
             raise KeyError(f"signal '{name}' not present in RAW")
         return [row[name] for row in self.samples]
@@ -116,6 +45,72 @@ class RawResult:
         if not HAS_PANDAS:
             raise RuntimeError("pandas is required for DataFrame conversion")
         return pd.DataFrame(self.samples)
+
+
+def iter_ascii_raw(path: Path) -> Iterator[RawResult]:
+    """Yield the plots of a KirimaSpice ASCII raw file in execution order."""
+    # Stop at a binary marker before trying to decode the payload.
+    with path.open("rb") as stream:
+        lines = (line.strip().decode("utf-8") for line in stream if line.strip())
+        for first in lines:
+            fields = {}
+            line = first
+            while line.lower() != "variables:":
+                key, colon, value = line.partition(":")
+                if not colon:
+                    raise ValueError("Invalid RAW plot header")
+                fields[key.lower()] = value.strip()
+                line = next(lines, "")
+            count = int(fields.get("no. variables", "-1"))
+            points = int(fields.get("no. points", "-1"))
+            if count <= 0 or points < 0:
+                raise ValueError("Invalid RAW header counts")
+            names = []
+            for index in range(count):
+                parts = next(lines, "").split()
+                if len(parts) < 2 or parts[0] != str(index):
+                    raise ValueError("RAW header counts do not match variable metadata")
+                names.append(parts[1].lower())
+            marker = next(lines, "").lower()
+            if marker == "binary:":
+                raise ValueError("Binary RAW file detected. Use --raw-out for ASCII.")
+            if marker != "values:":
+                raise ValueError("Missing RAW values")
+            flags = fields.get("flags", "real").lower().split()
+            if ("complex" in flags) == ("real" in flags):
+                raise ValueError("Invalid RAW plot flags")
+            pairs = "complex" in flags
+            rows = []
+            for point in range(points):
+                row = {}
+                for index, name in enumerate(names):
+                    words = next(lines, "").split()
+                    if len(words) != (1 if index else 2) or (index == 0 and words[0] != str(point)):
+                        raise ValueError("RAW value count or point index does not match the header")
+                    parts = words[-1].split(",")
+                    if len(parts) != (2 if pairs else 1):
+                        raise ValueError("RAW sample does not match its plot flags")
+                    row[name] = complex(float(parts[0]), float(parts[1])) if pairs else float(parts[0])
+                rows.append(row)
+            yield RawResult(rows, fields.get("plotname", ""), pairs)
+
+
+def read_ascii_plot(path: Path, plot: int = 0) -> RawResult:
+    """Select one plot by its zero-based index, including complex AC plots."""
+    if plot < 0:
+        raise IndexError("RAW plot indices start at zero")
+    for index, result in enumerate(iter_ascii_raw(path)):
+        if index == plot:
+            return result
+    raise IndexError(f"RAW plot {plot} not found")
+
+
+def parse_ascii_raw(path: Path) -> List[Dict[str, float]]:
+    """Read the first real plot for the REPL and the figure tools."""
+    for result in iter_ascii_raw(path):
+        if not result.is_complex:
+            return cast(List[Dict[str, float]], result.samples)
+    raise ValueError("No real RAW plot. Use read_ascii_plot for complex AC data.")
 
 
 class KirimaspiceSession:
@@ -128,7 +123,7 @@ class KirimaspiceSession:
         if not self.binary.exists():
             raise FileNotFoundError(f"kirimaspice binary not found at {self.binary}")
 
-    def run_file(self, netlist_path, extra_args: Optional[List[str]] = None) -> RawResult:
+    def run_file(self, netlist_path, extra_args: Optional[List[str]] = None, *, plot: int = 0) -> RawResult:
         """Run a netlist file where it is.
 
         The program reads the relative paths of .include and .lib lines from
@@ -137,10 +132,10 @@ class KirimaspiceSession:
         beside the netlist.
         """
         with tempfile.TemporaryDirectory() as tmpdir:
-            return self._run(Path(netlist_path), Path(tmpdir) / "out.raw", extra_args or [])
+            return self._run(Path(netlist_path), Path(tmpdir) / "out.raw", extra_args or [], plot)
 
     def run_netlist(self, netlist_text: str, extra_args: Optional[List[str]] = None,
-                    base_dir=None) -> RawResult:
+                    base_dir=None, *, plot: int = 0) -> RawResult:
         """Run a netlist given as text.
 
         base_dir is the directory that the relative paths of the text's
@@ -155,19 +150,19 @@ class KirimaspiceSession:
             if base_dir is None:
                 deck = Path(tmpdir) / "circuit.sp"
                 deck.write_text(netlist_text)
-                return self._run(deck, raw_path, extra_args)
+                return self._run(deck, raw_path, extra_args, plot)
             handle, name = tempfile.mkstemp(prefix="kirimaspice_", suffix=".sp", dir=base_dir, text=True)
             deck = Path(name)
             try:
                 with os.fdopen(handle, "w") as stream:
                     stream.write(netlist_text)
-                return self._run(deck, raw_path, extra_args)
+                return self._run(deck, raw_path, extra_args, plot)
             finally:
                 # The program names its AC CSV after the netlist, <stem>_ac...csv
                 for written in [deck, *deck.parent.glob(deck.stem + "_ac*.csv")]:
                     written.unlink(missing_ok=True)
 
-    def _run(self, deck: Path, raw_path: Path, extra_args: List[str]) -> RawResult:
+    def _run(self, deck: Path, raw_path: Path, extra_args: List[str], plot: int) -> RawResult:
         cmd = [str(self.binary), str(deck), "--raw-out", str(raw_path)] + extra_args
         env = os.environ.copy()
         env.setdefault("OMP_NUM_THREADS", "1")
@@ -176,20 +171,23 @@ class KirimaspiceSession:
             raise RuntimeError(f"kirimaspice exited with code {completed.returncode}")
         if not raw_path.exists():
             raise FileNotFoundError("RAW output was not generated")
-        samples = parse_ascii_raw(raw_path)
-        return RawResult(samples)
+        return read_ascii_plot(raw_path, plot)
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Run kirimaspice and preview the first ASCII raw plot or export it as CSV")
+    parser = argparse.ArgumentParser(description="Run kirimaspice and preview an ASCII raw plot or export it as CSV")
     parser.add_argument("netlist", help="path to SPICE deck")
     parser.add_argument("--binary", default=str((Path(__file__).resolve().parents[1] / "build" / "kirimaspice")),
                         help="path to the kirimaspice executable")
-    parser.add_argument("--csv", help="write the first plot to this CSV file (requires pandas)")
+    parser.add_argument("--plot", type=int, default=0, help="zero-based raw plot index (default 0)")
+    parser.add_argument("--csv", help="write the selected plot to this CSV file (requires pandas)")
     args = parser.parse_args()
 
     session = KirimaspiceSession(Path(args.binary))
-    data = session.run_file(Path(args.netlist))
+    try:
+        data = session.run_file(Path(args.netlist), plot=args.plot)
+    except IndexError as exc:
+        parser.error(str(exc))
     if args.csv:
         if not HAS_PANDAS:
             raise RuntimeError("pandas is required for CSV export")
@@ -201,7 +199,7 @@ def main() -> None:
         time_key = next((k for k in data.signals() if k in {"time", "frequency", "v(v-sweep)"}), None)
         if not time_key:
             time_key = next(iter(data.signals()))
-        first_sig = next(iter(data.signals()))
+        first_sig = next((k for k in data.signals() if k != time_key), time_key)
         times = data.series(time_key)
         vals = data.series(first_sig)
         print("First 10 samples:")

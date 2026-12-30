@@ -31,7 +31,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from kirimaspice_pyapi import parse_ascii_raw  # noqa: E402
+from kirimaspice_pyapi import iter_ascii_raw, parse_ascii_raw  # noqa: E402
 from solver_figures import (ACCENT, AXIS, C_BE, C_GEAR, C_REF, C_TRAP, C_TRB, GRID, MUTED, ROOT, RULE,  # noqa: E402
                             Plot, Svg, arrow, marker, minus)
 
@@ -94,16 +94,13 @@ class Program:
 
     def _plots(self, netlist):
         with tempfile.TemporaryDirectory() as tmp:
-            deck, raw, part = Path(tmp) / "deck.sp", Path(tmp) / "deck.raw", Path(tmp) / "part.raw"
+            deck, raw = Path(tmp) / "deck.sp", Path(tmp) / "deck.raw"
             deck.write_text(netlist, encoding="utf-8")
             done = subprocess.run([str(self.binary), str(deck), "--raw-out", str(raw)], capture_output=True,
                                   text=True, cwd=tmp)
             if done.returncode != 0:
                 raise RuntimeError(f"exit code {done.returncode}\n{done.stderr}\n{netlist}")
-            found = {}
-            for text in ("Title:" + rest for rest in raw.read_text().split("Title:")[1:]) if raw.exists() else ():
-                part.write_text(text)
-                found[text.split("Plotname:", 1)[1].splitlines()[0].strip()] = parse_ascii_raw(part)
+            found = {plot.plotname: plot.samples for plot in iter_ascii_raw(raw)} if raw.exists() else {}
             return found, done.stdout
 
     def monte_carlo(self, netlist):

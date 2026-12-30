@@ -113,6 +113,41 @@ class ToolEdgeCases(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 session.run_netlist(text, ["--log-level", "error"])
 
+    def test_python_api_complex_ac_and_later_plots(self):
+        # At the RC pole the magnitude is 1/sqrt(2), the phase -45 degrees.
+        deck = ("RC\nV1 in 0 DC 2 AC 1\nR1 in out 1k\nC1 out 0 1u\n"
+                ".control\nop\nac lin 1 159.15494309189535 159.15494309189535\nop\n.endc\n.end\n")
+        session = kirimaspice_pyapi.KirimaspiceSession(BINARY)
+        path = self.directory / "mixed.cir"
+        path.write_text(deck)
+        quiet = ["--log-level", "error"]
+        self.assertEqual(session.run_file(path, quiet).plotname, "DC Operating Point")
+        ac = session.run_netlist(deck, quiet, base_dir=self.directory, plot=1)
+        self.assertTrue(ac.is_complex)
+        self.assertEqual(ac.plotname, "AC Analysis")
+        self.assertAlmostEqual(ac.series("frequency")[0], 159.15494309189535 + 0j, delta=1e-10)
+        self.assertAlmostEqual(ac.series("v(out)")[0], 0.5 - 0.5j, delta=1e-10)
+        self.assertAlmostEqual(ac.series("i(v1)")[0], -0.0005 - 0.0005j, delta=1e-13)
+        last = session.run_file(path, quiet, plot=2)
+        self.assertFalse(last.is_complex)
+        self.assertAlmostEqual(last.series("v(out)")[0], 2.0, delta=1e-9)
+        with self.assertRaises(IndexError):
+            session.run_netlist(deck, quiet, plot=3)
+
+    def test_ascii_iterator_respects_flags_and_plot_boundaries(self):
+        raw = self.directory / "waves.raw"
+        pair = ("Flags: complex\n" + RAW.replace("time time", "frequency frequency")
+                .replace("0 0\n2\n", "0 5,0\n2,-3\n"))
+        raw.write_text(pair + RAW)
+        first, last = kirimaspice_pyapi.iter_ascii_raw(raw)
+        self.assertEqual(first.series("v(out)"), [2 - 3j])
+        self.assertEqual(kirimaspice_repl.parse_ascii_raw(raw), last.samples)
+        for malformed in (pair.replace("2,-3", "2"), pair.replace("5,0", "5,0,0"),
+                          pair + RAW.rstrip()[:-1], pair.replace("Values:", "Binary:")):
+            raw.write_text(malformed)
+            with self.assertRaises(ValueError):
+                list(kirimaspice_pyapi.iter_ascii_raw(raw))
+
     def test_raw_parser_rejects_truncated_or_complex_data(self):
         raw = self.directory / "data.raw"
         for content in [RAW.replace("Points: 1", "Points: 2"), RAW.rsplit("2\n", 1)[0],
