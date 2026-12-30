@@ -12,6 +12,7 @@
 #include "kirimaspice/parser/inspect.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
+#include "kirimaspice/solvers/periodic_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include "kirimaspice/solvers/ac_solver.hpp"
 #include "kirimaspice/solvers/pole_zero_solver.hpp"
@@ -569,6 +570,34 @@ struct OtherReadings {
     std::set<AnalysisRequest::Kind> after;
 };
 
+// A single verified period is a time plot. As for .TRAN, read_output_probes
+// has already provided branch currents for signals such as .SAVE i(L1).
+static int run_periodic(const circuit::CircuitGraph& circuit, const SimulationConfig& config,
+                        const OutputFiles& files, const output::SavedSignals& saved) {
+    using enum solvers::PeriodicStatus;
+    auto result = solvers::PeriodicSolver(circuit, config).solve(*config.periodic);
+    if (result.status != success) {
+        spdlog::error("{}", result.diagnostic);
+        return result.status == invalid_input || result.status == unsupported ? kExitInputError : kExitAnalysisFailed;
+    }
+    std::cout << fmt::format("PSS verified {} points in one period, {} corrections, {} period evaluations, "
+                             "{} accepted steps, {} transient Newton iterations, residual ratio {:.6g}, {:.6g} s elapsed\n",
+                             result.timepoints.size(), result.corrections, result.period_evaluations,
+                             result.accepted_steps, result.transient_iterations, result.residual_ratio,
+                             result.elapsed_seconds);
+    if (!files.raw && !files.raw_binary) return 0;
+
+    solvers::TransientResult plot{};
+    plot.timepoints = std::move(result.timepoints);
+    if (!saved.keeps_all()) plot = saved.apply(std::move(plot));
+    const std::string title = "Periodic Steady-State Analysis";
+    if (files.raw)
+        output::RawWriter(*files.raw, false).write_transient(saved.node_names(), saved.branch_names(), plot, title);
+    if (files.raw_binary)
+        output::RawBinaryWriter(*files.raw_binary, false).write_transient(saved.node_names(), saved.branch_names(), plot, title);
+    return 0;
+}
+
 // Run the analyses of the netlist once, at the temperature of config, each in
 // its place in control_sweeps.order, or the operating point when the netlist
 // asks for none. Which ones is what the parser recorded, so an analysis line
@@ -602,6 +631,13 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
         return output::SavedSignals(output, node_names, branch_names, probe_nodes, circuit->device_value_names());
     };
     const auto saved_by_all = saved_first(AnalysisRequest::kAllSaved);
+    if (config.periodic) {
+        if (control || files.wav) {
+            spdlog::error(".PSS does not support --control or --wav-out");
+            return kExitInputError;
+        }
+        return run_periodic(circuit_graph, config, files, saved_by_all);
+    }
     const auto saved_for = [&](const AnalysisRequest& request) {
         if (request.saved >= config.output.saved_signals.size()) return saved_by_all;
         const util::QuietLog quiet(spdlog::level::err);  // that of all of them has given the messages
@@ -1391,7 +1427,7 @@ static void print_usage(std::ostream& os, const char* program) {
        << "                              measures and diagnostics (docs/RUN_RESULT.md)\n"
        << "  -o <path>                   Use the path stem for CSV and Touchstone names\n"
        << "                              (does not write a waveform to this path)\n"
-       << "  --raw-out <file>            Write SPICE3 ASCII raw for OP, DC, TRAN and NOISE\n"
+       << "  --raw-out <file>            Write SPICE3 ASCII raw for OP, DC, TRAN, PSS and NOISE\n"
        << "  --raw-binary-out <file>     Write the same plots in SPICE3 binary raw\n"
        << "  --wav-out <file>            Write transient waveforms as WAV audio\n"
        << "  --wav-sample-rate <Hz>      Set the sample rate (default 44100)\n"

@@ -30,7 +30,8 @@ public:
 
     void write_transient(const std::vector<std::string>& node_names,
                          const std::vector<std::string>& branch_names,
-                         const solvers::TransientResult& result);
+                         const solvers::TransientResult& result,
+                         const std::string& plot_name = "Transient Analysis");
 
 private:
     std::ofstream open_stream();

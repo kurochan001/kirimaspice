@@ -6,6 +6,7 @@
 #include "kirimaspice/output/point_rows.hpp"
 #include "kirimaspice/output/raw_plot_writer.hpp"
 #include "kirimaspice/output/signal_names.hpp"
+#include "kirimaspice/util/string_utils.hpp"
 
 #include <fmt/format.h>
 #include <iomanip>
@@ -237,7 +238,8 @@ RawBinaryWriter::Variables RawBinaryWriter::transient_variables(const std::vecto
 
 void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names,
                                        const std::vector<std::string>& branch_names,
-                                       const solvers::TransientResult& result) {
+                                       const solvers::TransientResult& result,
+                                       const std::string& plot_name) {
     auto out = open_stream();
 
     const std::size_t num_points = result.timepoints.size();
@@ -247,7 +249,7 @@ void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names
     }
 
     const auto vars = transient_variables(node_names, branch_names, result.timepoints.front());
-    write_header(out, "Transient Analysis", "real", vars.size(), std::to_string(num_points));
+    write_header(out, plot_name, "real", vars.size(), std::to_string(num_points));
     write_variables(out, vars);
     write_binary_marker(out);
 
@@ -256,8 +258,8 @@ void RawBinaryWriter::write_transient(const std::vector<std::string>& node_names
     write_points(out, result.timepoints, add_time, first.node_voltages.size(), first.branch_currents.size());
     close_output(out, filepath_);
 
-    spdlog::info("Wrote transient analysis to RAW Binary file: {} ({} points, {} variables)",
-                 filepath_, num_points, vars.size());
+    spdlog::info("Wrote {} to RAW Binary file: {} ({} points, {} variables)",
+                 util::to_lower_copy(plot_name), filepath_, num_points, vars.size());
 }
 
 GrowingRawPlot RawBinaryWriter::begin_transient(const std::vector<std::string>& node_names,

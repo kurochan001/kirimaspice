@@ -47,6 +47,7 @@ struct ParseState {
     std::vector<SimulationConfig::Transient> tran_lines;
     std::vector<SimulationConfig::AC> ac_lines;
     std::vector<SimulationConfig::Distortion> disto_lines;
+    std::optional<std::pair<LineNumber, solvers::PeriodicOptions>> pss;
     bool has_mc_line = false;
 
     // The reference temperature for elements with no model card of their own.

@@ -975,6 +975,19 @@ struct AnalysisRequest {
     std::size_t saved = kAllSaved;
 };
 
+namespace solvers {
+
+struct PeriodicOptions {
+    Real period;  ///< Known drive period, seconds
+    Real step;    ///< Fixed backward Euler step, seconds
+    Real relative = 1e-6;
+    Real voltage_tolerance = 1e-7;
+    Real current_tolerance = 1e-9;
+    std::uint32_t max_corrections = 12;
+};
+
+}  // namespace solvers
+
 struct SimulationConfig;
 
 /// The circuit of a netlist that was read more than once, for another
@@ -1042,11 +1055,12 @@ struct SimulationConfig {
     bool op_requested = false;
     bool tran_requested = false;
     bool ac_requested = false;
+    std::optional<solvers::PeriodicOptions> periodic;  ///< One standalone .PSS
 
     /// Whether the netlist asks for no analysis: it then runs the operating
     /// point as if it had .OP
     bool asks_for_no_analysis() const {
-        return !op_requested && !dc_sweep_enabled && !tran_requested && !ac_requested && !tf.enabled &&
+        return !periodic && !op_requested && !dc_sweep_enabled && !tran_requested && !ac_requested && !tf.enabled &&
                sensitivity.outputs.empty() && ac_sensitivity.empty() && !noise.enabled && !pz.enabled &&
                !sparam.enabled && !distortion.enabled;
     }

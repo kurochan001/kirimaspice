@@ -90,7 +90,8 @@ public:
      */
     void write_transient(const std::vector<std::string>& node_names,
                          const std::vector<std::string>& branch_names,
-                         const solvers::TransientResult& result);
+                         const solvers::TransientResult& result,
+                         const std::string& plot_name = "Transient Analysis");
 
     /// The same plot for a transient that is still running, without a point yet
     /// @param first its first point, for the number of its values

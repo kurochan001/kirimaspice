@@ -7,15 +7,6 @@
 
 namespace kirimaspice::solvers {
 
-struct PeriodicOptions {
-    Real period;  ///< Known drive period, seconds
-    Real step;    ///< Fixed backward Euler step, seconds
-    Real relative = 1e-6;
-    Real voltage_tolerance = 1e-7;
-    Real current_tolerance = 1e-9;
-    std::uint32_t max_corrections = 12;
-};
-
 enum class PeriodicStatus { success, invalid_input, unsupported, transient_failure, correction_limit };
 
 struct PeriodicResult {

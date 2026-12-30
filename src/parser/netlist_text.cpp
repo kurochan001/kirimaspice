@@ -1018,7 +1018,7 @@ std::string write_out_like_cards(const std::string& content) {
 // and .PRINT read their own expressions.
 std::string evaluate_directive_values(const std::string& content, parser::ExpressionEvaluator& evaluator) {
     static const std::set<std::string> kWithNumbers = {
-        ".TRAN", ".DC", ".AC", ".NOISE", ".SP", ".DISTO", ".PZ", ".TF", ".SENS", ".SENSITIVITY", ".IC", ".NODESET",
+        ".TRAN", ".PSS", ".DC", ".AC", ".NOISE", ".SP", ".DISTO", ".PZ", ".TF", ".SENS", ".SENSITIVITY", ".IC", ".NODESET",
         ".OPTION", ".OPTIONS", ".TEMP", ".STEP", ".WCASE", ".OPTIMIZE", ".MC", ".MONTECARLO", ".FOUR", ".FOURIER"};
     if (content.find('{') == std::string::npos) return content;
     std::istringstream input(content);

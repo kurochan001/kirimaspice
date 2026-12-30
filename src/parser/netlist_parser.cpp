@@ -359,6 +359,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
             if (parse_dc_directive(tokens, state)) state.dc_lines.push_back(state.config->dc_sweep);
             return;
         }
+        if (directive == ".PSS") { parse_pss_directive(tokens, state); return; }
         if (directive == ".TRAN") {
             if (parse_tran_directive(tokens, state)) state.tran_lines.push_back(state.config->transient);
             return;
@@ -1226,6 +1227,21 @@ private:
             throw ParseError(fmt::format(".SUBCKT {} has no .ENDS",
                                          state.current_subcircuit->name),
                              state.current_subcircuit->definition_line);
+        }
+
+        // Check after the last line so restrictions hold in both orders,
+        // and before a .CONTROL block could execute an analysis.
+        if (state.pss) {
+            const auto& [line, options] = *state.pss;
+            if (!config.asks_for_no_analysis() || config.control_block || config.temp_sweep.temperatures.size() > 1) {
+                throw ParseError(".PSS requires one analysis at one temperature without .CONTROL", line);
+            }
+            for (const auto* other : {".STEP", ".MC", ".MONTECARLO", ".WCASE", ".OPTIMIZE",
+                                      ".MEAS", ".MEASURE", ".FOUR", ".FOURIER", ".PRINT"}) {
+                if (config.directives_read.contains(other))
+                    throw ParseError(fmt::format(".PSS cannot be combined with {}", other), line);
+            }
+            config.periodic = options;
         }
 
         // Parse the elements whose model or subcircuit is defined further

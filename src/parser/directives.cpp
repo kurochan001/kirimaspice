@@ -310,6 +310,29 @@ bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& stat
     return true;
 }
 
+static std::uint32_t read_count(std::string_view text, const char* what, LineNumber line) {
+    std::uint32_t value = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    if (error != std::errc{} || end != text.data() + text.size()) {
+        throw ParseError(fmt::format("Invalid {} '{}': not an integer from 0 to {}", what, text,
+                                     std::numeric_limits<std::uint32_t>::max()), line);
+    }
+    return value;
+}
+
+void parse_pss_directive(const std::vector<std::string>& tokens, ParseState& state) {
+    if (state.inside_subcircuit || state.pss)
+        throw ParseError("Only one top-level .PSS is allowed", state.line_number);
+    if (tokens.size() < 3 || tokens.size() > 4 ||
+        (tokens.size() == 4 && !util::to_upper_copy(tokens[3]).starts_with("MAXITER="))) {
+        throw ParseError("Expected .PSS <period> <step> [MAXITER=n]", state.line_number);
+    }
+    solvers::PeriodicOptions options{parse_value_with_unit(tokens[1]), parse_value_with_unit(tokens[2])};
+    if (tokens.size() == 4)
+        options.max_corrections = read_count(std::string_view(tokens[3]).substr(8), ".PSS MAXITER", state.line_number);
+    state.pss.emplace(state.line_number, options);
+}
+
 bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& state) {
     // Parse .TRAN directive (Transient analysis)
     // Syntax: .TRAN TSTEP TSTOP [TSTART [TMAX]] [UIC], or .TRAN TSTOP as in
@@ -694,18 +717,8 @@ void parse_mc_directive(const std::vector<std::string>& tokens, ParseState& stat
     if (std::exchange(state.has_mc_line, true)) {
         spdlog::warn("Line {}: only the last .MC line is run", state.line_number);
     }
-    auto count = [&](const std::string& text, const char* what) {
-        std::uint32_t value = 0;
-        const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-        if (error != std::errc{} || end != text.data() + text.size()) {
-            throw ParseError(fmt::format("Invalid .MC {} '{}': not an integer from 0 to {}", what, text,
-                                         std::numeric_limits<std::uint32_t>::max()),
-                             state.line_number);
-        }
-        return value;
-    };
     auto& config = state.config->monte_carlo;
-    config.num_runs = count(tokens[1], "number of runs");
+    config.num_runs = read_count(tokens[1], ".MC number of runs", state.line_number);
     if (config.num_runs == 0) {
         throw ParseError("Invalid .MC number of runs 0: at least one is needed", state.line_number);
     }
@@ -713,7 +726,7 @@ void parse_mc_directive(const std::vector<std::string>& tokens, ParseState& stat
     for (std::size_t i = 2; i < tokens.size(); ++i) {
         const auto word = util::to_upper_copy(tokens[i]);
         if (word.starts_with("SEED=")) {
-            config.seed = count(word.substr(5), "seed");
+            config.seed = read_count(word.substr(5), ".MC seed", state.line_number);
         } else if (word == "DC" || word == "AC" || word == "TRAN") {
             config.analyses.insert(word == "DC" ? SimMode::DC : word == "AC" ? SimMode::AC : SimMode::TRANSIENT);
         } else {

@@ -194,7 +194,8 @@ void RawWriter::write_dc_sweep(const std::string& sweep_name,
 
 void RawWriter::write_transient(const std::vector<std::string>& node_names,
                                 const std::vector<std::string>& branch_names,
-                                const solvers::TransientResult& result) {
+                                const solvers::TransientResult& result,
+                                const std::string& plot_name) {
     std::size_t num_points = result.timepoints.size();
     if (num_points == 0) {
         spdlog::warn("RAW writer: Transient result is empty, skipping output");
@@ -220,7 +221,7 @@ void RawWriter::write_transient(const std::vector<std::string>& node_names,
     }
 
     std::ofstream out = open_stream();
-    write_header(out, "Transient Analysis", "real", variables.size(), num_points);
+    write_header(out, plot_name, "real", variables.size(), num_points);
     write_variables(out, variables);
     out << "Values:\n";
 

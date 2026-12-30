@@ -18,6 +18,7 @@ void parse_ac_directive(const std::vector<std::string>& tokens, ParseState& stat
 void parse_sp_directive(const std::vector<std::string>& tokens, ParseState& state);
 void parse_noise_directive(const std::vector<std::string>& tokens, ParseState& state);
 bool parse_dc_directive(const std::vector<std::string>& tokens, ParseState& state);
+void parse_pss_directive(const std::vector<std::string>& tokens, ParseState& state);
 bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& state);
 bool run_control_analysis(const std::string& directive, const std::vector<std::string>& args,
                           LineNumber line, parser::ExpressionEvaluator& evaluator, SimulationConfig& config,
