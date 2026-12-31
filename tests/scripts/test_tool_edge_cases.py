@@ -199,11 +199,22 @@ class ToolEdgeCases(unittest.TestCase):
         self.assertEqual(repl.state.derived, {})
 
 
+def git_test_environment(home):
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    env.update(HOME=str(home), XDG_CONFIG_HOME=str(home), GIT_CONFIG_NOSYSTEM="1")
+    return env
+
+
 class HistoryScannerTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+        # Git can follow inherited repository paths even with cwd set. Isolate
+        # setup, the merge and check_banned's reads for the whole test.
+        environment = patch.dict(os.environ, git_test_environment(self.root), clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
         self.git("init", "-b", "main")
         self.git("config", "user.name", "Test Author")
         self.git("config", "user.email", "test@users.noreply.github.com")
@@ -251,6 +262,41 @@ class HistoryScannerTests(unittest.TestCase):
         findings = []
         check_banned.check_text("model.txt", 1, "t" + "Sm" + "c", [], findings)
         self.assertEqual(findings, ["model.txt:1: foundry"])
+
+
+class HistoryScannerIsolationTests(unittest.TestCase):
+    def test_history_tests_leave_the_calling_repository_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            caller = Path(tmp).resolve() / "caller"
+            caller.mkdir()
+            env = git_test_environment(tmp)
+
+            def git(*args):
+                subprocess.run(["git", *args], cwd=caller, env=env, check=True, capture_output=True)
+
+            git("init", "--template=", "-b", "main")
+            file = caller / "tracked.txt"
+            file.write_text("committed\n")
+            git("add", file.name)
+            git("-c", "user.name=Caller", "-c", "user.email=caller@example.org", "commit", "-m", "Initial")
+            file.write_text("staged\n")
+            git("add", file.name)
+            file.write_text("unstaged\n")
+
+            # Include HEAD, refs, config and index as well as the working files.
+            def snapshot():
+                return {p.relative_to(caller): p.read_bytes() for p in caller.rglob("*") if p.is_file()}
+
+            before = snapshot()
+            env.update(GIT_DIR=str(caller / ".git"), GIT_WORK_TREE=str(caller),
+                       GIT_INDEX_FILE=str(caller / ".git" / "index"))
+            result = subprocess.run(
+                [sys.executable, "-B", str(Path(__file__).resolve()), "--binary", str(BINARY), "HistoryScannerTests"],
+                cwd=tmp, env=env, capture_output=True, text=True, timeout=60)
+            after = snapshot()
+            changed = sorted(str(p) for p in before.keys() | after.keys() if before.get(p) != after.get(p))
+            self.assertEqual(changed, [])
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 class LocalCiClassification(unittest.TestCase):
