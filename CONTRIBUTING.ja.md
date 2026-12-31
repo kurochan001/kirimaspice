@@ -50,7 +50,8 @@ AI のツールに `Co-authored-by` は使わないでください。提出し�
 
 ## ビルドとテスト
 
-kirimaspice のビルドには、CMake 3.25 以上、C++23 のコンパイラ、Ninja、Git（CMake が Boost 以外の依存の取得に使います）を
+既定は C++26 です。CMake 3.30 以上と C++26 モード対応のコンパイラ（GCC 14 以上など）が必要です。
+C++23 では CMake 3.25 以上で `-DCMAKE_CXX_STANDARD=23` を指定します。どちらも Ninja と Git を
 使います。SuiteSparse（KLU）はシステムのものを使い、テストには Python 3.12 以上 が要ります。コマンドは README にあります。push の前に
 次を実行してください。
 

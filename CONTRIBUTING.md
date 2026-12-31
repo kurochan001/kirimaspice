@@ -61,8 +61,9 @@ they are protected:
 
 ## Building and testing
 
-kirimaspice is built with CMake 3.25 or newer, a C++23 compiler, Ninja and
-Git (CMake fetches the dependencies other than Boost with it). SuiteSparse (KLU) is taken
+The default build needs CMake 3.30 or later and a compiler with C++26 mode
+(such as GCC 14 or later). For C++23 use CMake 3.25 or later and
+`-DCMAKE_CXX_STANDARD=23`. Both builds use Ninja and Git. SuiteSparse (KLU) is taken
 from the system and Python 3.12 or later is needed for the tests. See the README for the commands. Before pushing, run:
 
 ```sh

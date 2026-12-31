@@ -4,7 +4,8 @@
 
 ## Purpose of the project
 
-kirimaspice is an open-source SPICE circuit simulator written in C++23. The
+kirimaspice is an open-source SPICE circuit simulator built as C++26 by default.
+C++23 remains available with `-DCMAKE_CXX_STANDARD=23`. The
 static library `kirimaspice_lib` holds the netlist parser, the circuit, the
 device models, the solvers, the analyses and the output writers; the program
 `kirimaspice` is a thin command-line front end over it, and the shared

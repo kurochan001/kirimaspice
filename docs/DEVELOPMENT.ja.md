@@ -44,6 +44,56 @@ ctest --test-dir build --output-on-failure
 - コードは、リポジトリの `.clang-format` で整形します。プロジェクト自身のコードのファイルは、著作権の行と
   SPDX の行で始めます。`python3 tools/check_spdx.py --add` がそれを書きます。
 
+<a id="compare-standards"></a>
+
+### C++23 と C++26 の比較
+
+同じソースツリーで、両規格に対応する同じコンパイラを使います。既定の C++26 は CMake 3.30 以上が必要です。
+Apple Clang などで CMake が C++26 モードを認識しない場合は、C++23 を指定するか、Homebrew の GCC などを選びます。
+ngspice を用意し、空のビルド先から始めます。
+
+```sh
+set -e
+for std in 23 26; do
+    cmake -S . -B "build-$std" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD="$std"
+    cmake --build "build-$std" --parallel 4
+    ctest --test-dir "build-$std" --output-on-failure --no-tests=error --output-junit ctest.xml
+done
+python3 tools/compare_examples.py build-23/kirimaspice build-26/kirimaspice
+```
+
+CTest は各規格で同じ期待値を検査します。さらに比較用スクリプトが、同じ例題を両方の実行ファイルに渡し、
+バイナリ raw の軸と実数・複素数成分をビット単位で照合します。測定値、CSV、Touchstone、標準出力は出力時の精度で比べます。
+日付や処理時間は除きます。外部モデルを要する OSDI の例は対象外です。
+
+#### 移行時の検証結果
+
+`0a939818`、Debian 13 x86-64、GCC 14.2.0、CMake 3.31.6、KLU 2.3.5、Python 3.12.16、ngspice 44.2 での結果です。
+Release の標準機能構成で、実行ファイルのリンクには両方とも `-s` を指定し、OpenMP は 1 スレッドとしました。
+GoogleTest の 19 件は表示名にアドレスを含むため、実行時の `--gtest_filter` で対応付けました。
+ビルド先を除く全実行コマンドと各テストの合否を照合した結果、既存の 2,575 件と温度表示の新規 1 件がすべて合格しました。スキップと無効は 0 件です。
+テスト入力を生成する 4 か所は、浮動小数点の `std::to_string` の規格差を避けて小数点以下 6 桁に固定しました。
+これにより、過渡解析で電流が急変するテストの全 120 実行で時間ステップ数と反復回数が一致しました。
+テスト出力の 19 ファイルも日時と所要時間を除いて一致しました。
+別途、OSDI モジュールの単独テストも両規格で 3 件すべて合格しました。
+
+| 比較対象 | 入力 | 一致した結果 |
+| --- | --- | --- |
+| 例題 | 21 ファイル | 26 プロットの倍精度値 1,909,417 個、測定値 25 件、CSV・Touchstone 6 ファイル |
+| 検証用回路 | 46 ファイル、BSIM4 の 4 通りのバイアスを含む 49 実行 | 49 プロットの倍精度値 787,486 個、補助出力 34 ファイル |
+| 混在回路の C API | 2 ファイル、17,009 時点 | 倍精度値 665,245 個、A/D 論理値 128,041 個 |
+
+この環境では CLI の実行ファイルと C API の共有ライブラリもそれぞれ両規格でバイト単位で一致しました。
+倍精度値の合計 3,362,148 個はビット単位で一致しました。これは上記の固定入力に対する比較で、
+各単体テストの内部変数をすべて記録したものではありません。検証用回路は参照ファイルを上書きしないように一時ディレクトリで実行します。
+混在回路では同名の A/D 出力と D/A 入力を伝搬遅延を考慮して接続し、確定時点の電圧、電流、時刻、交差時刻と遅延を調べます。
+外部 HDL シミュレータは使いません。次の 2 コマンドは Linux での追加比較です。自分でビルドしたライブラリを指定します。
+
+```sh
+python3 tools/compare_validation.py build-23/kirimaspice build-26/kirimaspice
+python3 tools/compare_bridges.py build-23/libkirimaspice_c.so build-26/libkirimaspice_c.so
+```
+
 ## テスト
 
 ### 構成
@@ -115,7 +165,7 @@ noreply でないコミットの作者です。出てはいけない名前は、
 
 | ワークフロー | いつ | ジョブ |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | `main` への push、または手動 | Ubuntu 24.04 で GCC と clang による `tools/local_ci.py`。`tools/check_banned.py --history` による履歴の検査 |
+| `.github/workflows/ci.yml` | `main` への push、または手動 | Ubuntu 24.04 に ngspice を入れ、GCC 14（C++23 と C++26）および Clang 18（C++26）で `tools/local_ci.py` を実行。`tools/check_banned.py --history` による履歴の検査 |
 | `.github/workflows/nightly.yml` | 毎日 18:17 UTC、または手動 | AddressSanitizer 付きの `tools/local_ci.py`。ngspice を入れた `tools/local_ci.py`（ngspice との比較が実行される） |
 | [`ai-policy.yml`](../.github/workflows/ai-policy.yml) | プルリクエスト、`main` への push | 方針文書とコミットのトレーラーを検査 |
 | [`osdi.yml`](../.github/workflows/osdi.yml) | 手動で [OSDI on Linux](notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証) を実行 | `suite` は単独・結合試験、`bsim-cmg` はコンパイル済み Verilog-A モデルの回路試験と ngspice 47 との照合 |

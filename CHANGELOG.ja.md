@@ -4,6 +4,8 @@
 
 ## 未リリース
 
+- 既定を C++26 に変更しました。[ビルド手順](README.ja.md#ビルド)と[両規格の比較方法](docs/DEVELOPMENT.ja.md#compare-standards)を更新しました。
+  C++23 は `-DCMAKE_CXX_STANDARD=23` で選べます。デバイスのエラーに出る温度は両規格で小数点以下 6 桁に統一しました。
 - [#11](https://github.com/kurochan001/kirimaspice/issues/11)　Git 履歴検査のテストを呼び出し元のリポジトリから分離しました。
   `GIT_DIR` などが設定されていても、呼び出し元の履歴、インデックス、作業ファイルを変更しないことを回帰テストで確認します。
 

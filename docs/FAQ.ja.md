@@ -1025,7 +1025,7 @@ kirimaspice -o sweep examples/lowpass_sparam.sp
 ### どのプラットフォームで動きますか？
 
 [検証結果](../README.ja.md#現状)には、macOS arm64 での `94cf1ba8`（GCC 16.2.0、Apple Clang 21）と
-Ubuntu 24.04 x86-64 での v0.0.6（GCC、Clang）を掲載しています。Ubuntu の通常の CI は ngspice が必要な 1 件をスキップします。
+Ubuntu 24.04 x86-64 での v0.0.6（GCC、Clang）を掲載しています。v0.0.6 の通常 CI でスキップしていた ngspice の比較も、C++26 移行後は通常 CI で実行します。
 ngspice を入れた実行と OSDI を有効にした実行は表で区別しています。Windows と WSL 2 は未確認です。
 
 ### 複数のスレッドを使いますか？

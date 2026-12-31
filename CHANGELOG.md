@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- The [default build](README.md#building) now uses C++26. Select C++23 with `-DCMAKE_CXX_STANDARD=23`.
+  [Compare both builds](docs/DEVELOPMENT.md#compare-standards) on the same circuits. Device diagnostics retain six decimal places for temperatures in both modes.
 - [#11](https://github.com/kurochan001/kirimaspice/issues/11) Isolated the Git history scanner tests from the calling repository.
   A regression test checks that its history, index and working files remain unchanged even when variables such as `GIT_DIR` are set.
 

@@ -29,18 +29,26 @@ GCC 16.2.0 でビルドし、プログラムは `kirimaspice v0.0.0` と表示�
 
 ## ビルド
 
-CMake 3.25 以上、C++23 のコンパイラ、Ninja、Python 3.12 以上、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。
+既定の C++26 ビルドには CMake 3.30 以上、C++26 モードに対応したコンパイラ、Ninja、Python 3.12 以上、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。
 SuiteSparse 7.6.1 に含まれる版）、Git が必要です。最初の configure で、CMake は指定された版の Boost のアーカイブと、
 ほかの依存の指定された Git コミットを取得します。このときはネットワーク接続が必要です。
 
-Ubuntu 24.04 では、CI が入れるパッケージ（CI は Clang のジョブのために `clang` も入れます）と、CI の
-ランナーには最初から入っている Git を入れます。
+Ubuntu 24.04 で GCC 14 を使う例です。CMake が 3.30 より古い場合は、次のように仮想環境で更新します。
+全テストを実行するために ngspice も入れます。
 
 ```sh
-sudo apt install build-essential cmake ninja-build python3 libsuitesparse-dev git
+sudo apt install build-essential g++-14 cmake ninja-build python3-venv libsuitesparse-dev git ngspice
+python3 -m venv build-venv
+. build-venv/bin/activate
+python3 -m pip install cmake==3.31.6
+export CC=gcc-14 CXX=g++-14
 ```
 
-そのうえで、ソースのディレクトリで次を実行します。
+C++23 を引き続き使う場合は、CMake 3.25 以上と C++23 対応コンパイラで
+`-DCMAKE_CXX_STANDARD=23` を指定します。規格やコンパイラを変える際はビルド先を分けてください。
+[両規格でのテストと数値比較](DEVELOPMENT.ja.md#compare-standards)
+
+ソースのディレクトリで次を実行します。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

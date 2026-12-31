@@ -3458,7 +3458,7 @@ and larger values are clipped. 8-bit samples are unsigned; 16-, 24- and
 
 | CMake option | Default | Effect |
 | --- | --- | --- |
-| `CMAKE_CXX_STANDARD` | 23 | 23, or 26 to try the next standard; other values are an error |
+| `CMAKE_CXX_STANDARD` | 26 | 26 (CMake 3.30+) or 23 (CMake 3.25+). Other values are rejected |
 | `BUILD_TESTS` | ON | build the tests |
 | `BUILD_BENCHMARKS` | OFF | build the benchmarks |
 | `ENABLE_COVERAGE` | OFF | add `--coverage` (GCC and Clang) |

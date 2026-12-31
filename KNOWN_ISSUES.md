@@ -653,8 +653,9 @@ says otherwise.
   1:7.6.1+dfsg-1build1. It built, and 1097 tests were registered: 1066
   passed, 23 were skipped, 1 is disabled, and the 7 listed tests failed,
   as on macOS (arm64).
-- CMake 3.25, the minimum the README names, is not tested; the oldest
-  tested is 3.28.3.
+- The C++26 default requires CMake 3.30 or newer. If CMake does not recognize
+  the compiler’s C++26 mode, use `-DCMAKE_CXX_STANDARD=23`. The minimum versions
+  for the two modes (3.30 and 3.25) have not been tested.
 - Windows is not tested.
 
 ## Source code

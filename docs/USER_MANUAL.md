@@ -31,20 +31,28 @@ where a rule below exists only to avoid one of those problems.
 
 ## Build
 
-You need CMake 3.25 or later, a C++23 compiler, Ninja, Python 3.12 or later and the
+You need CMake 3.30 or later, a compiler with C++26 mode (the default), Ninja, Python 3.12 or later and the
 development files of SuiteSparse (KLU 2.3.2 or later, the version in
 SuiteSparse 7.6.1), and Git. During the first configure, CMake downloads a pinned Boost
 archive and fetches fixed Git revisions for the remaining dependencies,
 so that step needs a network connection.
 
-On Ubuntu 24.04, these are the packages CI installs (it adds `clang` for
-its Clang job), and Git, which its runners already have:
+On Ubuntu 24.04, select GCC 14. If the system CMake predates 3.30, use a virtual
+environment as shown below. Install ngspice to run the full test suite.
 
 ```sh
-sudo apt install build-essential cmake ninja-build python3 libsuitesparse-dev git
+sudo apt install build-essential g++-14 cmake ninja-build python3-venv libsuitesparse-dev git ngspice
+python3 -m venv build-venv
+. build-venv/bin/activate
+python3 -m pip install cmake==3.31.6
+export CC=gcc-14 CXX=g++-14
 ```
 
-Then, from the source tree:
+For C++23, pass `-DCMAKE_CXX_STANDARD=23` with CMake 3.25 or later and a C++23
+compiler. Use separate build directories when changing standards or compilers.
+[Testing and comparing both modes](DEVELOPMENT.md#compare-standards)
+
+From the source tree, run
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

@@ -51,6 +51,68 @@ ctest --test-dir build --output-on-failure
   project's own code starts with the copyright line and the SPDX line;
   `python3 tools/check_spdx.py --add` writes them.
 
+<a id="compare-standards"></a>
+
+### Compare C++23 and C++26
+
+Use the same checkout and a compiler that supports both modes. The C++26
+default needs CMake 3.30 or later. If CMake cannot select C++26 for your
+compiler (for example, some Apple Clang installations), select C++23 or
+switch to a supported compiler such as Homebrew GCC. Install ngspice and
+start with empty build directories.
+
+```sh
+set -e
+for std in 23 26; do
+    cmake -S . -B "build-$std" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD="$std"
+    cmake --build "build-$std" --parallel 4
+    ctest --test-dir "build-$std" --output-on-failure --no-tests=error --output-junit ctest.xml
+done
+python3 tools/compare_examples.py build-23/kirimaspice build-26/kirimaspice
+```
+
+CTest checks each build against the same expectations. The comparison
+script also runs identical example decks with both executables. It compares
+binary raw axes and real and complex components bit for bit. It checks
+measurements, CSV, Touchstone and standard output at their published
+precision, excluding dates and elapsed times. The OSDI example requires
+an external model and is excluded.
+
+#### Migration results
+
+We tested `0a939818` on Debian 13 x86-64 with GCC 14.2.0, CMake 3.31.6, KLU 2.3.5,
+Python 3.12.16 and ngspice 44.2. Both Release builds used the default feature set,
+`-s` at executable link time and one OpenMP thread. All CTest commands matched after accounting for the build directory.
+For the 19 display names containing memory addresses, we matched the actual
+`--gtest_filter` arguments. The outcomes matched. All 2,575 existing
+tests and the new temperature diagnostic test passed in each mode, with no
+skips or disabled tests. Four test inputs use six fractional digits to avoid
+differences in floating-point `std::to_string`. The step and iteration counts
+then agreed for all 120 simulations in the transient current jump test.
+All 19 test output files compared also matched after excluding dates and
+elapsed times. All three standalone OSDI module tests also passed
+in each mode.
+
+| Comparison | Inputs | Matching results |
+| --- | --- | --- |
+| Examples | 21 files | 1,909,417 doubles in 26 plots, 25 measurements and 6 CSV or Touchstone files |
+| Validation and test circuits | 46 files, 49 runs including four BSIM4 biases | 787,486 doubles in 49 plots and 34 auxiliary files |
+| Mixed-signal C API | 2 files, 17,009 time points | 665,245 doubles and 128,041 A/D logic values |
+
+On this host the CLI executables were byte-identical, as were the two C API
+shared libraries. All 3,362,148 doubles matched bit for bit. This count covers the fixed inputs
+above. It excludes unrecorded values inside individual unit tests.
+The validation decks run in temporary directories to protect the reference
+files. The bridge host connects like-named A/D outputs and D/A inputs with
+transport delay. It compares voltages, currents, times, crossing times and
+delays at committed points without an external HDL simulator. Run these two
+additional comparisons on Linux with libraries you built yourself.
+
+```sh
+python3 tools/compare_validation.py build-23/kirimaspice build-26/kirimaspice
+python3 tools/compare_bridges.py build-23/libkirimaspice_c.so build-26/libkirimaspice_c.so
+```
+
 ## Tests
 
 ### Layout
@@ -134,7 +196,7 @@ file of comments and blank lines alone counts as no.
 
 | Workflow | When | Jobs |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | a push to `main`, or by hand | `tools/local_ci.py` on Ubuntu 24.04 with GCC and with clang; a history scan with `tools/check_banned.py --history` |
+| `.github/workflows/ci.yml` | a push to `main`, or by hand | `tools/local_ci.py` on Ubuntu 24.04 with ngspice, GCC 14 (C++23 and C++26) and Clang 18 (C++26). History scan with `tools/check_banned.py --history` |
 | `.github/workflows/nightly.yml` | 18:17 UTC every day, or by hand | `tools/local_ci.py` with AddressSanitizer; `tools/local_ci.py` with ngspice installed, so that the ngspice comparisons run |
 | [`ai-policy.yml`](../.github/workflows/ai-policy.yml) | pull requests and pushes to `main` | Check policy documents and commit trailers |
 | [`osdi.yml`](../.github/workflows/osdi.yml) | manual, [OSDI on Linux](notes/verilog-a-osdi-plan.md#linux-x86-64-verification) | Choose `suite` for standalone and integrated tests, or `bsim-cmg` for compiled Verilog-A circuits and an ngspice 47 comparison |

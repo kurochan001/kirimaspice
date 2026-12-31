@@ -24,7 +24,7 @@
 
 [![CI](https://github.com/kurochan001/kirimaspice/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kurochan001/kirimaspice/actions/workflows/ci.yml?query=branch%3Amain)
 [![Nightly](https://github.com/kurochan001/kirimaspice/actions/workflows/nightly.yml/badge.svg?branch=main)](https://github.com/kurochan001/kirimaspice/actions/workflows/nightly.yml?query=branch%3Amain)
-[![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C?logo=cplusplus&logoColor=white)](#ビルド)
+[![C++26](https://img.shields.io/badge/C%2B%2B-26-00599C?logo=cplusplus&logoColor=white)](#ビルド)
 [![Linux](https://img.shields.io/badge/OS-Linux-FCC624?logo=linux&logoColor=black)](#ビルド)
 [![macOS](https://img.shields.io/badge/OS-macOS-000000?logo=apple&logoColor=white)](#ビルド)
 [![License: Apache-2.0 WITH LLVM-exception](https://img.shields.io/badge/license-Apache--2.0%20WITH%20LLVM--exception-blue)](LICENSE)
@@ -77,10 +77,13 @@ OSDI と [HDF5 出力](docs/notes/hdf5-output.ja.md)は[ビルド時に有効に
 
 2026-12-31 に macOS arm64 で `main` の `94cf1ba8` を検証しました。既定構成では全 2,575 件、
 OSDI と HDF5 を両方有効にした構成では全 2,583 件が合格しました。表には各実行のコミットまたは公開版を示します。
-Ubuntu の通常の CI では ngspice を入れないため、ngspice を直接実行する比較テスト 1 件をスキップします。
+C++26 移行時の[全件テストと数値比較](docs/DEVELOPMENT.ja.md#compare-standards)では、C++23 と C++26 の両方で全 2,576 件が合格しました。
+移行前の Ubuntu の通常 CI では ngspice が必要な 1 件をスキップしていました。現在は通常 CI でも ngspice を入れます。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| Debian 13 x86-64、GCC 14.2、ngspice 44.2、C++26 既定（`0a939818`、ローカル） | 2,576 | 2,576 | 0 | 0 | 0 |
+| Debian 13 x86-64、GCC 14.2、ngspice 44.2、C++23（`0a939818`、ローカル） | 2,576 | 2,576 | 0 | 0 | 0 |
 | macOS arm64、GCC 16.2.0、ngspice 47（`94cf1ba8`、ローカル） | 2,575 | 2,575 | 0 | 0 | 0 |
 | macOS arm64、Apple Clang 21、ngspice 47、OSDI・HDF5 有効（`94cf1ba8`、ローカル） | 2,583 | 2,583 | 0 | 0 | 0 |
 | macOS arm64、GCC 16.2.0、ngspice 47（v0.0.6、ローカル） | 2,575 | 2,575 | 0 | 0 | 0 |
@@ -193,7 +196,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 開始 | 2026-11-14 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1985 年（3A1） | 1975 年 |
 | 確認した配布版 | [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) | 47（2026 年 8 月） | 7.10（2025 年） | 26.2.1（Windows x64、macOS）、26.0.2（Windows 11 ARM64） | 未確認 | 3f5 | 2G6（1983 年） |
 | 開発 | 継続中（初期段階） | 継続中 | 継続中 | 継続中 | 継続中 | 過去の配布版 | 終了。2G6 が FORTRAN 版の最後 |
-| 言語 | C++23 | C | C++ | 未確認 | 未確認 | C | FORTRAN |
+| 言語 | C++26 | C | C++ | 未確認 | 未確認 | C | FORTRAN |
 | ライセンス | Apache-2.0 WITH LLVM-exception | 修正 BSD（一部のファイルは異なる） | GPL-3.0-or-later | フリーウェア（ソース非公開） | フリーウェア（ソース非公開）。商用利用も無料 | BSD（現在） | パブリックドメイン |
 | OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX、MS-DOS | UNIX、VMS |
 | 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
@@ -346,17 +349,26 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 ## ビルド
 
-CMake 3.25 以上、C++23 のコンパイラ、Ninja、Python 3.12 以上、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。
+既定の C++26 ビルドには CMake 3.30 以上、C++26 モードに対応したコンパイラ、Ninja、Python 3.12 以上、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。
 SuiteSparse 7.6.1 に含まれる版）、Git が必要です。最初の configure にはネットワーク接続が必要です。CMake は
 Boost のリリースアーカイブを取得してチェックサムを照合し、残りの依存は Git で指定のコミットを取得します。
 
-Ubuntu 24.04 の場合（CI が入れるパッケージのうち Clang 以外と、CI のランナーには最初から入っている Git です）：
+Ubuntu 24.04 で GCC 14 を使う例です。CMake が 3.30 より古い場合は、次のように仮想環境で更新します。
+全テストを実行するために ngspice も入れます。
 
 ```sh
-sudo apt install build-essential cmake ninja-build python3 libsuitesparse-dev git
+sudo apt install build-essential g++-14 cmake ninja-build python3-venv libsuitesparse-dev git ngspice
+python3 -m venv build-venv
+. build-venv/bin/activate
+python3 -m pip install cmake==3.31.6
+export CC=gcc-14 CXX=g++-14
 ```
 
-そのうえで、ソースのディレクトリで次を実行します。
+C++23 を引き続き使う場合は、CMake 3.25 以上と C++23 対応コンパイラで
+`-DCMAKE_CXX_STANDARD=23` を指定します。規格やコンパイラを変える際はビルド先を分けてください。
+[両規格でのテストと数値比較](docs/DEVELOPMENT.ja.md#compare-standards)
+
+ソースのディレクトリで次を実行します。
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release

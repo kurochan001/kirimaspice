@@ -3023,7 +3023,7 @@ PCM で、ノード（グラウンドを除く）ごとに 1 チャンネルで�
 
 | CMake のオプション | 既定値 | 効果 |
 | --- | --- | --- |
-| `CMAKE_CXX_STANDARD` | 23 | 23、または次の規格を試す 26。ほかの値はエラー |
+| `CMAKE_CXX_STANDARD` | 26 | 26（CMake 3.30 以上）または 23（CMake 3.25 以上）。ほかの値はエラー |
 | `BUILD_TESTS` | ON | テストをビルドする |
 | `BUILD_BENCHMARKS` | OFF | ベンチマークをビルドする |
 | `ENABLE_COVERAGE` | OFF | `--coverage` を付ける（GCC と Clang） |
