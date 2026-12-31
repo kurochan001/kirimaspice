@@ -56,7 +56,7 @@ MN out in 0 0 NCH W=2u L=1u
 
 ```json
 {"schema": "kirimaspice.inspect/1",
- "tool": {"name": "kirimaspice", "version": "0.0.5"},
+ "tool": {"name": "kirimaspice", "version": "0.0.6"},
  "files": [{"path": "inverter.sp", "sha256": "…"}],
  "circuits": [{"name": "", "ports": [], "models": [
    {"name": "NCH", "kind": "nmos", "location": {"file": 0, "line": 6, "column": 8},
@@ -194,10 +194,14 @@ kirimasim と同じくバイト単位です。`.INCLUDE` や `.LIB` で取り込
 `kind` は `op`、`dc`、`ac`、`tran`、`noise`、`disto`、`tf`、`pz`、`sens`、`sp` のどれかで、`text` は書かれたとおりの
 行です。`.control` のコマンドには、先頭の点がありません。条件によっては実行されないコマンドも入ります。
 
+v0.0.6 の `inspect` は `.PSS` を `analyses` に含めません。
+[周期定常解析の例](../examples/periodic_rc.sp)では `"analyses": []` となりますが、
+実行時には [`.PSS`](PERIODIC_ANALYSIS.ja.md) が選ばれます。空の配列だけでは、暗黙の動作点解析かどうかは判定できません。
+
 ## エラー
 
 ```json
-{"schema": "kirimaspice.inspect/1", "tool": {"name": "kirimaspice", "version": "0.0.5"},
+{"schema": "kirimaspice.inspect/1", "tool": {"name": "kirimaspice", "version": "0.0.6"},
  "files": [{"path": "deck.cir", "sha256": "…"}, {"path": "/work/parts.inc", "sha256": "…"}],
  "error": {"message": "Error parsing device 'R9': Invalid resistor syntax", "location": {"file": 1, "line": 2}}}
 ```

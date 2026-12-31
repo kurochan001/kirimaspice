@@ -59,7 +59,7 @@ Its output, with line breaks added, one of the two models, one of the four eleme
 
 ```json
 {"schema": "kirimaspice.inspect/1",
- "tool": {"name": "kirimaspice", "version": "0.0.5"},
+ "tool": {"name": "kirimaspice", "version": "0.0.6"},
  "files": [{"path": "inverter.sp", "sha256": "…"}],
  "circuits": [{"name": "", "ports": [], "models": [
    {"name": "NCH", "kind": "nmos", "location": {"file": 0, "line": 6, "column": 8},
@@ -207,10 +207,14 @@ of its instance: `x1.vb` and `X1.Vb`.
 `text` the line as written. That of a `.control` command has no dot. A command
 is listed also where a condition may keep it from running.
 
+In v0.0.6, `inspect` omits `.PSS` from `analyses`. For the [periodic RC circuit](../examples/periodic_rc.sp),
+`inspect` returns `"analyses": []`. Running that netlist selects [`.PSS`](PERIODIC_ANALYSIS.md).
+An empty array alone does not establish that the program will run an implicit operating point.
+
 ## Errors
 
 ```json
-{"schema": "kirimaspice.inspect/1", "tool": {"name": "kirimaspice", "version": "0.0.5"},
+{"schema": "kirimaspice.inspect/1", "tool": {"name": "kirimaspice", "version": "0.0.6"},
  "files": [{"path": "deck.cir", "sha256": "…"}, {"path": "/work/parts.inc", "sha256": "…"}],
  "error": {"message": "Error parsing device 'R9': Invalid resistor syntax", "location": {"file": 1, "line": 2}}}
 ```

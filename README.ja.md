@@ -60,15 +60,17 @@ OSDI と [HDF5 出力](docs/notes/hdf5-output.ja.md)は[ビルド時に有効に
 
 上段の四角一つが TODO の 1 項目です。塗りつぶしは完了、白抜きは残りの項目を表します。[開発項目の一覧](TODO.ja.md) · [開発計画と結果](#開発計画と結果) · [M1〜M5 の検証結果](docs/MIXED_SIGNAL.ja.md#何を照合したか)
 
-2026-12-30 に、開発版 `9743a7fc` は macOS の既定構成で CTest 全 2,575 件、OSDI 有効時に全 2,583 件に合格しました。
+2026-12-31 に macOS arm64 で `main` の `94cf1ba8` を検証しました。既定構成では全 2,575 件、
+OSDI と HDF5 を両方有効にした構成では全 2,583 件が合格しました。表には各実行のコミットまたは公開版を示します。
 Ubuntu の通常の CI では ngspice を入れないため、ngspice を直接実行する比較テスト 1 件をスキップします。
 
 | CTest の実行環境 | 登録 | 合格 | 失敗 | スキップ | 無効 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64、GCC 16.2.0、ngspice 47（`9743a7fc`、ローカル） | 2,575 | 2,575 | 0 | 0 | 0 |
-| macOS arm64、Apple Clang 21、ngspice 47、OSDI 有効（`9743a7fc`、ローカル） | 2,583 | 2,583 | 0 | 0 | 0 |
-| Ubuntu 24.04、GCC・Clang の各ジョブ（[`9743a7fc`](https://github.com/kurochan001/kirimaspice/actions/runs/52753735076)） | 2,575 | 2,574 | 0 | 1 | 0 |
-| Ubuntu 24.04、GCC、ngspice 42（[`9c49d4ef`、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52750676399)） | 2,575 | 2,575 | 0 | 0 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（`94cf1ba8`、ローカル） | 2,575 | 2,575 | 0 | 0 | 0 |
+| macOS arm64、Apple Clang 21、ngspice 47、OSDI・HDF5 有効（`94cf1ba8`、ローカル） | 2,583 | 2,583 | 0 | 0 | 0 |
+| macOS arm64、GCC 16.2.0、ngspice 47（v0.0.6、ローカル） | 2,575 | 2,575 | 0 | 0 | 0 |
+| Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.6](https://github.com/kurochan001/kirimaspice/actions/runs/52874111165)） | 2,575 | 2,574 | 0 | 1 | 0 |
+| Ubuntu 24.04、GCC、ngspice 42（[`85872dd4`、Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52863306782)） | 2,575 | 2,575 | 0 | 0 | 0 |
 | Ubuntu 24.04、GCC、ngspice 42、OSDI 有効（[`94d725ff`、suite](https://github.com/kurochan001/kirimaspice/actions/runs/52749882765)） | 2,583 | 2,583 | 0 | 0 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.5](https://github.com/kurochan001/kirimaspice/actions/runs/52318526316)） | 2,554 | 2,553 | 0 | 1 | 0 |
 | Ubuntu 24.04、GCC・Clang の各ジョブ（[v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)） | 2,424 | 2,423 | 0 | 1 | 0 |
@@ -140,7 +142,8 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 `.FOUR` は過渡解析の結果から高調波を求め、`.MEASURE` は過渡解析、DC スイープ、AC の波形を測ります。`.TEMP` で温度を複数指定すると各温度で、
 `.STEP PARAM` ではパラメータの値ごとに解析を繰り返します。
 
-`.MODEL`、`.PARAM`、`.SUBCKT` などは回路を定義します。CLI は `.TF`、`.SENS`、`.NOISE`、ひずみの解析 `.DISTO`、極・零点解析の `.PZ` を実行します。
+`.MODEL`、`.PARAM`、`.SUBCKT` などは回路を定義します。CLI は `.TF`、`.SENS`、`.NOISE`、ひずみ解析 `.DISTO`、極・零点解析 `.PZ`、S パラメータ解析 `.SP` にも対応します。
+駆動回路の定常波形を 1 周期分保存するには、[`.PSS`](docs/PERIODIC_ANALYSIS.ja.md) を単独で実行します。
 `.MC` は、部品の値を乱数で変えながら解析を繰り返し、結果の統計を出します。`.WCASE` は結果の限界を求め、`.OPTIMIZE` は
 ほしい結果になる部品の値を探します。
 `.control` ブロックでは、解析を繰り返しや条件の中で実行し、その間に回路を変え（`alter`、`alterparam`）、

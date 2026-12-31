@@ -8,7 +8,7 @@ analyses the program offers and reading the results. It was reviewed on
 with GCC 16.2.0; the program reported `kirimaspice v0.0.0`, and the values
 its examples show were checked by running that build. On 2026-12-29 all seven complete netlists in this manual ran successfully
 with both the v0.0.5 release and development build `60f1a7ae`.
-All seven also ran successfully on `main` at `9743a7fc` on 2026-12-30.
+All seven also ran successfully at `94cf1ba8` on 2026-12-31.
 
 For lookup by option, element, directive or output format, use the
 [Reference Manual](REFERENCE_MANUAL.md). For what is known to be wrong or
@@ -644,7 +644,8 @@ use `build/kirimaspice inspect --format=json examples/rc_step.sp`.
 | `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
 | `--wav-out <file>` | WAV audio |
 | `--result <file>` | One JSON summary for the run |
-| AC and distortion analyses | A separate CSV for each (automatic) |
+| AC, distortion and Monte Carlo analyses | A separate CSV for each (automatic) |
+| S-parameter analysis (`.SP`) | A Touchstone file for the port count (automatic) |
 | the command `wrdata <file> <signals>` of a `.control` block | a text table of the signals and expressions that it names ([form](REFERENCE_MANUAL.md#table-files-wrdata)) |
 | the command `write <file> <signals>` of a `.control` block | SPICE3 raw, binary or ASCII, of the signals and expressions that it names, or of all ([form](REFERENCE_MANUAL.md#raw-files-of-a-control-block-write)) |
 
@@ -662,6 +663,7 @@ Not every run writes every file:
 | periodic steady state | one period | — | — |
 | AC | complex voltages and currents | — | yes |
 | distortion | — | — | yes |
+| Monte Carlo (`.MC`) | — | — | yes |
 | noise | two plots, densities and integrated noise | — | — |
 | transfer function, sensitivity | — | — | — |
 

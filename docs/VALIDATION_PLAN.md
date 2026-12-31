@@ -187,8 +187,8 @@ checks constant bias only. These results cover the listed circuits and condition
   checks (`67dc66c7`) reject temperatures at or below absolute zero
   before writing the first plot. The checks apply to these cases.
 
-On macOS arm64, 2026-12-30, the full Clang build with OSDI enabled passed
-2,583 cases. To run the relevant checks in a configured build, use
+On 2026-12-31, `94cf1ba8` passed all 2,583 tests on macOS arm64 with Apple Clang 21,
+OSDI and HDF5 enabled. To run the relevant checks in a configured build, use
 `ctest --test-dir build -R 'library_cli_paths|BoundaryConditions|TemperatureSweepBoundaries|DCBranchCurrents|cli_(options|linear_raw|device_bias)' --output-on-failure`.
 
 ### 5. Make every future fix reviewable
@@ -212,7 +212,7 @@ rules already defined in CLAUDE.md and AI_POLICY.
    branch, working tree and approval record.
 2. Check which review fixes and proposals have actually been applied. Start
    with the first incomplete priority. All items in priority 2 are complete;
-   at `60c52d5`, `tests/known_failures.txt` lists no test.
+   at `94cf1ba8`, `tests/known_failures.txt` has no entries.
    For current test counts, see the [README status](../README.md#status).
 3. After meaningful changes, update completion markers with the commit,
    verification command and result, and record unresolved questions.

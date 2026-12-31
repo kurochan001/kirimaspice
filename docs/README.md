@@ -73,8 +73,7 @@ The [release notes](../CHANGELOG.md) cover complex AC raw plots and migration fr
   terms the documents use.
 - [KNOWN_ISSUES](../KNOWN_ISSUES.md): what is known to be wrong or
   missing, with the commit at which each was measured.
-- [To do](../TODO.md): the work still to do about it, in the order
-  recommended.
+- The [development checklist](../TODO.md) records all 146 completed items. The [roadmap](../README.md#development-roadmap) also covers OSDI verification.
 
 ## Change kirimaspice
 

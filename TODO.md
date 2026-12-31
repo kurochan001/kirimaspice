@@ -2,14 +2,12 @@
 
 [日本語](TODO.ja.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Written 2026-11-21** at commit `6004202`, and checked against commit
-`60c52d5` on 2026-12-06, when eleven items were added for known issues
-that had none. The work still to do, in the order recommended.
-[KNOWN_ISSUES](KNOWN_ISSUES.md) describes each item with what was
-measured; this list says what to do about it. Size: S is a day or less, M
-a few days, L a week or more (estimates, not measured).
-Tick an item when its fix is pushed, and remove its entry from
-KNOWN_ISSUES in the same commit.
+**All 146 items are complete as of 2026-12-31.** The [development roadmap](README.md#development-roadmap)
+also covers the two OSDI stages tracked separately. See [Known issues](KNOWN_ISSUES.md) for current limitations and measurements.
+
+This list started on 2026-11-21 at `6004202`. A review against `60c52d5` on 2026-12-06 added eleven items.
+The original size estimates were a day or less (S), a few days (M) or a week or more (L).
+Tick an item when its fix is pushed, and remove its entry from KNOWN_ISSUES in the same commit.
 
 ## 1. Netlist compatibility with ngspice
 
@@ -392,7 +390,7 @@ commit.
   can be repeated with what was changed during it ([names](docs/REFERENCE_MANUAL.md#other-values-than-in-the-netlist)).
 - [x] **`--probe`** records [additional currents and transistor operating values](docs/REFERENCE_MANUAL.md#further-signals-in-the-output-files) without editing the netlist (K6).
 - [x] **`--result`** reports inputs, measurements and [unsettled node names](docs/RUN_RESULT.md#nodes-that-did-not-settle) when available on final failure (K5, SPICE-10).
-- [x] **Retry a failed transient step** after changing Newton settings with [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) on main (SPICE-10, T50).
+- [x] **Retry a failed transient step** after changing Newton settings with [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) in v0.0.6 (SPICE-10, T50).
 - [x] **Messages with the file and its own line** (S) for the lines of included files
   ([rules](docs/REFERENCE_MANUAL.md#lines)).
 - [x] **HDF5 output** (M). [Optional build and reader](docs/notes/hdf5-output.md).

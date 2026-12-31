@@ -812,9 +812,9 @@ place at a time; sessions on several threads were not tested.
 
 ### Which platforms does it run on?
 
-We tested [`9743a7fc`](../README.md#status) on macOS arm64 with GCC 16.2.0 and Apple Clang 21
-and on Ubuntu 24.04 x86-64 with GCC and Clang. The regular Ubuntu jobs skip the test that needs ngspice.
-The README lists separate runs with ngspice and OSDI. Windows and WSL 2 remain unverified for this commit.
+The [test results](../README.md#status) cover `94cf1ba8` on macOS arm64 with GCC 16.2.0 and Apple Clang 21,
+and v0.0.6 on Ubuntu 24.04 x86-64 with GCC and Clang. Regular Ubuntu jobs skip the test that needs ngspice.
+The table identifies runs with ngspice and OSDI. Windows and WSL 2 remain unverified.
 
 ### Does it use more than one thread?
 

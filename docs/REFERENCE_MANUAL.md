@@ -18,7 +18,7 @@ Where an entry was read in the code but not run, it says so. For a guided first 
 the [User Manual](USER_MANUAL.md); for what is wrong or missing, see
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
-On 2026-12-30, all ten complete netlists in this manual ran successfully on `main` at `9743a7fc`.
+On 2026-12-31, all ten complete netlists in this manual ran successfully at `94cf1ba8`.
 See the [v0.0.6 release notes](../CHANGELOG.md) for differences from v0.0.5.
 
 ## Contents
@@ -455,13 +455,13 @@ semiconductor devices do.
 | Current source | `I<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [DISTOF1 [<mag> [<phase>]]] [DISTOF2 [<mag> [<phase>]]] [<waveform>]` | see below |
 | VCVS | `E<name> <n+> <n-> <nc+> <nc-> <gain>` or `E<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` | `POLY`: see below; like `G`, also `VALUE={<expr>}` and `TABLE` ([below](#elements-given-by-an-expression)) |
 | CCCS | `F<name> <n+> <n-> <Vcontrol> <gain>` or `F<name> <n+> <n-> POLY(<n>) <V1> ... <p0> <p1> ...` | `<Vcontrol>` must be a `V` source |
-| VCCS | `G<name> <n+> <n-> <nc+> <nc-> <gm>` or `G<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` |
+| VCCS | `G<name> <n+> <n-> <nc+> <nc-> <gm>` or `G<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` | |
 | CCVS | `H<name> <n+> <n-> <Vcontrol> <r>` or `H<name> <n+> <n-> POLY(<n>) <V1> ... <p0> <p1> ...` | `<Vcontrol>` must be a `V` source |
 | Behavioural source | `B<name> <n+> <n-> I=<expr>` or `V=<expr>` | [behavioural sources](#behavioural-sources) |
-| Diode | `D<name> <anode> <cathode> [<tj>] [<model> [<area>]] [PJ=<v>] [IS=<v>] [N=<v>] [THERMAL]` |
-| Bipolar transistor | `Q<name> <c> <b> <e> <NPN\|PNP\|model> [<area>] [parameters]` |
+| Diode | `D<name> <anode> <cathode> [<tj>] [<model> [<area>]] [PJ=<v>] [IS=<v>] [N=<v>] [THERMAL]` | |
+| Bipolar transistor | `Q<name> <c> <b> <e> <NPN\|PNP\|model> [<area>] [parameters]` | |
 | MOSFET and related | `M<name> <d> <g> <s> [<b>] <NMOS\|PMOS\|model> [parameters]` | model `LEVEL` selects the device |
-| MESFET | `Z<name> <d> <g> <s> [<NMF\|PMF\|model> [<area>]] [parameters]` |
+| MESFET | `Z<name> <d> <g> <s> [<NMF\|PMF\|model> [<area>]] [parameters]` | |
 | JFET | `J<name> <d> <g> <s> <model> [<area>]` | an `NJF` or `PJF` card; `OFF`, `IC=` and other tokens after it are named in a warning and not used |
 | Switch, by a voltage | `S<name> <n+> <n-> <nc+> <nc-> <model> [ON\|OFF]` | an `SW` card; [switches](#switches) |
 | Switch, by a current | `W<name> <n+> <n-> <Vcontrol> <model> [ON\|OFF]` | a `CSW` card; `<Vcontrol>` is a voltage source, or an `E`, `H` or voltage-form `B` source |
@@ -2235,7 +2235,7 @@ parser stores it, but the program does not use it (the library can).
 | `.LIB` / `.ENDL` | `.LIB <file> [<section>]` | used; without a section, the whole file. Blanks or tabs separate the two; a file name in quotes may hold blanks |
 | `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
 | `.END` | `.END` | ignored; lines after it are read, as in ngspice-47 |
-| `.PRINT`, `.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); `.PRINT OP` prints one line for each signal behind each operating point; `.PRINT NOISE` is read, and the table of `.NOISE` has both spectra without it; `all` stands for every node voltage and branch current; `.SAVE` used: the raw files (ASCII and binary) hold only its [signals](#output-signals) (or a node's name), of every analysis, the lines of several `.SAVE` together, as in ngspice-45.2; `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed. The command `save <signals>` of a `.control` block adds to them for the analyses after it, up to a `reset`; the commands still read every signal |
+| `.PRINT`, `.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); `.PRINT OP` prints one line for each signal behind each operating point; `.PRINT NOISE` is read, and the table of `.NOISE` has both spectra without it; `all` stands for every node voltage and branch current; `.SAVE` selects [signals](#output-signals) for operating point, DC sweep, transient, AC and periodic steady-state raw files (ASCII and binary). Node names alone work. Multiple lines combine. Both noise plots are independent of `.SAVE`. `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed. The command `save <signals>` of a `.control` block adds to them for the analyses after it, up to a `reset`; the commands still read every signal |
 | `.PROBE` | `.PROBE <signals>`, `.PROBE ALLI` | used, as in ngspice-47: adds the [currents of elements](#output-signals) to the output files, and to the signals of `.SAVE` where there is one. `i(Q1)` without a terminal is every terminal of the element, `ALLI` every terminal of every element of the top level. [`.OPTIONS SAVECURRENTS`](#save-the-currents-of-all-elements) takes the elements in instances too. `@m1[gm]` adds an [operating value](#operating-values-of-transistors-and-diodes); ngspice-47 records the currents of `m1` for it (run 2026-12-28). `p(...)` and `vd(...)` are named in a warning and left out |
 | `.FOUR`, `.FOURIER` | `.FOUR <frequency> <signal> ...`, each an [output signal](#output-signals) or an [expression](#expressions-of-signals) | used with `.TRAN`: prints the harmonics and the THD of the last period of each signal after the transient; the phase of each harmonic is that of a sine from the start of that period, as ngspice-47 prints it. If any signal fails, the program processes the other signals, writes the requested transient table, measurements and waveform files, then exits with code 1 before later analyses or temperatures |
 | `.STEP` | `.STEP [DEC\|OCT] PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | used: every analysis runs once per value, the netlist read again with the parameter given that value; the parameter needs no `.PARAM` line, since an element, a `.PARAM` or an `.IF` may take it from the `.STEP` line alone; the first `.STEP` line only, a second named in a warning (below) |
@@ -2310,10 +2310,10 @@ output files, those of elements inside subcircuits too, as in ngspice:
 .save v(out)
 ```
 
-- **Which files:** the raw files of operating point, DC sweep and transient. With `.SAVE`
-  they hold its signals and all currents, without it all voltages and all currents. The list of
-  the operating point on standard output has them too; the tables of `.PRINT` do not change. In AC
-  name the currents on a `.PRINT AC` line.
+- **Where the currents appear.** Raw files for operating points, DC sweeps, transients, AC and periodic
+  steady state include the currents alongside the signals selected by `.SAVE` or, by default, all node voltages.
+  Both noise plots are unchanged. The operating point on standard output also includes the currents.
+  The tables printed by `.PRINT` stay the same. To include currents in the AC table, name them in `.PRINT AC`.
 - **The names** are those above, `i(r1)`, `i(m1:d)`, `i(x1.r1)`. ngspice-47 writes `i(@r1[i])`,
   `i(@m1[id])`, `i(@r.x1.r1[i])` for the same currents, with the same signs (run 2026-12-26). A
   bipolar transistor with a current into its substrate is the exception: there ngspice's `@q1[is]` has the
@@ -2443,6 +2443,7 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
 
 ### How the program chooses analyses
 
+- Use [`.PSS`](PERIODIC_ANALYSIS.md) on its own. It finds the periodic steady state of a driven circuit and returns one period.
 - The program runs the analyses that the parser has read: the operating
   point for `.OP`, the DC sweep for a complete `.DC` line, the transient
   for a complete `.TRAN` line, AC for `.AC`, the transfer function for
@@ -2492,7 +2493,10 @@ V1 in 0 DC 0.65 DISTOF1 1m DISTOF2 1m
 
 ```mermaid
 flowchart TD
-  N[netlist] --> P{"parser: complete .DC?"}
+  I[netlist] --> B{".PSS?"}
+  B -- yes --> PS["periodic steady state only"]
+  B -- no --> N["select other analyses"]
+  N --> P{"parser: complete .DC?"}
   P -- yes --> SW["DC sweep"]
   N --> S{"parser: .OP, or no analysis line at all?"}
   S -- yes --> OP["operating point"]
@@ -3466,9 +3470,9 @@ and larger values are clipped. 8-bit samples are unsigned; 16-, 24- and
 
 `cmake --install build` installs the program `kirimaspice` alone, to
 `bin/` under the prefix (the CTest test `install_program_only` checks
-this). The library and its headers are not installed: they need fmt,
-spdlog, Boost, KLU and OpenMP, which are not installed with them, and no
-package configuration describes the library yet.
+this). The C++ library and its headers require fmt,
+spdlog, Boost, KLU and OpenMP. The install omits these dependencies, the C++ library
+and its headers. No package configuration describes the C++ library yet.
 
 The build also makes `kirimaspice_c`, a shared library with the C
 interface of the library's transient session, which a mixed-signal host

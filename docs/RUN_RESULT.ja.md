@@ -12,16 +12,30 @@ kirimaspice --result=result.json --raw-binary-out=out.raw deck.cir
 
 ## 例
 
-ファイルは UTF-8 の 1 行です。改行を加えて示します。
+上のコマンドを試すには、次の内容を `deck.cir` に保存します。ハッシュを再現するには改行を LF にし、`.end` の後にも改行を入れます。
+
+```spice
+RC transient
+V1 in 0 PULSE(0 1 0 1n 1n 5u 10u)
+R1 in out 1k
+C1 out 0 1n
+.tran 10n 20u
+.measure tran half when v(out)=0.5
+.measure tran none when v(out)=2
+.end
+```
+
+v0.0.6 では `half` は約 693 ns です。`v(out)` は 2 V に達しないため、`none` は `null` になります。
+出力は UTF-8 の 1 行です。ここでは読みやすいように改行しています。
 
 ```json
 {"schema": "kirimaspice.result/1",
- "tool": {"name": "kirimaspice", "version": "0.0.5"},
- "arguments": ["--result=result.json", "deck.cir"],
+ "tool": {"name": "kirimaspice", "version": "0.0.6"},
+ "arguments": ["--result=result.json", "--raw-binary-out=out.raw", "deck.cir"],
  "exitCode": 0,
- "files": [{"path": "deck.cir", "sha256": "c4089a87…"}],
+ "files": [{"path": "deck.cir", "sha256": "cde71604d6f907a991e111ac48d35dec0565b6d5a9f13022da8d81eac111e7e2"}],
  "measures": [
-   {"name": "half", "analysis": "tran", "value": 9.19e-07, "at": 9.19e-07},
+   {"name": "half", "analysis": "tran", "value": 6.931931001128656e-07, "at": 6.931931001128656e-07},
    {"name": "none", "analysis": "tran", "value": null, "error": "No crossing found matching criteria"}],
  "messages": [{"level": "warning", "text": ".MEASURE none failed: No crossing found matching criteria"}]}
 ```

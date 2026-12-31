@@ -4,7 +4,7 @@
 
 Terms used in the [README](../README.md), the [User Manual](USER_MANUAL.md),
 the [Reference Manual](REFERENCE_MANUAL.md) and the other documents, with
-what they mean in kirimaspice. **Updated 2026-12-29** for v0.0.5.
+what they mean in kirimaspice. **Updated 2026-12-31** for v0.0.6.
 For practical questions see the [FAQ](FAQ.md).
 
 - [Netlists](#netlists) · [Sources and devices](#sources-and-devices) ·
@@ -60,6 +60,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="lossless-line"></a>lossless line | A `T` element: a transmission line with characteristic impedance `Z0` and delay `TD`, simulated by the method of characteristics |
 | <a id="reflection"></a>reflection | The part of a wave that returns from the end of a line, (R − Z0)/(R + Z0); none when the line ends in R = Z0 ([example](../examples/README.md#reflections-on-a-line)) |
 | lossy line | An `O` element: a transmission line with resistance, inductance, capacitance and conductance per unit length |
+| OSDI | An interface for loading externally compiled Verilog-A models. With experimental [OSDI 0.5 support](notes/verilog-a-osdi-plan.md), `--osdi` loads a trusted library and `N` elements use its models |
 
 ## Analyses
 
@@ -68,9 +69,10 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="operating-point"></a>operating point | The DC solution of the circuit, with capacitors open and inductors shorted (`.op`) |
 | <a id="dc-sweep"></a>DC sweep | Operating points while a source, a resistor, the temperature or a parameter steps through a range (`.DC`). With two of them, the first is swept for each value of the second |
 | <a id="transient"></a>transient analysis | The solution over time (`.TRAN`), from an operating point or, with `UIC`, from the values of `.IC` |
+| periodic steady-state analysis | Finds a waveform whose initial and final states agree within tolerance over one period of a driven circuit ([`.PSS`](PERIODIC_ANALYSIS.md)) |
 | <a id="ac-analysis"></a>AC analysis | The small-signal response over frequency (`.AC`), linearized at the operating point and driven by the AC inputs |
 | <a id="transfer-function"></a>transfer function | The small-signal DC gain from a source to an output, with the input and output resistances, at the operating point (`.TF`) |
-| <a id="sensitivity"></a>sensitivity analysis | The change of a DC output per unit change of each element value, model parameter and source value, also normalized, at the operating point (`.SENS`) |
+| <a id="sensitivity"></a>sensitivity analysis | How an output varies with a parameter (`.SENS`). At the operating point it gives DC derivatives and normalized sensitivities. In AC it gives the derivative of the complex output at each frequency |
 | <a id="noise-analysis"></a>noise analysis | The output noise and the input-referred noise over frequency, from the noise sources of the devices at the operating point (`.NOISE`) |
 | <a id="thermal-noise"></a>thermal noise | The noise of every resistor and channel, equally strong at all frequencies: √(4kTR) for a resistor ([example](../examples/README.md#thermal-noise-of-a-filter)) |
 | <a id="flicker-noise"></a>flicker noise | Noise whose power falls as 1/f, set by `KF` and `AF`; it rules below the corner frequency, where it equals the thermal noise ([figure](DEVICE_MODELS.md#mosfet-noise)) |
@@ -114,8 +116,9 @@ For practical questions see the [FAQ](FAQ.md).
 | Term | Meaning |
 | --- | --- |
 | <a id="raw-file"></a>SPICE3 raw file | The waveform file of SPICE3 and ngspice, in ASCII (`--raw-out`) or binary (`--raw-binary-out`). Each [plot](#plot) has a header listing the variables followed by one value per variable for each point |
+| HDF5 | An [optional file format](notes/hdf5-output.md) that groups operating point, DC sweep, transient and noise results by run (`--hdf5-out`) |
 | scale variable | The first variable of a plot, against which the others are given: `time`, `frequency`, or the swept source. In a control block `setscale` [puts another one there](REFERENCE_MANUAL.md#plots-and-text-files-in-a-control-block) |
-| `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN`, `AC` or `DISTO` prints a table of its signals after that analysis; `.SAVE` selects signals for raw output of operating points, DC sweeps and transients ([User Manual](USER_MANUAL.md#save-the-results)) |
+| `.PRINT`, `.SAVE` | `.PRINT DC`, `TRAN`, `AC` or `DISTO` prints a table of its signals after that analysis. `.SAVE` selects signals for operating point, DC sweep, transient, AC and periodic steady-state raw files. Both noise plots are independent of `.SAVE` ([User Manual](USER_MANUAL.md#save-the-results)) |
 | AC CSV | The text file of an AC analysis, `<base>_ac.csv`: real part, imaginary part, magnitude in dB and phase of each node voltage per frequency |
 | Touchstone file | The text file of `.SP`, `<base>.s2p` for two ports: the S-parameters at each frequency ([Reference Manual](REFERENCE_MANUAL.md#touchstone-sp)) |
 | WAV output | A transient result written as audio (`--wav-out`), one channel per node, ±1 V full scale |

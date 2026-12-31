@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) · [README](README.ja.md) · [既知の問題](KNOWN_ISSUES.ja.md)
 
+## 未リリース
+
+- [#11](https://github.com/kurochan001/kirimaspice/issues/11)　Git 履歴検査のテストを呼び出し元のリポジトリから分離しました。
+  `GIT_DIR` などが設定されていても、呼び出し元の履歴、インデックス、作業ファイルを変更しないことを回帰テストで確認します。
+
 ## v0.0.6 — 2026-12-31
 
 - **互換性に関わる変更**　SSF 出力とそのための Zstandard 依存を削除しました。

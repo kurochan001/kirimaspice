@@ -63,15 +63,17 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Development roadmap](#development-roadmap) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-On 2026-12-30, `9743a7fc` passed all 2,575 CTest tests in the default macOS build and all 2,583 with OSDI enabled.
+We tested `main` at `94cf1ba8` on macOS arm64 on 2026-12-31. The default build passed all 2,575 tests.
+With both OSDI and HDF5 enabled, all 2,583 passed. The table identifies the commit or release for each run.
 Regular Ubuntu CI skips the one test that runs ngspice because those jobs omit ngspice.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| macOS arm64, GCC 16.2.0, ngspice 47 (`9743a7fc`, local) | 2,575 | 2,575 | 0 | 0 | 0 |
-| macOS arm64, Apple Clang 21, ngspice 47, OSDI (`9743a7fc`, local) | 2,583 | 2,583 | 0 | 0 | 0 |
-| Ubuntu 24.04, GCC or Clang, per job ([`9743a7fc`](https://github.com/kurochan001/kirimaspice/actions/runs/52753735076)) | 2,575 | 2,574 | 0 | 1 | 0 |
-| Ubuntu 24.04, GCC, ngspice 42 ([`9c49d4ef`, Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52750676399)) | 2,575 | 2,575 | 0 | 0 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (`94cf1ba8`, local) | 2,575 | 2,575 | 0 | 0 | 0 |
+| macOS arm64, Apple Clang 21, ngspice 47, OSDI and HDF5 (`94cf1ba8`, local) | 2,583 | 2,583 | 0 | 0 | 0 |
+| macOS arm64, GCC 16.2.0, ngspice 47 (v0.0.6, local) | 2,575 | 2,575 | 0 | 0 | 0 |
+| Ubuntu 24.04, GCC or Clang, per job ([v0.0.6](https://github.com/kurochan001/kirimaspice/actions/runs/52874111165)) | 2,575 | 2,574 | 0 | 1 | 0 |
+| Ubuntu 24.04, GCC, ngspice 42 ([`85872dd4`, Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52863306782)) | 2,575 | 2,575 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC, ngspice 42, OSDI ([`94d725ff`, suite](https://github.com/kurochan001/kirimaspice/actions/runs/52749882765)) | 2,583 | 2,583 | 0 | 0 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.5](https://github.com/kurochan001/kirimaspice/actions/runs/52318526316)) | 2,554 | 2,553 | 0 | 1 | 0 |
 | Ubuntu 24.04, GCC or Clang, per job ([v0.0.3](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216)) | 2,424 | 2,423 | 0 | 1 | 0 |
@@ -148,7 +150,8 @@ a `.TEMP` list repeats the analyses at each temperature, and `.STEP PARAM`
 repeats them at each value of a parameter.
 
 Directives such as `.MODEL`, `.PARAM` and `.SUBCKT` define the circuit.
-The CLI runs `.TF`, `.SENS`, `.NOISE`, the distortion analysis `.DISTO` and the pole-zero analysis `.PZ`.
+The CLI also runs `.TF`, `.SENS`, `.NOISE`, `.DISTO`, `.PZ` and S-parameter analysis (`.SP`).
+Run [`.PSS`](docs/PERIODIC_ANALYSIS.md) on its own to save one steady-state period of a driven circuit.
 `.MC` repeats the analyses with random part values and gives the statistics of the results,
 `.WCASE` gives their limits, and `.OPTIMIZE` searches for the part values that give a wanted result.
 A `.control` block runs analyses in loops and conditions, changes the circuit between them (`alter`, `alterparam`),

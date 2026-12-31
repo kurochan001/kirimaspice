@@ -140,7 +140,8 @@ ngspice 47 では 1.38064852e−23 J/K と 1.6021766208e−19 C を使います�
   2 点目で中断しても抵抗値が元に戻り、再実行に成功します。CLI（`67dc66c7`）は絶対零度以下の温度を
   最初のプロットを書く前に拒否します。確認したのはこれらの条件です。
 
-2026-12-30 に macOS arm64 の Clang で OSDI を有効にし、全 2,583 件が合格しました。関連する試験を実行するには、
+2026-12-31 に `94cf1ba8` を macOS arm64 の Apple Clang 21 でビルドし、OSDI と HDF5 を有効にした構成で
+全 2,583 件が合格しました。関連する試験を実行するには、
 構成済みのビルドで
 `ctest --test-dir build -R 'library_cli_paths|BoundaryConditions|TemperatureSweepBoundaries|DCBranchCurrents|cli_(options|linear_raw|device_bias)' --output-on-failure`
 を使います。
@@ -161,7 +162,7 @@ ngspice 47 では 1.38064852e−23 J/K と 1.6021766208e−19 C を使います�
 
 1. この計画、CLAUDE.md、AI_POLICY、KNOWN_ISSUES を読み、現在のブランチ、作業ツリー、承認記録を確認する。
 2. レビュー修正と提案のどれが適用済みかを調べ、最初の未完了の優先項目から進める。
-   優先項目 2 はすべて完了した。`60c52d5` では、`tests/known_failures.txt` にテストは 1 つもない。
+   優先項目 2 はすべて完了した。`94cf1ba8` の `tests/known_failures.txt` に登録されたテストはない。
    最新のテスト件数は [README の「現状」](../README.ja.md#現状) にある。
 3. 作業が進んだら、完了した項目にコミット、検証コマンド、結果を記録し、未解決の疑問も残す。
 4. push の依頼を受けたら、その前に `python3 tools/local_ci.py` を実行し、要約を付ける。

@@ -939,7 +939,7 @@ status for transient failure and does not write that transient as a
 successful result. Output files from an earlier run may still exist;
 use distinct output paths and inspect the current exit status.
 
-On main, [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) lets a host pause at the last accepted point when a transient step
+Starting in v0.0.6, [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) lets a host pause at the last accepted point when a transient step
 hits `ITL4` after automatic recovery. Before `TSTART` the recorded point count is zero even as time advances.
 The first retry uses the failed step size. Error control or switching may still change the accepted endpoint.
 This pause excludes initial bias failures, `ITL5` exhaustion and singular matrices.

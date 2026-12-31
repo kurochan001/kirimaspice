@@ -2,8 +2,9 @@
 
 [English](ARCHITECTURE.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-06 に全体を確認**。基準は `60c52d5` で、その後もプログラムに合わせて直しています。名前を挙げたファイル、クラス、関数は、
-`5f79260` のものです（2026-12-27）。積分法とモデルの関係は `bbf12e0` のコードで確認しました。
+**2026-12-31 に `94cf1ba8` で CLI の解析の選択と出力を確認しました。**
+全体は `60c52d5`（2026-12-06）、ファイル名とクラス名、関数名は `5f79260`（2026-12-27）、
+積分法とモデルの関係は `bbf12e0` で確認しました。
 この文書は、kirimaspice の作りを説明します。
 ライブラリの部品、ネットリストがそれらを通る道筋、設計がまだ意図どおりになっていない箇所です。コードを
 読んで書きました。実行しても確かめたものは、そう書いています。場所は行番号ではなく、ファイルと関数で
@@ -39,7 +40,9 @@ flowchart LR
     C --> X[expand_all_subcircuits]
     X & S --> M{"main.cpp<br/>がパーサーの読んだ<br/>解析を実行する"}
     M --> DC[DCSolver]
-    M --> TR[TransientSolver]
+    M --> PS[PeriodicSolver]
+    PS --> TR[TransientSolver]
+    M --> TR
     M --> AC[ACSolver]
     DC & TR & AC --> K[ISparseLinearSolver<br/>を通した KLU]
     DC & TR & AC -->|結果| W["main.cpp が src/output の<br/>書き出しを呼ぶ"]
@@ -67,7 +70,7 @@ flowchart LR
 | `solvers` | DC、過渡、AC とほかの解析。`ConvergenceChecker`。線形ソルバーのインターフェースと KLU |
 | `analysis` | モンテカルロ、ワーストケース、NLopt による最適化、BSIM4 のパラメータ抽出 |
 | `measure` | `.MEASURE` 風の測定をする `MeasureEngine` |
-| `output` | SPICE3 raw（ASCII とバイナリ、コマンド `write` のプロット）、AC と `.DISTO` と `.MC` の CSV、`wrdata` のテキストの表、Touchstone、WAV |
+| `output` | SPICE3 raw（ASCII とバイナリ、コマンド `write` のプロット）、AC と `.DISTO` と `.MC` の CSV、`wrdata` のテキストの表、Touchstone、WAV、オプションの HDF5 |
 | `core` | 型（`SimulationConfig`、`IntegrationMethod`）、行列（`SparseMatrix`、`MNASystem`）、定数、デバイスの補助、導関数（`Dual`） |
 | `util` | ヘッダーだけ。文字列の補助、式の定数と `.FUNC` の関数と名前、倍率（`units.hpp`）、電源の書式、`MemoryPool` |
 
@@ -91,6 +94,9 @@ flowchart LR
 | `measure/analysis_measures` | 解析の測定。出力にも、`.control` ブロックのコマンドにも使う |
 | `analysis/run_control` | 実行を追い、制御するほかのプログラムとのやり取り（[プロトコル](RUN_CONTROL.ja.md)） |
 | `output/run_result` | `--result` のファイル（[形式](RUN_RESULT.ja.md)） |
+| `output/output_paths` | 入出力ファイルのパスの衝突を検出する |
+| `output/hdf5_writer` | [HDF5](notes/hdf5-output.ja.md) を有効にしたビルドで、実行ごとの結果を一つのファイルにまとめる |
+| `devices/osdi_device` と `modules/osdi` | [OSDI](notes/verilog-a-osdi-plan.ja.md) を有効にしたビルドで、外部モデルを `N` 素子として回路に接続する |
 
 ## プログラムの 1 回の実行
 
@@ -98,11 +104,13 @@ flowchart LR
 
 1. メッセージを、標準出力を書き出した後に `kirimaspice: <レベル>: <本文>` の形で標準エラーに書く
    ロガー（`StderrAfterStdout`）を設定し、オプション（`-o`、`--raw-out`、`--raw-binary-out`、
-   `--wav-*`、`--log-level`、`--control`、`--set`、`--probe`、`--result`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
+   `--osdi`、`--hdf5-out`、`--wav-*`、`--log-level`、`--control`、`--set`、`--probe`、`--result`、`--version`、`--help`）を読みます。知らないオプション、値のないオプション、
    2 つ目のネットリストは、終了コード 2 のエラーです。終了コードは kirimasim と同じで、0 は終了、1 は解析の
    失敗、2 はコマンドラインか入力の誤り（書けない出力ファイル、`output::OutputFileError` を含む）、3 は
    内部の誤りです。最初の語が `inspect` なら、残りは `parser::inspect_netlist` の仕事です。
-2. `NetlistParser::parse_file` を呼びます。これは回路と `SimulationConfig` を返します。`.STEP param` が
+   `--osdi` と `--hdf5-out` はバッチ実行専用で、`--control` と併用できません。
+2. `--osdi` があれば、絶対パスで指定した信頼できるライブラリを `open_trusted_osdi` で開きます。
+   続いて `NetlistParser::parse_file` を呼びます。これは回路と `SimulationConfig` を返します。`.STEP param` が
    あると、段階 2 から 5 をパラメータの値ごとに 1 回ずつ実行します。その値を与えてネットリストを解析し直し、
    各回の結果は `=== Step <名前> = <値> ===` の行の後に続きます。`.STEP` の行が複数あれば、最初の行を
    実行します。`.TEMP` があると、最初の温度が基準の温度になります。
@@ -112,12 +120,14 @@ flowchart LR
 4. 解析を、パーサーが `SimulationConfig` に記録したものから取ります。`control_sweeps.order` には、解析が一つずつ
    `AnalysisRequest` として、`.control` ブロックのコマンド、行の順に並びます。ネットリストが求める解析は、`op_requested`（`.OP`）、
    `dc_sweep_enabled`（完全な `.DC`）、`tran_requested`（完全な `.TRAN`）、`ac_requested`（`.AC`）、
-   `pz.enabled`（`.PZ`）、`tf.enabled`（`.TF`）、`sensitivity.outputs`（`.SENS`）、`distortion.enabled`（`.DISTO`）、`noise.enabled`（`.NOISE`）です。`.control` の
+   `pz.enabled`（`.PZ`）、`tf.enabled`（`.TF`）、`sensitivity.outputs` と `ac_sensitivity`（`.SENS`）、`sparam.enabled`（`.SP`）、
+   `distortion.enabled`（`.DISTO`）、`noise.enabled`（`.NOISE`）です。`.control` の
    ブロックの `op`、`dc`、`tran`、`ac` のコマンドは、はじめの 4 つを、それぞれのディレクティブと同じに設定します。
    そのため解析の行は、継続行、`.INCLUDE`、`.LIB`、`.IF` の後で、
    ほかのディレクティブと同じに数えます。どれもないネットリストは、`.OP` と同じく動作点を実行します。
    `.OP` と DC スイープの両方があれば、両方を実行します。
-5. `run_analyses` を通して解析をその順に実行し、結果を書き出します。`.TEMP` の値ごとに、その温度を入れた
+5. `run_analyses` は、`periodic` が設定されていれば `run_periodic` から `solvers::PeriodicSolver` を呼び、
+   [`.PSS`](PERIODIC_ANALYSIS.ja.md) だけを実行して戻ります。それ以外の場合は上記の順に解析し、結果を書き出します。`.TEMP` の値ごとに、その温度を入れた
    `SimulationConfig` で 1 回ずつ実行します（`.TEMP` がなければ 1 回です）。ネットリストの値が `TEMPER` を読むとき、
    パーサーは `SimulationConfig::read_at_temperature` を設定します。これは、同じ乱数でネットリストを読み直し、一つの温度の、
    展開済みの回路を返す関数です。ここでは `.TEMP` の値ごとに、`DCSolver::solve_sweep` では `.DC TEMP` の点ごとに、
@@ -127,20 +137,22 @@ flowchart LR
 
 | ネットリストにあるもの | 実行するもの | 標準出力 | ファイル |
 | --- | --- | --- | --- |
-| 完全な `.DC` | DC スイープ。続いて `.MEASURE DC` の測定 | 要約、続いて `.PRINT DC` の表、続いて測定 | raw（ASCII、バイナリ） |
-| `.OP`、または解析の行がない | 動作点 | `V(...)` と `I(...)` | raw（ASCII、バイナリ） |
+| 完全な `.DC` | DC スイープ。続いて `.MEASURE DC` の測定 | 要約、続いて `.PRINT DC` の表、続いて測定 | raw（ASCII、バイナリ）、HDF5 |
+| `.OP`、または解析の行がない | 動作点 | `V(...)` と `I(...)` | raw（ASCII、バイナリ）、HDF5 |
 | `.PZ` | 極と零点 | 直流の伝達利得と、指定した根 | なし |
 | `.TF` | 伝達関数 | 利得と、入力と出力の抵抗 | なし |
-| `.SENS` | 感度 | 出力ごとの表。パラメーターごとに、値、感度、正規化した感度 | なし |
-| 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに。続いて `.MEASURE TRAN` の測定 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて測定 | raw（ASCII、バイナリ）、WAV |
-| `.AC` | AC。続いて `.MEASURE AC` の測定 | `.PRINT AC` の表、続いて測定 | 必ず `<base>_ac.csv` |
+| `.SENS` | 感度 | DC の出力値とパラメータによる微分、または周波数ごとの AC の複素微分値 | なし |
+| 完全な `.TRAN` | 過渡解析。その後に `.FOUR` を、その行の信号ごとに。続いて `.MEASURE TRAN` の測定 | `.FOUR` の結果、続いて `.PRINT TRAN` の表、続いて測定 | raw（ASCII、バイナリ）、WAV、HDF5 |
+| `.PSS` 単独 | 駆動回路の周期定常解析 | 点数、補正回数、周期の評価回数、ステップ数、反復回数、残差比、経過時間 | 1 周期分の raw（ASCII、バイナリ） |
+| `.AC` | AC。続いて `.MEASURE AC` の測定 | `.PRINT AC` の表、続いて測定 | 複素数の raw（ASCII、バイナリ）、必ず `<base>_ac.csv` |
 | `.SP` | S パラメータ | なし | N ポートなら必ず `<base>.s<N>p`（Touchstone） |
 | `.MC` | ほかのすべての後に、動作点、DC スイープ、過渡解析、AC を繰り返す（`analysis::run_monte_carlo`） | 結果の統計 | 必ず `<base>_mc.csv` |
 | `.WCASE`、`.OPTIMIZE` | `.MC` の後に、パラメータの値の組ごとに、出力に必要な解析を実行する（`WCaseAnalyzer`、`CircuitOptimizer`） | 限界、最適な値 | |
 | `.DISTO` | ひずみ | `.PRINT DISTO` の表 | 必ず `<base>_disto.csv` |
-| `.NOISE` | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | なし |
+| `.NOISE` | ノイズ | 周波数ごとの出力の雑音と入力換算の雑音、続いて掃引全体のそれぞれの雑音 | スペクトル密度と積分雑音の 2 プロットを raw（ASCII、バイナリ）または HDF5 に保存 |
 
-複数の解析が raw ファイルを書くと、それぞれがプロットを後ろに足します。`.TEMP` に複数の値を並べると、raw ファイルにはすべての実行のプロットが入り、各実行の
+raw、WAV、HDF5 は出力先を指定したときに書きます。`--hdf5-out` には新しいファイル名を指定します。
+複数の解析が raw ファイルに出力すると、各解析のプロットが順に追加されます。`.TEMP` に複数の値を並べると、raw ファイルにはすべての実行のプロットが入り、各実行の
 WAV、CSV、Touchstone の名前には、その温度が付きます（`out_27C.wav`、`out_ac_27C.csv`）。`.STEP param` の
 もとでは、パラメータの名前と値が付きます（`out_rv_1000.wav`）。`.FOUR` の行は、過渡解析のソルバーの中で
 評価し、コマンド `fourier` は、過渡解析が残した結果を使います。どちらも `FourierAnalyzer` を呼びます。
@@ -153,7 +165,7 @@ WAV、CSV、Touchstone の名前には、その温度が付きます（`out_27C.
 `change` は、まず全部を調べてから適用し、ステップのループが残りの計画を立て直します。設定の名前は `.OPTIONS` と同じで、
 `parser/transient_options` の表から取ります。`.OPTIONS` の行も同じ表で読みます。`std::cout` もここを通るので、結果の表示には `stdout` ではなく、必ず `std::cout` を使います。
 
-開発版では、固定刻みと可変刻みの両方が、最後の試行で反復の上限に達したときに
+v0.0.6 からは、固定刻みと可変刻みの両方が、最後の試行で反復の上限に達したときに
 `TransientSolver::retry_failed_trial` を通ります。[`retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) が有効なら、
 `RunControl::retry` が制御側の要求を待ちます。失敗した点を波形に書かず、再試行の最初の計算には
 失敗したときと同じ時刻、幅、積分式を使います。次の点が確定すると再び一時停止します。
@@ -552,7 +564,9 @@ flowchart TD
 | フーリエ（`.FOUR`） | 過渡解析のソルバーが呼ぶ `FourierAnalyzer` | 使える。`.TRAN` と一緒に |
 | 温度スイープ（`.TEMP`） | DC と過渡解析のソルバーの `solve_temp_sweep` | `.TEMP` は使えるが、これらの関数は通らない。プログラムが `.TEMP` の値ごとに自分で解析を実行する（`main.cpp` の `run_analyses`） |
 | ノイズ | `NoiseSolver`。`get_noise_sources` についての随伴法を、AC 解析の掃引の周波数（`solvers::ac_frequency_points`）で解く | 使える。`.NOISE`：入力換算の雑音は入力の電源からの利得で割る（電源の名前を取る `NoiseSolver::solve`）。全体は `solvers::integrated_noise` |
-| 感度 | `SensitivityAnalyzer`。デバイスが公開するパラメーター（`set_parameter`）と独立電源の値のそれぞれについて、ω = 0 の小信号の回路（`ACSolver::solve_excited`）を、そのデバイスが方程式に加える分（`DCSolver::device_residual`）の差分による微分で励振する | 使える。`.SENS`。`SensitivityAnalyzer::analyze()` が、自分で求めた動作点で計算する |
+| DC 感度 | `SensitivityAnalyzer`。デバイスが公開するパラメーター（`set_parameter`）と独立電源の値のそれぞれについて、ω = 0 の小信号の回路（`ACSolver::solve_excited`）を、そのデバイスが方程式に加える分（`DCSolver::device_residual`）の差分による微分で励振する | 使える。`.SENS`。`SensitivityAnalyzer::analyze()` が、自分で求めた動作点で計算する |
+| AC 感度 | `SensitivityAnalyzer::analyze_ac` がパラメータを変えて AC 解析を実行し、各周波数で複素出力の差分から微分値を求める | `.SENS <出力> AC ...` |
+| 周期定常解析 | `PeriodicSolver` が `TransientSolver` で 1 周期ずつ計算し、始点と終点の状態を照合する | `.PSS` を単独で指定 |
 | 伝達関数 | `TransferFunctionSolver`。ω = 0 の小信号の回路（`ACSolver::solve_excited`）に、入力に 1、次に出力に 1 A を与える | 使える |
 | 極と零点 | `PoleZeroSolver`。動作点で、素子を AC のスタンプから線形化する。容量とインダクタが 5 個以上なら、`pencil_roots` が根を固有値として求める | `.PZ` |
 | ひずみ | `DistortionSolver`。動作点のまわりの 3 次までのボルテラ級数。`DeviceCurvature` が、非線形素子ごとに、端子電圧を動かしたときの `stamp_ac` の差分から 2 次と 3 次の微分を求める。動かす幅は、隣り合う幅での値が最もよく合うものを、微分ごとに選ぶ。各成分は、これらの微分が混ぜ合わせた電流を与えた小信号の回路（`ACSolver::solve_excited`）の解。`B` 電源は、式が読む変数（`Device::unknowns_read`）と、スタンプにすべてが現れるか（`Device::missing_in_ac_stamps`）を答える | 使える。`.DISTO` |

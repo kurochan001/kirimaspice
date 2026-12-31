@@ -720,9 +720,9 @@ ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/act
 
 ### どのプラットフォームで動きますか？
 
-[開発版 `9743a7fc`](../README.ja.md#現状) を macOS arm64 の GCC 16.2.0 と Apple Clang 21、
-Ubuntu 24.04 x86-64 の GCC と Clang で検証しました。Ubuntu の通常の CI は ngspice が必要な 1 件をスキップします。
-ngspice を入れた実行と OSDI を有効にした実行の結果は README に分けて掲載しています。このコミットでの Windows と WSL 2 は未確認です。
+[検証結果](../README.ja.md#現状)には、macOS arm64 での `94cf1ba8`（GCC 16.2.0、Apple Clang 21）と
+Ubuntu 24.04 x86-64 での v0.0.6（GCC、Clang）を掲載しています。Ubuntu の通常の CI は ngspice が必要な 1 件をスキップします。
+ngspice を入れた実行と OSDI を有効にした実行は表で区別しています。Windows と WSL 2 は未確認です。
 
 ### 複数のスレッドを使いますか？
 

@@ -52,7 +52,8 @@ Three tables show at a glance what carries over. The ngspice columns are
 from its manual (version 42, Table 2.1, sections 2.2 and 11.2); the
 kirimaspice columns were checked by running v0.0.3 on 2026-12-26, and the row of `.CONTROL`
 with commit `448c8ad` on 2026-12-27.
-The `N` and `.PSS` examples were run on `main` at `9743a7fc` on 2026-12-30.
+On 2026-12-31 at `94cf1ba8`, the [`N` divider](../examples/osdi_divider.sp) gave 1.65 V with OSDI enabled
+and the [`.PSS` RC circuit](../examples/periodic_rc.sp) returned 101 points over one period.
 
 **First letters.** Look for the rows in bold: the letter exists in both
 programs and means another device.

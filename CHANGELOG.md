@@ -2,6 +2,11 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
+## Unreleased
+
+- [#11](https://github.com/kurochan001/kirimaspice/issues/11) Isolated the Git history scanner tests from the calling repository.
+  A regression test checks that its history, index and working files remain unchanged even when variables such as `GIT_DIR` are set.
+
 ## v0.0.6 — 2026-12-31
 
 - **Breaking change.** Removed SSF output and its Zstandard dependency.

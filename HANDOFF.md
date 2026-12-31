@@ -6,6 +6,15 @@ Verilog-A モデルの読み込みは OSDI 0.5 経由の実験的機能。OSDI �
 `--version` は `0.0.6`。[`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) への対応は `hello` の `result.extensions` で確認する。
 前版 [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) は 2026-12-28 に `b77303b9` からソースで正式公開した。
 
+## v0.0.6 と公開後の変更
+
+2026-12-31 に `523f236d` を v0.0.6 として公開した。[Ubuntu の CI](https://github.com/kurochan001/kirimaspice/actions/runs/52874111165)
+は GCC と Clang の各ジョブで 2,574 件が合格し、ngspice が必要な 1 件をスキップした。
+
+公開後の `293f8855` で README の比較表に初回コミット日を記載し、`94cf1ba8` で
+[履歴検査のテストを呼び出し元のリポジトリから分離](https://github.com/kurochan001/kirimaspice/issues/11)した。
+`94cf1ba8` までにシミュレーター本体の変更はない。[macOS arm64 での検証結果](README.ja.md#現状)も参照。
+
 ## 再開の手順
 
 1. [AGENTS.md](AGENTS.md)、[CLAUDE.md](CLAUDE.md)、[AI_POLICY.md](docs/spec/AI_POLICY.md) を読む。コミットの印は `Assisted-by: <ツール名>:<モデル名>`。
@@ -15,15 +24,15 @@ Verilog-A モデルの読み込みは OSDI 0.5 経由の実験的機能。OSDI �
 **承認について。** 2026-12-28 の 6:30 から約 14 時間は、保守者が推奨案を事前に承認していた。その期間は終わった。
 今後は、プッシュ、既存のテストや期待値の変更、仕様、依存、リリースのそれぞれについて、事前に承認を得る。
 
-## 公開前後に完了した作業
+## v0.0.5 公開前後に完了した作業
 
 - v0.0.5 の `--result` に、最終的な収束失敗で得られたノード名を出す（`04f3391a`、`b0105b08`）。
   kirimasim-vscode は選択した実行の回路図に印とトランジスタの動作点の値を表示する（`f4660c0`、`4657700`）。
-- 開発版では、収束しなかった過渡ステップで一時停止し、設定を変えて同じステップを再試行できる。
+- v0.0.6 で公開した `retryStep/1` では、収束しなかった過渡ステップで一時停止し、設定を変えて同じステップを再試行できる。
   SPICE-10、T50 の仕様は `721d3b8f`、実装は `60f1a7ae`、kirimasim-vscode 側は `a7979e7`。
   バッチ実行、旧版との組み合わせ、拡張を有効にしない場合の挙動は従来どおり。
 
-## 検証
+## v0.0.5 公開前後の検証
 
 | 対象 | 結果 |
 | --- | --- |
@@ -123,7 +132,7 @@ Verilog-A モデルの読み込みは OSDI 0.5 経由の実験的機能。OSDI �
 
 ## 12月30日の検証結果
 
-[`9743a7fc` の試験結果](README.ja.md#現状)は macOS arm64 の GCC 16.2.0 で全 2,575 件、OSDI 有効の Apple Clang 21 で全 2,583 件が合格。
+[`9743a7fc` の試験結果](https://github.com/kurochan001/kirimaspice/blob/v0.0.6/README.ja.md#現状)は macOS arm64 の GCC 16.2.0 で全 2,575 件、OSDI 有効の Apple Clang 21 で全 2,583 件が合格。
 [Ubuntu の通常 CI](https://github.com/kurochan001/kirimaspice/actions/runs/52753735076) は GCC と Clang で各 2,574 件が合格し、ngspice が必要な 1 件をスキップした。
 ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52750676399) は `9c49d4ef` で 2,575 件が合格した。
 

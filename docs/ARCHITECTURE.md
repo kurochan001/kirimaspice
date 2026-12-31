@@ -2,8 +2,9 @@
 
 [日本語](ARCHITECTURE.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Reviewed 2026-12-06** at `60c52d5`, and updated with the program since; the files,
-classes and functions it names are those of `5f79260` (2026-12-27). The model integration paths were checked in the code at `bbf12e0`.
+**Checked CLI analysis selection and output at `94cf1ba8` on 2026-12-31.**
+Earlier reviews covered the architecture at `60c52d5` (2026-12-06), the file, class and function names
+at `5f79260` (2026-12-27) and the model integration paths at `bbf12e0`.
 This document describes how
 kirimaspice is built: the parts of the library, the path a netlist takes
 through them, and the places where the design is not yet as intended. It
@@ -42,7 +43,9 @@ flowchart LR
     C --> X[expand_all_subcircuits]
     X & S --> M{main.cpp<br/>runs the analyses<br/>the parser read}
     M --> DC[DCSolver]
-    M --> TR[TransientSolver]
+    M --> PS[PeriodicSolver]
+    PS --> TR[TransientSolver]
+    M --> TR
     M --> AC[ACSolver]
     DC & TR & AC --> K[KLU through<br/>ISparseLinearSolver]
     DC & TR & AC -->|results| W["main.cpp calls the writers<br/>in src/output"]
@@ -74,7 +77,7 @@ the second half of `core/device_utils.hpp` is in
 | `solvers` | DC, transient, AC and the other analyses; `ConvergenceChecker`; the linear-solver interface and KLU |
 | `analysis` | Monte Carlo, worst case, optimization with NLopt, BSIM4 parameter extraction |
 | `measure` | `MeasureEngine` for `.MEASURE`-style measurements |
-| `output` | SPICE3 raw (ASCII and binary, and the plots of the command `write`), CSV of AC, `.DISTO` and `.MC`, the text tables of `wrdata`, Touchstone, WAV |
+| `output` | SPICE3 raw (ASCII and binary, and the plots of the command `write`), CSV of AC, `.DISTO` and `.MC`, the text tables of `wrdata`, Touchstone, WAV and optional HDF5 |
 | `core` | types (`SimulationConfig`, `IntegrationMethod`), matrices (`SparseMatrix`, `MNASystem`), constants, device helpers, derivatives (`Dual`) |
 | `util` | headers only: string helpers, the constants, `.FUNC` functions and names of expressions, scale factors (`units.hpp`) and source syntax, and `MemoryPool` |
 
@@ -99,6 +102,9 @@ Parts that several places share:
 | `measure/analysis_measures` | the measures of an analysis, for its output and for the commands of a `.control` block |
 | `analysis/run_control` | another program that follows and controls a run ([protocol](RUN_CONTROL.md)) |
 | `output/run_result` | the file of `--result` ([format](RUN_RESULT.md)) |
+| `output/output_paths` | checks for conflicts between input and output paths |
+| `output/hdf5_writer` | groups results by run in a single file when built with [HDF5](notes/hdf5-output.md) |
+| `devices/osdi_device` and `modules/osdi` | connect external models to the circuit as `N` elements when built with [OSDI](notes/verilog-a-osdi-plan.md) |
 
 ## A run of the program
 
@@ -107,14 +113,16 @@ Parts that several places share:
 1. Installs a logger that writes messages to standard error as
    `kirimaspice: <level>: <text>` after standard output is flushed
    (`StderrAfterStdout`), and reads the options (`-o`, `--raw-out`,
-   `--raw-binary-out`, `--wav-*`, `--log-level`, `--control`, `--set`, `--probe`, `--result`, `--version`, `--help`).
+   `--raw-binary-out`, `--osdi`, `--hdf5-out`, `--wav-*`, `--log-level`, `--control`, `--set`, `--probe`, `--result`, `--version`, `--help`).
    An unknown option, a missing value or a second netlist is an error
    with exit code 2. The exit codes are kirimasim's: 0 finished, 1 an
    analysis failed, 2 an error of the command line or the input (an
    output file that cannot be written, `output::OutputFileError`,
    included), 3 an internal error.
    With `inspect` as the first word, the rest is `parser::inspect_netlist`.
-2. Calls `NetlistParser::parse_file`, which returns the circuit and a
+   `--osdi` and `--hdf5-out` are batch options and cannot be used with `--control`.
+2. If given `--osdi`, opens the trusted library at the absolute path with `open_trusted_osdi`.
+   Then calls `NetlistParser::parse_file`, which returns the circuit and a
    `SimulationConfig`. With `.STEP param`, steps 2 to 5 run once for each
    value of the parameter: the netlist is parsed again with that value
    given, and each run's results follow a line `=== Step <name> =
@@ -129,13 +137,16 @@ Parts that several places share:
    `.control` block, then the lines. What the netlist asks for is in
    `op_requested` (`.OP`), `dc_sweep_enabled` (a complete `.DC`),
    `tran_requested` (a complete `.TRAN`), `ac_requested` (`.AC`),
-   `pz.enabled` (`.PZ`), `tf.enabled` (`.TF`), `sensitivity.outputs` (`.SENS`),
-   `distortion.enabled` (`.DISTO`) and `noise.enabled` (`.NOISE`); the `op`, `dc`, `tran` and `ac` commands of
+   `pz.enabled` (`.PZ`), `tf.enabled` (`.TF`), `sensitivity.outputs` and `ac_sensitivity` (`.SENS`),
+   `sparam.enabled` (`.SP`), `distortion.enabled` (`.DISTO`) and `noise.enabled` (`.NOISE`).
+   The `op`, `dc`, `tran` and `ac` commands of
    a `.control` block set the first four as their directives do. So an
    analysis line counts as every other directive, after continuation
    lines, `.INCLUDE`, `.LIB` and `.IF`; a netlist with none of them runs
    the operating point as for `.OP`. With `.OP` and a DC sweep, both run.
-5. Runs the analyses through `run_analyses`, once per `.TEMP` value with
+5. If `periodic` is set, `run_analyses` calls `run_periodic`, which uses `solvers::PeriodicSolver`
+   to run [`.PSS`](PERIODIC_ANALYSIS.md) alone, and returns. Otherwise it runs the requested
+   analyses once per `.TEMP` value with
    that temperature in its `SimulationConfig` (once without `.TEMP`), in
    that order, and writes their results. Where values of the
    netlist read `TEMPER`, the parser sets
@@ -149,20 +160,22 @@ Parts that several places share:
 
 | Netlist has | Runs | Standard output | Files |
 | --- | --- | --- | --- |
-| a complete `.DC` | DC sweep, then the measures of `.MEASURE DC` | a summary, then the table of `.PRINT DC`, then the measures | raw (ASCII, binary) |
-| `.OP`, or no analysis line | operating point | `V(...)` and `I(...)` | raw (ASCII, binary) |
+| a complete `.DC` | DC sweep, then the measures of `.MEASURE DC` | a summary, then the table of `.PRINT DC`, then the measures | raw (ASCII, binary), HDF5 |
+| `.OP`, or no analysis line | operating point | `V(...)` and `I(...)` | raw (ASCII, binary), HDF5 |
 | `.PZ` | poles and zeros | the DC transfer gain and the requested roots | none |
 | `.TF` | transfer function | the gain, and the input and output resistances | none |
-| `.SENS` | sensitivity | for each output a table: each parameter's value, the sensitivity and the normalized sensitivity | none |
-| a complete `.TRAN` | transient, then `.FOUR` for each of its signals and the measures of `.MEASURE TRAN` | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures | raw (ASCII, binary), WAV |
-| `.AC` | AC, then the measures of `.MEASURE AC` | the table of `.PRINT AC`, then the measures | always `<base>_ac.csv` |
+| `.SENS` | sensitivity | DC output and parameter derivatives, or complex AC derivatives at each frequency | none |
+| a complete `.TRAN` | transient, then `.FOUR` for each of its signals and the measures of `.MEASURE TRAN` | the results of `.FOUR`, then the table of `.PRINT TRAN`, then the measures | raw (ASCII, binary), WAV, HDF5 |
+| `.PSS` alone | driven periodic steady state | points, corrections, period evaluations, steps, iterations, residual ratio and elapsed time | one period in raw (ASCII, binary) |
+| `.AC` | AC, then the measures of `.MEASURE AC` | the table of `.PRINT AC`, then the measures | complex raw (ASCII, binary) and always `<base>_ac.csv` |
 | `.SP` | S-parameters | none | always `<base>.s<N>p` for N ports (Touchstone) |
 | `.MC` | after all others: the operating point, the DC sweep, the transient and AC again and again (`analysis::run_monte_carlo`) | the statistics of their results | always `<base>_mc.csv` |
 | `.WCASE`, `.OPTIMIZE` | after `.MC`: the analyses that give the output, for each set of parameter values (`WCaseAnalyzer`, `CircuitOptimizer`) | the limits; the optimum | |
 | `.DISTO` | distortion | the tables of `.PRINT DISTO` | always `<base>_disto.csv` |
-| `.NOISE` | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | none |
+| `.NOISE` | noise | the output noise and the input-referred noise at each frequency, then their totals over the sweep | two plots of spectral densities and integrated noise in raw (ASCII, binary) or HDF5 |
 
-When more than one analysis writes a raw file, each appends a plot to it. Under a `.TEMP` list of several values
+Raw, WAV and HDF5 output require explicit paths. Give `--hdf5-out` a new file name.
+When several analyses write to one raw file, their plots appear in order. Under a `.TEMP` list of several values
 the raw files hold the plots of every run, and the WAV, CSV and Touchstone
 names of a run carry its temperature (`out_27C.wav`, `out_ac_27C.csv`);
 under `.STEP param` they carry the parameter and its value
@@ -177,7 +190,7 @@ is an exception out of it (`solvers::RunStopped`). `RunControl` writes the point
 and the loop of the steps plans the rest of the run anew. The names of the settings are those of `.OPTIONS`, from the tables in
 `parser/transient_options`, which `.OPTIONS` itself reads. `std::cout` goes through it too, so results are printed with `std::cout` and never with `stdout`.
 
-On main, both fixed and adaptive stepping call `TransientSolver::retry_failed_trial` when
+Since v0.0.6, both fixed and adaptive stepping call `TransientSolver::retry_failed_trial` when
 the final trial hits the Newton limit. With [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) enabled,
 `RunControl::retry` waits for the host. The failed point never reaches the waveform.
 A retry starts at the same time with the same step size and integration formula.
@@ -698,7 +711,9 @@ its own solver. The inputs are the sources written with `AC`
 | Fourier (`.FOUR`) | `FourierAnalyzer`, called by the transient solver | yes, with `.TRAN` |
 | Temperature sweep (`.TEMP`) | `solve_temp_sweep` of the DC and transient solvers | `.TEMP` is, but not through these functions: the program runs the analyses once per `.TEMP` value itself (`run_analyses` in `main.cpp`) |
 | Noise | `NoiseSolver`, adjoint method over `get_noise_sources`, at the frequencies of the AC sweep (`solvers::ac_frequency_points`) | yes, `.NOISE`: the input-referred noise over the gain from the input source (`NoiseSolver::solve` with the source's name), the totals by `solvers::integrated_noise` |
-| Sensitivity | `SensitivityAnalyzer`: for each parameter a device exposes (`set_parameter`) and each independent source's value, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) excited by the derivative of that device's part of the equations (`DCSolver::device_residual`, by a difference) | yes, `.SENS`: `SensitivityAnalyzer::analyze()`, at the operating point it solves |
+| DC sensitivity | `SensitivityAnalyzer`: for each parameter a device exposes (`set_parameter`) and each independent source's value, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) excited by the derivative of that device's part of the equations (`DCSolver::device_residual`, by a difference) | yes, `.SENS`: `SensitivityAnalyzer::analyze()`, at the operating point it solves |
+| AC sensitivity | `SensitivityAnalyzer::analyze_ac` varies each parameter and uses finite differences of complex AC outputs at each frequency | `.SENS <outputs> AC ...` |
+| Periodic steady state | `PeriodicSolver` runs `TransientSolver` over one period at a time and checks the initial and final states for agreement | `.PSS` alone |
 | Transfer function | `TransferFunctionSolver`, the small-signal circuit at omega = 0 (`ACSolver::solve_excited`) with 1 at the input, then 1 A into the output | yes |
 | Pole-zero | `PoleZeroSolver` linearizes at the operating point, the devices by their AC stamps; from five capacitances and inductances on, `pencil_roots` finds the roots as eigenvalues | `.PZ` |
 | Distortion | `DistortionSolver`: the Volterra series around the operating point up to the third order. `DeviceCurvature` takes the second and third derivatives of each nonlinear device from differences of its `stamp_ac` over moves of its voltages, and chooses for each the move at which neighbouring estimates agree best. The products are solutions of the small-signal circuit (`ACSolver::solve_excited`) for the currents that these derivatives mix. A `B` source names what its expression reads (`Device::unknowns_read`) and says whether the stamps show all of it (`Device::missing_in_ac_stamps`) | yes, `.DISTO` |

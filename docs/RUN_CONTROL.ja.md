@@ -14,8 +14,8 @@ kirimaspice --control=stdio --raw-binary-out=out.raw deck.cir
 **一時停止しても結果は変わりません。** ソルバーは、ステップとステップの間で、状態を保ったまま待ちます。値は、
 `--control` なしの実行と 1 ビットも違いません。
 
-以下の例は v0.0.5 の応答です。v0.0.6 の `hello` は [`retryStep/1`](#収束しなかった過渡ステップを試し直す) を
-`extensions` に含めます。開発版を含め、この項目で対応を判定してください。
+以下は v0.0.6 で開始時の一時停止を待ってから `hello` を送った例です。`progress` イベントと `settings` の詳細は省略しました。
+[`retryStep/1`](#収束しなかった過渡ステップを試し直す) への対応は、開発版を含め `result.extensions` で判定してください。
 
 ## 例
 
@@ -34,13 +34,12 @@ C1 out 0 1n
 両方向の行です。`>` は相手のプログラムが送る行、`<` は kirimaspice が書く行です。
 
 ```text
-< {"event":"started","analysis":"tran","plot":0,"start":0.0,"stop":1.9999999999999998e-05}
-> {"id":1,"method":"hello"}
-< {"id":1,"result":{"schema":"kirimaspice.control/1","tool":{"name":"kirimaspice","version":"0.0.5"},"methods":["hello","status","run","step","pause","pace","get","set","finish"],"settings":{…}}}
+< {"event":"started","analysis":"tran","plot":0,"start":0.0,"stop":2e-05}
 < {"event":"paused","reason":"start","time":0.0,"points":1}
+> {"id":1,"method":"hello"}
+< {"id":1,"result":{"schema":"kirimaspice.control/1","tool":{"name":"kirimaspice","version":"0.0.6"},"methods":["hello","status","run","step","pause","pace","get","set","finish"],"extensions":{"retryStep/1":{"enabled":false,"settings":["ITL4","RELTOL","ABSTOL","VNTOL"]}},"settings":{…}}}
 > {"id":2,"method":"run","params":{"until":3e-6}}
 < {"id":2,"result":{"state":"running"}}
-< {"event":"progress","time":1e-09,"points":2,"step":1e-09}
 < {"event":"paused","reason":"until","time":2.9999999999999814e-06,"points":302}
 > {"id":3,"method":"step","params":{"count":2}}
 < {"id":3,"result":{"state":"running"}}
@@ -48,7 +47,7 @@ C1 out 0 1n
 > {"id":4,"method":"run"}
 < {"id":4,"result":{"state":"running"}}
 < {"event":"output","text":"\n=== Measurements for Transient Analysis ===\ntop = 0.993314 at= 1.5001e-05\n"}
-< {"event":"completed","analysis":"tran","plot":0,"time":1.9999999999999998e-05,"points":2007}
+< {"event":"completed","analysis":"tran","plot":0,"time":2e-05,"points":2007}
 < {"event":"finished","reason":"end","exit":0}
 ```
 
