@@ -2,7 +2,7 @@
 
 [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds. · [日本語](README.ja.md)
 
-**Updated 2026-12-31 for [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6).**
+**Updated 2027-01-01 for [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6).**
 A host can control a transient, [retry a failed step](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) and read JSON results.
 Check `kirimaspice --version` when reporting a result. Include the commit for a development build.
 Earlier measurements retain the version or commit used for the run.
@@ -38,6 +38,7 @@ The [release notes](../CHANGELOG.md) cover complex AC raw plots and migration fr
 | How do I drive it from Python? | [User Manual: Python tools](USER_MANUAL.md#use-the-python-tools) | |
 | How is the code organised? | [Architecture](ARCHITECTURE.md) | |
 | How do I change the code, test it and push? | [Development](DEVELOPMENT.md) | [CONTRIBUTING](../CONTRIBUTING.md), [CLAUDE.md](../CLAUDE.md) |
+| Which open-source tools can I use for verification? | [Tools and approved uses](OPEN_SOURCE_TOOLS.md) | [Expected values and reference data](DEVELOPMENT.md#expected-values-and-reference-data) |
 | What has been agreed as a rule? | [docs/spec/](spec/) | |
 
 ## Use kirimaspice

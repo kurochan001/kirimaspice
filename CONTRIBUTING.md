@@ -16,8 +16,8 @@ We accept:
 
 - **Bug reports**: a netlist (as small as you can make it), the command
   you ran, what you expected and why (the model's specification, an
-  analytic solution, or the result of an open-source simulator with its
-  version), and what you got.
+  analytic solution, or the result and version of an
+  [open-source simulator approved for that use](docs/OPEN_SOURCE_TOOLS.md)), and what you got.
 - **Reports of wrong expected values** in tests, with the grounds.
 - **Feature requests**: a device model, an analysis or a netlist feature to
   support.
@@ -120,6 +120,6 @@ To avoid license violations, keep development independent and make verification 
 
 This prohibition also covers third-party results, anonymized excerpts and summaries. Sharing this material through file attachments or external links is also prohibited.
 
-Base implementation and verification on published standards and specifications, minimal examples you create to reproduce the behavior, analytical solutions, independent reference models and open-source tools approved by the project.
+Base implementation and verification on published standards and specifications, minimal examples you create to reproduce the behavior, analytical solutions, independent reference models and [open-source tools approved by the project](docs/OPEN_SOURCE_TOOLS.md).
 
 When reporting a problem, cite the relevant clause or specification section and provide your own minimal example.

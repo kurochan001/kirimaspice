@@ -2,7 +2,7 @@
 
 [English](README.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-31 更新**　[公開版 v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) では、過渡解析を制御し、
+**2027-01-01 更新**　[公開版 v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) では、過渡解析を制御し、
 [収束しなかったステップを再試行](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す)して、実行結果を JSON で取得できます。
 結果を報告するときは `kirimaspice --version` で版を確認し、開発版の場合はビルドしたコミットも添えてください。
 過去の測定値には測定時の版やコミットを記しています。
@@ -38,6 +38,7 @@ AC の複素数 raw 出力と SSF からの移行については[リリースノ
 | Python から動かすには？ | [ユーザーマニュアル：Python のツール](USER_MANUAL.ja.md#python-のツールを使う) | |
 | コードはどう組み立てられている？ | [設計](ARCHITECTURE.ja.md) | |
 | コードを変え、テストし、push するには？ | [開発](DEVELOPMENT.ja.md) | [CONTRIBUTING](../CONTRIBUTING.ja.md)、[CLAUDE.md](../CLAUDE.ja.md) |
+| 検証にはどのオープンソースツールを使える？ | [ツール一覧と認められている用途](OPEN_SOURCE_TOOLS.ja.md) | [期待値と参照データ](DEVELOPMENT.ja.md#期待値と参照データ) |
 | 決まりとして合意したことは？ | [docs/spec/](spec/) | |
 
 ## kirimaspice を使う

@@ -1012,8 +1012,8 @@ verified with them, and they will not be run or compared for this project.
 Their output, logs, waveforms and diagnostics are also kept out of test
 expectations and of decisions on the implementation; keeping such results
 private does not by itself make their use permitted. Expected values come
-from model specifications, analytic solutions and open-source simulators
-run with a recorded version, such as ngspice.
+from model specifications, analytic solutions or
+[ngspice reference runs](OPEN_SOURCE_TOOLS.md) with a recorded version.
 
 Two public examples of the terms that govern such tools, read on
 2026-11-14 without logging in:
@@ -1253,9 +1253,10 @@ commercial simulator for a report, and do not ask another contributor to.
 
 Describe the expected behaviour in your own words, with the section of the
 model's specification or an analytic solution, a minimal netlist you wrote
-yourself and, where it helps, the result of an open-source simulator with
-its version. If such material is posted, do not quote, summarize or use
-it; ask its author or the maintainers to remove it.
+yourself and, where it helps, the result and version of an
+[open-source simulator approved for that use](OPEN_SOURCE_TOOLS.md).
+If someone posts commercial simulator output, do not quote, summarize
+or use it. Ask the author or the maintainers to remove it.
 
 All four [issue forms](../.github/ISSUE_TEMPLATE/) show this policy and
 require a confirmation before posting, and blank issues are disabled. These
@@ -1268,8 +1269,9 @@ later comments and attachments. See
 
 Report a bug with a netlist as small as you can make it, the command, what
 you expected and why (a model's specification, an analytic solution, or an
-open-source simulator with its version), and what you got. Reports of wrong
-expected values and proposals for the documents under `docs/spec/` are
+[approved open-source simulator](OPEN_SOURCE_TOOLS.md) with its version),
+and what you got. Reports of wrong expected values and proposals for the
+documents under `docs/spec/` are
 welcome too. Do not paste text from standards, papers or manuals, or
 confidential information such as foundry model parameters.
 
