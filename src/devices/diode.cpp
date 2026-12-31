@@ -6,6 +6,7 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "temperature_text.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <cctype>
@@ -176,7 +177,7 @@ void Diode::set_temperature(Real temp_kelvin) {
         j.fc = fc;
         if ((cj > 0.0 || j.isr > 0.0) && !(j.vj > 0.0 && j.cj >= 0.0)) {
             throw DeviceEvaluationError("Diode " + name_ + ": no junction potential or capacitance above 0 at " +
-                                        std::to_string(temp_) + " K");
+                                        temperature_text(temp_));
         }
     };
 

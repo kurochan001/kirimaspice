@@ -7,6 +7,7 @@
 #include "kirimaspice/devices/bsim_equations.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
+#include "temperature_text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -142,7 +143,7 @@ void BSIM3Core::set_temperature(Real temperature) {
     vsat_ = p_.vsat - p_.at * rise;
     if (!(vsat_ > 0.0)) {
         throw DeviceEvaluationError("BSIM3: VSAT and AT give no positive saturation velocity at " +
-                                    std::to_string(temperature) + " K");
+                                    temperature_text(temperature));
     }
     rds0_ = max((p_.rdsw + p_.prt * rise) / std::pow(weff_ * 1e6, p_.wr), 0.0);
 

@@ -5,6 +5,7 @@
 
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "temperature_text.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -104,7 +105,7 @@ PowerMosfetParams PowerMosfetParams::at(Real temp) const {
     p.cgdmax = copies * cgdmax;
     p.cgdmin = copies * cgdmin;
     if (p.ksubthres < 0.0) {
-        throw DeviceEvaluationError("KSUBTHRES is below 0 at " + std::to_string(temp) + " K");
+        throw DeviceEvaluationError("KSUBTHRES is below 0 at " + temperature_text(temp));
     }
     return p;
 }
@@ -321,7 +322,7 @@ void DriftResistance::set_temperature(Real temp_kelvin) {
     const Real factor = card_.texp0 == card_.texp0 ? std::pow(ratio, card_.texp0)
                                                    : 1.0 + rise * (card_.trd1 + rise * card_.trd2);
     if (!(card_.rd * factor > 0.0)) {
-        throw DeviceEvaluationError(name_ + ": RD is not above 0 at " + std::to_string(temp_kelvin) + " K");
+        throw DeviceEvaluationError(name_ + ": RD is not above 0 at " + temperature_text(temp_kelvin));
     }
     rd_ = card_.rd * factor / card_.copies;
     rq_ = card_.quasi_saturates() ? card_.rq * std::pow(ratio, card_.texp1) / card_.copies : 0.0;

@@ -22,6 +22,7 @@
 #include <vector>
 
 #include "kirimaspice/devices/bsim3_core.hpp"
+#include "kirimaspice/devices/device_evaluation_error.hpp"
 #include "kirimaspice/devices/mosfet_bsim3.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
@@ -32,6 +33,18 @@ using devices::BSIM3Params;
 using devices::BSIM3Voltages;
 
 namespace {
+
+TEST(BSIM3Diagnostics, TemperatureInKelvinKeepsSixDecimalPlaces) {
+    BSIM3Params card;
+    card.at = 1e6;  // VSAT - AT * (T / TNOM - 1) is negative at 350 K.
+    BSIM3Core device(card, false);
+    try {
+        device.set_temperature(350.0);
+        FAIL() << "Expected a nonpositive saturation velocity";
+    } catch (const devices::DeviceEvaluationError& error) {
+        EXPECT_TRUE(std::string(error.what()).ends_with(" at 350.000000 K")) << error.what();
+    }
+}
 
 #define SHORT_CARD "tox=4e-9 vth0=0.45 k1=0.5 k2=0.01 nch=2.3e17 vsat=1e5"
 

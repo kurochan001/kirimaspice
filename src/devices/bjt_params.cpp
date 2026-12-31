@@ -6,6 +6,7 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "temperature_text.hpp"
 
 #include <cmath>
 
@@ -91,7 +92,7 @@ BJTParams BJTParams::at(Real temp, bool pnp) const {
     const auto scale = [&](Real& value, Real first, Real second, const char* name) {
         const Real factor = quadratic(first, second);
         if (value != 0.0 && !(factor > 0.0)) {
-            throw DeviceEvaluationError(std::string(name) + " is not above 0 at " + std::to_string(temp) + " K");
+            throw DeviceEvaluationError(std::string(name) + " is not above 0 at " + temperature_text(temp));
         }
         value *= factor;
     };
@@ -127,7 +128,7 @@ BJTParams BJTParams::at(Real temp, bool pnp) const {
     // At T = TNOM f = 0 and b = 1 exactly.
     const Real f = eg / vt * (ratio - 1.0) + xti * std::log(ratio);
     const Real b = tlev == 0.0 ? std::pow(ratio, xtb) : tlev == 1.0 ? 1.0 + xtb * rise : 1.0;
-    if (!(b > 0.0)) throw DeviceEvaluationError("BF is not above 0 at " + std::to_string(temp) + " K");
+    if (!(b > 0.0)) throw DeviceEvaluationError("BF is not above 0 at " + temperature_text(temp));
     const auto saturation = [&](Real& current, Real n, Real beta, Real first, Real second) {
         if (tlev != 3.0) current *= std::exp(f / n) / beta;
         else if (current > 0.0) current = std::pow(current, quadratic(first, second));
@@ -155,7 +156,7 @@ BJTParams BJTParams::at(Real temp, bool pnp) const {
         }
         if (tlevc == 1.0 && (cj < 0.0 || (cj > 0.0 && !(vj > 0.0)))) {
             throw DeviceEvaluationError(std::string(name) + " or its potential is not above 0 at " +
-                                        std::to_string(temp) + " K");
+                                        temperature_text(temp));
         }
     };
     depletion_layer(p.cje, p.vje, p.mje, cte, tvje, "CJE");
