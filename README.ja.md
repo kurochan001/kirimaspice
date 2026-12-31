@@ -172,7 +172,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 開発元 | The kirimaspice Authors | ngspice の開発者 | Sandia National Laboratories | Analog Devices（当初は Linear Technology） | Qorvo | UC Berkeley | UC Berkeley |
-| 開始 | 2026 年 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1985 年（3A1） | 1975 年 |
+| 開始 | 2026-11-14 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1985 年（3A1） | 1975 年 |
 | 確認した配布版 | [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) | 47（2026 年 8 月） | 7.10（2025 年） | 26.2.1（Windows x64、macOS）、26.0.2（Windows 11 ARM64） | 未確認 | 3f5 | 2G6（1983 年） |
 | 開発 | 継続中（初期段階） | 継続中 | 継続中 | 継続中 | 継続中 | 過去の配布版 | 終了。2G6 が FORTRAN 版の最後 |
 | 言語 | C++23 | C | C++ | 未確認 | 未確認 | C | FORTRAN |

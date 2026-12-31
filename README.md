@@ -182,7 +182,7 @@ model name does not guarantee the same defaults or results.
 | | kirimaspice | ngspice | Xyce | LTspice | QSPICE | Spice3 | SPICE2 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Developer | The kirimaspice Authors | ngspice contributors | Sandia National Laboratories | Analog Devices (first Linear Technology) | Qorvo | UC Berkeley | UC Berkeley |
-| Since | 2026 | 1999 | 1999; open source since 6.0 (2013) | 1999 | 2023 | 1985 (3A1) | 1975 |
+| Since | 2026-11-14 | 1999 | 1999; open source since 6.0 (2013) | 1999 | 2023 | 1985 (3A1) | 1975 |
 | Release checked | [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) | 47 (August 2026) | 7.10 (2025) | 26.2.1 (Windows x64, macOS), 26.0.2 (Windows 11 ARM64) | Not confirmed | 3f5 | 2G6 (1983) |
 | Development | Active, early stage | Active | Active | Active | Active | Historical release | Ended; 2G6 was the last FORTRAN version |
 | Language | C++23 | C | C++ | Not confirmed | Not confirmed | C | FORTRAN |
