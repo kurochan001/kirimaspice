@@ -191,12 +191,30 @@ kirimasim と同じくバイト単位です。`.INCLUDE` や `.LIB` で取り込
 
 ### 解析
 
-`kind` は `op`、`dc`、`ac`、`tran`、`noise`、`disto`、`tf`、`pz`、`sens`、`sp` のどれかで、`text` は書かれたとおりの
-行です。`.control` のコマンドには、先頭の点がありません。条件によっては実行されないコマンドも入ります。
+`kind` は `op`、`dc`、`ac`、`tran`、`pss`、`noise`、`disto`、`tf`、`pz`、`sens`、`sp` のいずれかです。
+`text` には元の表記や式が残ります。`.control` のコマンドには先頭の点がありません。
+条件によって実行されない可能性があるコマンドも一覧に入ります。
 
-v0.0.6 の `inspect` は `.PSS` を `analyses` に含めません。
-[周期定常解析の例](../examples/periodic_rc.sp)では `"analyses": []` となりますが、
-実行時には [`.PSS`](PERIODIC_ANALYSIS.ja.md) が選ばれます。空の配列だけでは、暗黙の動作点解析かどうかは判定できません。
+[`.PSS`](PERIODIC_ANALYSIS.ja.md) はトップレベルの解析指定です。[周期定常解析の RC 回路](../examples/periodic_rc.sp)では、
+ファイル入力でも `--stdin` でも、解析を実行せずに次の `analyses` 配列を返します。
+
+```json
+[
+  {
+    "kind": "pss",
+    "text": ".pss {period} {step}",
+    "location": {
+      "file": 0,
+      "line": 7,
+      "column": 1
+    }
+  }
+]
+```
+
+解析指定がなければ `analyses` は空です。公開版 v0.0.6 では `.PSS` を指定した場合も空になります。
+[#12 の修正](https://github.com/kurochan001/kirimaspice/issues/12)後もスキーマは `kirimaspice.inspect/1` のままです。
+`kind` で処理を分ける側では `pss` も扱ってください。
 
 ## エラー
 

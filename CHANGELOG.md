@@ -4,6 +4,8 @@
 
 ## Unreleased
 
+- [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.md#analyses) now reports `.PSS`
+  in `analyses` with kind `pss`, the original text and its location for both file input and `--stdin`.
 - Building the tests now requires Python 3.12 or later. Use `-DBUILD_TESTS=OFF` to omit them.
 - The [default build](README.md#building) now uses C++26. Select C++23 with `-DCMAKE_CXX_STANDARD=23`.
   [Compare both builds](docs/DEVELOPMENT.md#compare-standards) on the same circuits. Device diagnostics retain six decimal places for temperatures in both modes.

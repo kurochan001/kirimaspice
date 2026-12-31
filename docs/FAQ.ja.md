@@ -405,7 +405,8 @@ kirimaspice inspect --format=json --stdin check.cir < check.cir
 
 素子は `circuits` にあります。`analyses` の各項目には解析の種類、元の行の内容、位置が入ります。
 `--stdin` で未保存の内容を渡すときも、位置情報や相対パスの解決に使うファイル名を指定します。
-v0.0.6 では [`.PSS` が一覧に出ない](INSPECT.ja.md#解析)ため、空の配列だけでは暗黙の動作点解析かどうかは判定できません。
+開発版では [`.PSS` が `pss` として一覧に入ります](INSPECT.ja.md#解析)。公開版 v0.0.6 では、
+`.PSS` を指定した場合も解析指定がない場合も空配列になります。
 実行後の結果を調べるには [`--result`](RUN_RESULT.ja.md) を使います。
 
 <a id="run-interfaces"></a>

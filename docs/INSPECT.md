@@ -203,13 +203,30 @@ of its instance: `x1.vb` and `X1.Vb`.
 
 ### Analyses
 
-`kind` is `op`, `dc`, `ac`, `tran`, `noise`, `disto`, `tf`, `pz`, `sens` or `sp`, and
-`text` the line as written. That of a `.control` command has no dot. A command
-is listed also where a condition may keep it from running.
+`kind` is `op`, `dc`, `ac`, `tran`, `pss`, `noise`, `disto`, `tf`, `pz`, `sens` or `sp`.
+`text` preserves the source spelling and expressions. A `.control` command has no leading dot.
+The list includes commands even when a condition may prevent them from running.
 
-In v0.0.6, `inspect` omits `.PSS` from `analyses`. For the [periodic RC circuit](../examples/periodic_rc.sp),
-`inspect` returns `"analyses": []`. Running that netlist selects [`.PSS`](PERIODIC_ANALYSIS.md).
-An empty array alone does not establish that the program will run an implicit operating point.
+[`.PSS`](PERIODIC_ANALYSIS.md) is a top-level directive. With the [periodic RC example](../examples/periodic_rc.sp),
+both file input and `--stdin` give this `analyses` array without running the solver.
+
+```json
+[
+  {
+    "kind": "pss",
+    "text": ".pss {period} {step}",
+    "location": {
+      "file": 0,
+      "line": 7,
+      "column": 1
+    }
+  }
+]
+```
+
+With no analysis specified, `analyses` is empty. The v0.0.6 release also returns an empty array
+for `.PSS`. The [fix for #12](https://github.com/kurochan001/kirimaspice/issues/12) keeps the
+`kirimaspice.inspect/1` schema. Readers that match `kind` values should handle `pss`.
 
 ## Errors
 

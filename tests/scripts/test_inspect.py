@@ -389,6 +389,26 @@ Rt t2 0 1
         printed = {line.split("(")[1].split(")")[0] for line in result.stdout.splitlines() if line.startswith("V(")}
         self.assertEqual(nets, printed)
 
+    def test_periodic_analysis_and_no_analysis(self):
+        circuit = ("periodic inspection\n.param cycle=100u\nV1 in 0 PULSE(0 1 0 0 0 50u 100u)\n"
+                   "R1 in out 1k\nC1 out 0 1u\n")
+        directive = ".PsS {cycle} 1u MAXITER=0"
+        entry = {"kind": "pss", "text": directive, "location": {"file": 0, "line": 6, "column": 3}}
+        for line, expected in [("  " + directive + "\n", [entry]), ("", [])]:
+            text = circuit + line + ".end\n"
+            path = self.write("deck.cir", text)
+            for args, data in [((path,), b""), ((self.folder / "unsaved.cir", "--stdin"), text.encode())]:
+                with self.subTest(line=line, args=args):
+                    document, messages = run(*args, text=data, cwd=self.folder)
+                    self.assertEqual(document["schema"], "kirimaspice.inspect/1")
+                    self.assertEqual(document["analyses"], expected)
+                    self.assertEqual(messages, "")
+                    self.assertEqual(list(self.folder.iterdir()), [path])
+
+    def test_pss_is_not_a_control_command(self):
+        document = self.inspect("control\nR1 x 0 1k\n.control\npss 100u 1u\n.endc\n.end\n")
+        self.assertEqual(document["analyses"], [])
+
     def test_what_changes_is_no_supply(self):
         # Nor is the source with which the program reads I(R4)
         document = self.inspect("supplies\nV1 a 0 1\nV2 0 b 2\nV3 c 0 sin(0 1 1k)\nV4 d 0 3\nV5 e d 1\nV6 f 0 {x}\nV7 g 0 0\n"

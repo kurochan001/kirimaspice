@@ -500,15 +500,18 @@ private:
     /// The lines and commands that ask for an analysis, in the order of the netlist
     Json analyses() const {
         std::map<std::size_t, std::string> found;  // by their line
-        const auto add = [&](std::string word, std::size_t number) {
-            static const std::set<std::string> kinds = {"ac", "dc", "disto", "noise", "op", "pz", "sens", "sp", "tf", "tran"};
+        const auto add = [&](std::string word, std::size_t number, bool directive) {
+            static const std::set<std::string> shared = {"ac", "dc", "disto", "noise", "op", "pz", "sens", "sp", "tf", "tran"};
             word = util::to_lower_copy(word);
             if (word == "sensitivity") word = "sens";
-            if (kinds.contains(word)) found[number] = word;
+            // .PSS is a netlist directive only (docs/spec/PSS.md).
+            if (shared.contains(word) || (directive && word == "pss")) found[number] = word;
         };
-        for (const auto& line : lines_.directives) add(util::split_netlist_line(line.text)[0].substr(1), line.number);
+        for (const auto& line : lines_.directives) {
+            add(util::split_netlist_line(line.text)[0].substr(1), line.number, true);
+        }
         for_each_command([&](const ControlCommand& command) {
-            add(command.raw_command.substr(0, command.raw_command.find_first_of(" \t")), command.line_number);
+            add(command.raw_command.substr(0, command.raw_command.find_first_of(" \t")), command.line_number, false);
         });
         Json out = Json::array();
         for (const auto& [number, kind] : found) {

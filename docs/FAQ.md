@@ -429,7 +429,8 @@ kirimaspice inspect --format=json --stdin check.cir < check.cir
 
 `circuits` contains the elements. Each entry in `analyses` gives a kind, source text and location.
 With `--stdin`, keep the intended path for locations and relative includes, even for unsaved text.
-In v0.0.6 [`.PSS` is omitted](INSPECT.md#analyses), so an empty list alone cannot identify an implicit operating point.
+The development build [lists `.PSS` as `pss`](INSPECT.md#analyses). In the v0.0.6 release,
+`.PSS` and a netlist without an analysis both give an empty list.
 For results after a simulation use [`--result`](RUN_RESULT.md).
 
 <a id="run-interfaces"></a>
