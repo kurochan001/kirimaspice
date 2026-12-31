@@ -78,13 +78,14 @@ point at a time.
 
 Each block in the upper chart represents one TODO item. Filled blocks are complete and outlined blocks are open. [Development tasks](TODO.md) · [Development roadmap](#development-roadmap) · [Mixed-signal milestones](docs/MIXED_SIGNAL.md#verification-results)
 
-We tested `main` at `94cf1ba8` on macOS arm64 on 2026-12-31. The default build passed all 2,575 tests.
-With both OSDI and HDF5 enabled, all 2,583 passed. The table identifies the commit or release for each run.
+On 2027-01-01 the default C++26 build of `7c84adfe` passed all 2,576 tests on macOS arm64.
+The OSDI and HDF5 result below is from the earlier build of `94cf1ba8` on 2026-12-31.
 The [C++26 migration checks](docs/DEVELOPMENT.md#compare-standards) passed all 2,576 cases in both C++23 and C++26.
 The older regular Ubuntu runs skipped the one test that needs ngspice. Regular CI now installs it.
 
 | CTest run | Registered | Passed | Failed | Skipped | Disabled |
 | --- | ---: | ---: | ---: | ---: | ---: |
+| macOS arm64, GCC 16.2.0, ngspice 47, C++26 default (`7c84adfe`, local) | 2,576 | 2,576 | 0 | 0 | 0 |
 | Debian 13 x86-64, GCC 14.2, ngspice 44.2, C++26 default (`0a939818`, local) | 2,576 | 2,576 | 0 | 0 | 0 |
 | Debian 13 x86-64, GCC 14.2, ngspice 44.2, C++23 (`0a939818`, local) | 2,576 | 2,576 | 0 | 0 | 0 |
 | macOS arm64, GCC 16.2.0, ngspice 47 (`94cf1ba8`, local) | 2,575 | 2,575 | 0 | 0 | 0 |
@@ -206,7 +207,7 @@ model name does not guarantee the same defaults or results.
 | Since | 2026-11-14 | 1999 | 1999; open source since 6.0 (2013) | 1999 | 2023 | 1985 (3A1) | 1975 |
 | Release checked | [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) | 47 (August 2026) | 7.10 (2025) | 26.2.1 (Windows x64, macOS), 26.0.2 (Windows 11 ARM64) | Not confirmed | 3f5 | 2G6 (1983) |
 | Development | Active, early stage | Active | Active | Active | Active | Historical release | Ended; 2G6 was the last FORTRAN version |
-| Language | C++26 | C | C++ | Not confirmed | Not confirmed | C | FORTRAN |
+| Language | C++23 by default in v0.0.6 | C | C++ | Not confirmed | Not confirmed | C | FORTRAN |
 | License | Apache-2.0 WITH LLVM-exception | Modified BSD; some files differ | GPL-3.0-or-later | Freeware, closed source | Freeware, closed source; free for commercial use | BSD (today) | Public domain |
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX, MS-DOS | UNIX, VMS |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
@@ -362,10 +363,20 @@ and can [show voltages and currents on it](https://github.com/kurochan001/kirima
 
 ## Building
 
-You need CMake 3.30 or newer, a compiler with C++26 mode (the default), Ninja, Python 3.12 or later, and the
-SuiteSparse development files (KLU 2.3.2 or newer, as in SuiteSparse
-7.6.1), and Git. The first configure needs network access. CMake downloads a
-checksum-pinned release archive for Boost and fixed Git revisions for the other dependencies.
+Check which source tree you are building. The [v0.0.6 tag](https://github.com/kurochan001/kirimaspice/tree/v0.0.6)
+and `main` both report `0.0.6`, but their build defaults differ.
+
+| Source | C++ mode | Minimum CMake | How to select it |
+| --- | --- | --- | --- |
+| `main` | C++26 | 3.30 | Default |
+| `main` | C++23 | 3.25 | Add `-DCMAKE_CXX_STANDARD=23` when configuring |
+| v0.0.6 | C++23 | 3.25 | Default |
+
+Use a compiler that supports the selected mode, Ninja, Git and the SuiteSparse development files
+(KLU 2.3.2 or newer, as in SuiteSparse 7.6.1). On `main`, tests are enabled by default and require
+Python 3.12 or later. [Build just the program](docs/FAQ.md#can-i-build-the-program-without-the-tests) to omit the tests.
+The first configure needs network access. CMake downloads a checksum-pinned Boost archive and fixed Git revisions
+for the other dependencies.
 
 On Ubuntu 24.04, select GCC 14. If the system CMake predates 3.30, use a virtual
 environment as shown below. Install ngspice to run the full test suite.
@@ -378,8 +389,7 @@ python3 -m pip install cmake==3.31.6
 export CC=gcc-14 CXX=g++-14
 ```
 
-For C++23, pass `-DCMAKE_CXX_STANDARD=23` with CMake 3.25 or later and a C++23
-compiler. Use separate build directories when changing standards or compilers.
+Use separate build directories when changing standards or compilers.
 [Testing and comparing both modes](docs/DEVELOPMENT.md#compare-standards)
 
 From the source tree, run

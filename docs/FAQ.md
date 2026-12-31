@@ -17,6 +17,7 @@ answers on `.control` blocks, sweeps, waveform files and speed were brought up t
 and the tables of time steps and methods were run again with v0.0.3. The answer on
 spectra was added on 2026-12-27 and run at `5f79260`.
 The RC walkthrough and the new output examples were checked on 2026-12-31 at `957ba07a` (v0.0.6).
+On 2027-01-01 we checked the RC, current direction and singular matrix examples at `7c84adfe` (macOS arm64, GCC 16.2.0).
 
 </details>
 
@@ -56,13 +57,13 @@ whole answer.
 | The first element is missing from the circuit | The first line is always the title | [Answer](#why-is-my-first-element-missing) |
 | `1M` gives a very small value | `M` is milli, `MEG` is mega | [Answer](#why-is-1m-one-milliohm) |
 | How do I add an end comment? | Write `; load`, `$ load` or `//load` after a space | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
-| `singular matrix: check V(x)` | Node `x` has no DC path to ground | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
+| `singular matrix: check V(x)` | Check the DC path to ground and any controlled sources at `x` | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
 | `no capacitance holds V(x)` | A transient stopped at a node without capacitance; add a load or `.OPTIONS CSHUNT` | [Answer](#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
 | `Undefined SCR model` on an `S` line | A switch has four nodes before its model; three nodes make an SCR | [Answer](#how-do-i-write-a-switch) |
 | `Undefined MOSFET model: NCH` | The `.MODEL` card is missing | [Answer](#why-does-undefined-bjt-model-or-mosfet-diode-jfet-mesfet-appear) |
 | `requires a mixed-signal session` | The netlist has `A` elements, which need a host | [Answer](#why-does-the-program-stop-with-requires-a-mixed-signal-session) |
-| −inf dB everywhere in an AC result | No source has `AC` | [Answer](#why-does-my-supply-not-appear-in-the-ac-result) |
-| A supply current is negative | It delivers current; SPICE counts into the `+` terminal | [Answer](#why-is-the-current-of-my-supply-negative) |
+| −inf dB everywhere in an AC result | Check that the driving source has a nonzero `AC` input | [Answer](#why-does-my-supply-not-appear-in-the-ac-result) |
+| A supply current is negative | Current leaves the voltage source’s `+` terminal. Check voltage polarity for power flow. | [Answer](#why-is-the-current-of-my-supply-negative) |
 | A sweep or a transient prints nothing | Add `.PRINT`, or write a raw file | [Answer](#why-is-my-dc-sweep-not-printed) |
 | A waveform to look at | Python tools, ngspice, a CSV file or a text table | [Answer](#how-do-i-look-at-a-waveform) |
 | The harmonics or the spectrum of a waveform | `.FOUR`, or `linearize` and `fft` in a `.control` block | [Answer](#how-do-i-get-the-spectrum-of-a-waveform) |
@@ -270,8 +271,8 @@ and choose one of these:
 
 | Way | Needs | How |
 | --- | --- | --- |
-| Interactive shell of the project | Python 3, matplotlib | `python3 tools/kirimaspice_repl.py circuit.cir`, then `run` and `plot v(out)` |
-| Your own script | Python 3 | `KirimaspiceSession().run_file(...)` and `result.series("v(out)")` ([User Manual](USER_MANUAL.md#run-a-netlist-from-python)) |
+| Interactive shell of the project | Python 3.12+, matplotlib for graphs | `python3 tools/kirimaspice_repl.py circuit.cir`, then `run` and `plot v(out)` |
+| Your own script | Python 3.12+ | `KirimaspiceSession().run_file(...)` and `result.series("v(out)")` ([User Manual](USER_MANUAL.md#run-a-netlist-from-python)) |
 | ngspice | ngspice | `load out.raw`, then `plot v(out)` |
 | A spreadsheet | — | the CSV file of the next answer; the AC result is a CSV file already |
 
@@ -733,9 +734,29 @@ way, `10MHz` is 10 mHz, and `1A` is 10⁻¹⁸ because `A` is atto
 
 ### Why is the current of my supply negative?
 
-The current of a voltage source is positive when it flows into its `+`
-terminal through the source, as in SPICE. A supply delivering current
-therefore shows a negative current ([branch current](GLOSSARY.md#branch-current)).
+For a voltage source, positive [branch current](GLOSSARY.md#branch-current) enters the first terminal (`+`).
+A negative reading means current leaves that terminal. To check power, multiply the signed voltage
+(first terminal relative to the second) by the signed current. Positive power means the source
+absorbs energy. Negative power means it supplies energy.
+
+Connect each source to its own 1 kΩ resistor and run `.op`.
+
+```spice
+Two supplies with resistive loads
+V1 pos 0 5
+R1 pos 0 1k
+V2 neg 0 -5
+R2 neg 0 1k
+.op
+.end
+```
+
+| Source | Voltage | Reported current | Power absorbed (`V × I`) |
+| --- | ---: | ---: | ---: |
+| `V1` | +5 V | −5 mA | −25 mW |
+| `V2` | −5 V | +5 mA | −25 mW |
+
+Each source supplies 25 mW, which its resistor dissipates.
 
 ### Why does my supply not appear in the AC result?
 
@@ -880,13 +901,32 @@ pseudo-transient by itself when it reports the failure:
 
 ![Newton's method comes first. If it fails, Gmin stepping, source stepping, Gmin stepping by decades and a pseudo-transient follow; the first that converges gives the operating point, and if none does the program exits with code 1.](figures/op-fallback.svg)
 
-Read the last error line first. It tells the two cases apart:
+Look **above** the final `DC analysis failed to converge` line for a more specific diagnostic.
+A singular matrix means the equations do not determine a unique solution. The message names an
+unknown involved in the failed factorization.
 
-| Message | Cause | What to do |
-| --- | --- | --- |
-| `singular matrix: check V(x)` | `x`, or a group of nodes with it, has no DC path to ground, such as a node between two capacitors | Add a large resistor to ground, for example 1 GΩ. `.AC` of a linear circuit needs none |
-| `singular matrix: check I(V2)` | `V2` is in a loop of voltage sources | Put a small resistor in the loop |
-| Only `DC analysis failed to converge` | Newton's method does not settle | The list below |
+| Message | What to check first |
+| --- | --- |
+| `singular matrix: check V(x)` | Trace the DC path from `x` to ground with capacitors open. If there is a path, check controlled sources and their signs. |
+| `singular matrix: check I(V2)` | Look for a loop of ideal voltage sources. Check the specified voltages and whether a real series resistance is missing. |
+| Only `DC analysis failed to converge` | Check the Newton iteration warnings as described below. |
+
+<a id="singular-example"></a>
+
+For example, the following circuit has a resistor to ground and still reports `singular matrix: check V(x)`.
+
+```spice
+Admittance cancellation
+R1 x 0 1k
+G1 x 0 x 0 -1m
+I1 0 x 1m
+.op
+.end
+```
+
+The [controlled current source](REFERENCE_MANUAL.md#sources) contributes −1 mS, canceling the +1 mS of `R1`.
+The node equation becomes `0 S × V(x) = 1 mA`. No voltage satisfies it. Check the sign of `G1`.
+Changing `-1m` to `1m` gives a total of 2 mS and `V(x) = 0.5 V`.
 
 When it does not settle, start at the nodes that the first warning names,
 those whose voltage still moved most:
@@ -1025,6 +1065,7 @@ kirimaspice --raw-out periodic.raw examples/periodic_rc.sp
 
 The [example](../examples/periodic_rc.sp) uses a 100 µs period and a 1 µs step. Its **101 points** include
 both endpoints. `v(out)` is about 0.487509 V at both ends and 0.512491 V at 50 µs.
+Compare the [first and steady periods](PERIODIC_ANALYSIS.md#first-period) of the same circuit.
 The [residual ratio](GLOSSARY.md#residual-ratio) checks repeatability. Halve the step to check accuracy.
 Use a fresh output name and check the exit code before reading the file. A failed run can leave an older file in place.
 

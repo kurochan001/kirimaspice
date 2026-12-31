@@ -31,11 +31,11 @@ where a rule below exists only to avoid one of those problems.
 
 ## Build
 
-You need CMake 3.30 or later, a compiler with C++26 mode (the default), Ninja, Python 3.12 or later and the
-development files of SuiteSparse (KLU 2.3.2 or later, the version in
-SuiteSparse 7.6.1), and Git. During the first configure, CMake downloads a pinned Boost
-archive and fetches fixed Git revisions for the remaining dependencies,
-so that step needs a network connection.
+These commands target `main`. For the v0.0.6 release, see the [build requirements by version](../README.md#building).
+The default C++26 build needs CMake 3.30 or later, a compiler with C++26 support, Ninja, Git and
+the SuiteSparse development files (KLU 2.3.2 or later, available in SuiteSparse 7.6.1).
+The tests are enabled by default and require Python 3.12 or later.
+The first configure needs network access to fetch the pinned dependencies.
 
 On Ubuntu 24.04, select GCC 14. If the system CMake predates 3.30, use a virtual
 environment as shown below. Install ngspice to run the full test suite.
@@ -955,7 +955,7 @@ that need more than a line, and the
 | `unknown directive ... is ignored` (warning) | The program has no such directive | [Directives](REFERENCE_MANUAL.md#directives) |
 | `.OPTIONS ... is not supported and is ignored` (warning) | A flag of another simulator that would change the computation | [Flags of other simulators](REFERENCE_MANUAL.md#flags-of-other-simulators) |
 | `Unknown .OPTION parameter` (warning) | A misspelled or unsupported option; the run goes on without it | [Options](REFERENCE_MANUAL.md#options) |
-| `singular matrix: check ...` | A node without a DC path, or a loop of voltage sources | [Below](#singular-matrix-check-vnode-or-check-isource) |
+| `singular matrix: check ...` | The circuit equations have no unique solution | [Below](#singular-matrix-check-vnode-or-check-isource) |
 | `Newton iteration limit (ITL4=...) reached` | A step of the transient did not converge | [FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
 | `trying Gmin stepping` (warning) | Newton's method alone failed; the program goes on by itself | Nothing, when the run ends with exit code 0 |
 | `unsupported device in pole-zero analysis` | `.PZ` cannot linearize that device | [What each device model includes](REFERENCE_MANUAL.md#what-each-device-model-includes) |
@@ -977,12 +977,11 @@ in the [Reference Manual](REFERENCE_MANUAL.md#sources).
 
 ### `singular matrix: check V(<node>)` or `check I(<source>)`
 
-The message ends with the unknown where the solver found the matrix
-singular. At `V(<node>)`, that node, or a group of nodes it belongs to,
-has no DC path to ground; at `I(<source>)`, that voltage source is in a
-loop of voltage sources (also `E` and `H` sources and voltage-form `B`
-sources). The node or source named is one of those involved, not always
-the one to change.
+The message names the unknown where factorization failed. For `V(<node>)`, first check
+whether the node or its connected group has a DC path to ground. For `I(<source>)`, look for a
+loop of ideal voltage sources, including `E`, `H` and voltage-form `B` sources.
+A controlled source can also cancel a conductance. See the [worked example](FAQ.md#singular-example)
+before adding a resistor.
 
 `.AC` of a circuit with linear elements only goes on after this message,
 with a warning: the small signal of a linear circuit is the same at any

@@ -14,7 +14,7 @@ Each figure is written twice, with English and with Japanese text:
                    documents-map, transistor-layout, substrate-network,
                    local-ci
   from runs        rc-step-response, diode-iv, source-waveforms, random-sources,
-                   four-analyses, cmos-inverter, rlc-step, rc-step-param,
+                   four-analyses, cmos-inverter, rlc-step, rc-step-param, periodic-rc,
                    square-fourier, rc-noise, tline-reflection, measure-anatomy,
                    monte-carlo, bandgap, bjt-distortion, channel-delay,
                    buck-converter and gm-over-id
@@ -793,6 +793,52 @@ def rlc_step(out, ja, program, facts):
                      f"{math.pi / wd * 1e6:.2f} us), largest difference from the exact solution {worst:.2e} V")
 
 
+def periodic_rc(out, ja, program, facts):
+    """Same source phase, integration method and step, different initial states."""
+    def t(en, jp):
+        return jp if ja else en
+
+    pss, _ = deck(program, "periodic_rc")
+    tran, _ = deck(program, "periodic_rc", lambda text: text.replace(
+        ".pss {period} {step}", ".options method=euler\n.tran {step} {period}"))
+    s = Svg(880, 368, t("First and steady periods of the same RC circuit", "同じ RC 回路の最初の 1 周期と定常状態の 1 周期"),
+            t("The capacitor charges for 50 µs and discharges for 50 µs. The first cycle ends above its starting "
+              "voltage. In periodic steady state the two endpoints agree within tolerance. Both axes span 60 mV.",
+              "50 µs ずつ充放電する。最初の周期は終点の電圧が始点より高い。定常状態では両端の電圧が許容差内で一致する。"
+              "縦軸の幅はどちらも 60 mV。"))
+    s.line(440, 18, 440, 346, stroke=GRID)
+    panels = [
+        (72, tran["Transient Analysis"], 0, C_BE, False, t(".TRAN   First period", ".TRAN   最初の 1 周期")),
+        (512, pss["Periodic Steady-State Analysis"], 460, ACCENT, True, t(".PSS   Steady state", ".PSS   定常状態の 1 周期")),
+    ]
+    for x, rows, base, color, steady, title in panels:
+        points = columns(rows, "time", "v(out)", 1e6, 1e3)
+        start, peak, end = points[0], max(points, key=lambda pt: pt[1]), points[-1]
+        s.text(x, 31, title, size=17, fill=color, weight="bold")
+        p = Plot(s, x, 83, 332, 196, (0, 100), (base, base + 60))
+        for left, label, fill in [(0, "V(in) = 1 V", BLUE_FILL), (50, "V(in) = 0 V", GREY_FILL)]:
+            s.rect(p.X(left), 47, 166, 26, fill=fill)
+            s.text(p.X(left + 25), 65, label, anchor="middle")
+        p.frame([(v, str(v)) for v in [0, 25, 50, 75, 100]],
+                [(v, str(v)) for v in range(base, base + 61, 20)], t("Time [µs]", "時刻 [µs]"), "V(out) [mV]")
+        s.line(p.X(50), p.Y(peak[1]), p.X(50), p.Y(base), stroke=RULE, dash="4 4")
+        s.line(x, p.Y(end[1]), x + p.w, p.Y(end[1]), stroke=color, dash="5 4")
+        p.curve(points, color, width=2.6)
+        p.dots([start, peak, end], color, r=4.5)
+        for (time, voltage), offset, dy, anchor in [
+                (start, 9 if steady else 37, 18 if steady else -9, "start"), (peak, 0, -11, "middle"), (end, -5, 18, "end")]:
+            s.text(p.X(time) + offset, p.Y(voltage) + dy, f"{voltage:.2f}", anchor=anchor,
+                   fill=color, size=14, weight="bold")
+        delta = end[1] - start[1]
+        label = (t("Endpoints agree within tolerance", "両端の電圧は許容差内で一致") if steady else
+                 t(f"Net change   +{delta:.2f} mV", f"1 周期で {delta:.2f} mV 上昇"))
+        s.text(p.X(50), 349, label, anchor="middle", size=14, fill=color, weight="bold")
+        if not ja:
+            values = ", ".join(f"{v:g} mV at {time:g} µs" for time, v in (start, peak, end))
+            facts.append(f"periodic_rc {title}: {values}")
+    save(s, out, "periodic-rc", ja)
+
+
 def rc_step_param(out, ja, program, facts):
     t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
     text = (ROOT / "examples" / "rc_step_param.sp").read_text(encoding="utf-8")
@@ -1299,9 +1345,9 @@ def main() -> int:
     diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, transistor_layout, substrate_network,
                 local_ci]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms, random_sources]
-    examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, square_fourier, rc_noise,
-                                          tline_reflection, measure_anatomy, monte_carlo, bandgap, bjt_distortion, channel_delay,
-                                          buck_converter, gm_over_id]
+    examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, periodic_rc,
+                                          square_fourier, rc_noise, tline_reflection, measure_anatomy, monte_carlo,
+                                          bandgap, bjt_distortion, channel_delay, buck_converter, gm_over_id]
     if plots and not args.kirimaspice.exists():
         print(f"guide_figures: {args.kirimaspice} not found; build it, give --kirimaspice, or pass --skip-runs",
               file=sys.stderr)

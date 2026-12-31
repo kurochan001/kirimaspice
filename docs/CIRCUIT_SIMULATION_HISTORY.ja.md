@@ -103,10 +103,14 @@ build/kirimaspice --set METHOD=trap --raw-out trap.raw examples/rc_discharge.sp
 build/kirimaspice --set METHOD=gear2 --raw-out gear2.raw examples/rc_discharge.sp
 ```
 
-1 ms 後の解析解は $e^{-1}$ V、約 0.367879 V です。kirimaspice 0.0.6（`957ba07a`、macOS arm64、GCC 16.2.0）で
-刻み 10 µs のとき、台形則は 0.367895 V、Gear 2 は 0.367913 V でした。
-各コマンドに `--set TSTEP=5u` を加えて刻みを半分にすると、それぞれ 0.367883 V と 0.367888 V になりました。
-この回路は時定数が一つなので、解析解と比べて時間離散化の誤差を観察できます。
+1 ms 後の解析解は $e^{-1}$ V、約 0.367879 V です。各コマンドに `--set TSTEP=5u` を加えると刻みを半分にできます。
+表は最後の電圧と、丸める前の解析解との差の絶対値です（kirimaspice `957ba07a`、macOS arm64、GCC 16.2.0）。
+刻みを半分にすると、どちらの誤差も約 4 分の 1 になります。
+
+| 刻み | 台形則 | 絶対誤差 | Gear 2 | 絶対誤差 |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 µs | 0.367895 V | 15.24 µV | 0.367913 V | 33.82 µV |
+| 5 µs | 0.367883 V | 3.82 µV | 0.367888 V | 8.44 µV |
 
 では、時定数が大きく異なる回路ではどうでしょう。時定数 $\tau$ が刻み $h$ よりずっと短い成分は、実際には 1 ステップの間にほぼ消えます。
 台形則でこの成分に掛かる倍率 $(2\tau-h)/(2\tau+h)$ は $-1$ に近づくため、符号を交互に変えながら数値的な振動が残ります。
@@ -161,7 +165,7 @@ Kundert は Cadence で標準的な SPICE の数値解法を選び直し、新�
 実際の解析目的から読み進めるには、[1999 年の RF シミュレーション解説][rf]が役立ちます。
 
 kirimaspice で上の条件を観察できるのは、周期が既知の駆動回路に対する [`.PSS`](PERIODIC_ANALYSIS.ja.md) です。
-[RC 回路](../examples/periodic_rc.sp)で 1 周期の両端を比較すると、電源投入直後からの波形を追う問題と、
+[RC 回路](../examples/periodic_rc.sp)で[最初の周期と定常状態の周期を図で比べる](PERIODIC_ANALYSIS.ja.md#first-period)と、電源投入直後からの波形を追う問題と、
 繰り返す状態を求める問題の違いが分かります。ここで確認するのは、RF 解析の基礎になる周期条件です。
 
 <a id="industry"></a>

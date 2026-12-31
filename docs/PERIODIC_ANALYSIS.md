@@ -31,12 +31,32 @@ the exit code before reading the file. Invalid input or unsupported circuits
 return 2. Integration failure or an exhausted correction limit returns 1.
 Failure writes no waveform and an older file may still be present.
 
+<a id="first-period"></a>
+
 ## A square wave and a capacitor
 
 The source switches between 0 and 1 V every 50 µs. The time constant is 1 ms.
 The initial guess comes from an ordinary transient. Shooting adjusts the initial
 state until a full period reproduces it. The solver then checks one more period
 from the computed endpoint and returns that period, with both endpoints.
+
+![First and steady periods. The output goes from 0 to 46.37 mV on the first cycle. In steady state both endpoints are 487.51 mV.](figures/periodic-rc.svg)
+
+Both plots use backward Euler with a 1 µs step (`7c84adfe`, macOS arm64, GCC 16.2.0).
+The vertical axes span 60 mV each, with different origins.
+The dashed horizontal line marks the final voltage. On the left the capacitor still holds extra charge
+at the end of the first cycle. On the right it returns to its starting voltage within tolerance.
+In `.PSS`, time zero marks the source phase of the verified period.
+
+To reproduce the left plot, replace the `.pss` line in a copy of the [example](../examples/periodic_rc.sp)
+with the following two lines and run that copy with a different raw output name.
+
+```spice
+.options method=euler
+.tran {step} {period}
+```
+
+### Run the periodic analysis from C++
 
 ```cpp
 #include "kirimaspice/parser/netlist_parser.hpp"

@@ -63,7 +63,8 @@ push は別の操作であり、明示的な依頼が必要です。
   `e8cc364`、Ubuntu 24.04 の CMake 3.31.6、GCC 13.3.0 と clang 18.1.3）で、同じ形式を書く
   ことを確認した。両ジョブとも 1270 件合格・失敗 6 件（すべて既知）・スキップ 3 件・無効 1 件で、
   `did not run` はなし。3 件目のスキップは `BSIM4ComprehensiveTest.NgspiceComparison` で、
-  ngspice がなければ自分をスキップする。CI は ngspice を入れず、Nightly は入れる。
+  ngspice がなければ自分をスキップする。当時は Nightly だけが ngspice を入れていた。現在は
+  [通常の CI](../.github/workflows/ci.yml) でも入れている。
 - [x] 比較テスト 20 件を復旧する。`ebde192`、`810c728`、`5097fa0` で実施。テストは `validation/` を
   読み、Linux（x86-64）の clang 20.1.8 と GCC 15.2.0 で 20 件すべてが合格し、CI run 44613253295
   では GCC 13.3.0 と clang 18.1.3 でも 20 件すべてが合格した。ほかの環境は未確認。

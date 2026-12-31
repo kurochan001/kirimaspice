@@ -565,8 +565,7 @@ V1 in 0 12 Rser=0.1
 - `DISTOF1` と `DISTOF2` は、[`.DISTO`](#小信号のひずみ) の入力になる電源に書きます。`DISTOF1` が 1 つ目の音、
   `DISTOF2` が 2 つ目の音で、振幅と位相の書き方は `AC` と同じです。ほかの解析では使いません。
 - 電圧源と、`E`、`H`、電圧の形の `B` 電源の電流は、表示でもファイルでも、`+` 端子から電源の中を通る
-  向きを正とします。そのため、電流を供給している電源の電流は負です。`F` と `H` は、この電流を制御に
-  使います。
+  向きを正とします。`F` と `H` はこの符号付きの電流を制御に使います。[電流の向きと電力](FAQ.ja.md#電源の電流が負になるのはなぜですか)も参照してください。
 - `F` と `H` が名前で指す電圧源は、ネットリストの後のほうにあっても構いません。
 
 #### ファイルから読む折れ線
@@ -3024,7 +3023,7 @@ PCM で、ノード（グラウンドを除く）ごとに 1 チャンネルで�
 | CMake のオプション | 既定値 | 効果 |
 | --- | --- | --- |
 | `CMAKE_CXX_STANDARD` | 26 | 26（CMake 3.30 以上）または 23（CMake 3.25 以上）。ほかの値はエラー |
-| `BUILD_TESTS` | ON | テストをビルドする |
+| `BUILD_TESTS` | ON | テストをビルドする。`main` では構成時に Python 3.12 以上があることを確認する |
 | `BUILD_BENCHMARKS` | OFF | ベンチマークをビルドする |
 | `ENABLE_COVERAGE` | OFF | `--coverage` を付ける（GCC と Clang） |
 | `SANITIZE_ADDRESS` | OFF | AddressSanitizer 付きでビルドする（GCC と Clang） |
@@ -3034,9 +3033,9 @@ PCM で、ノード（グラウンドを除く）ごとに 1 チャンネルで�
 | `KIRIMASPICE_SOLVER` | `KLU` | 既定のバックエンドの名前 |
 
 `cmake --install build` は、プログラム `kirimaspice` だけを、プレフィックスの下の `bin/` にインストールします
-（CTest のテスト `install_program_only` が確かめます）。C++ ライブラリとそのヘッダはインストールしません。ヘッダは
-fmt、spdlog、Boost、KLU、OpenMP を必要としますが、それらは一緒にはインストールされず、ライブラリを
-表すパッケージの設定もまだないためです。
+（CTest の `install_program_only` で確認）。C++ ライブラリ、そのヘッダと依存ライブラリはインストールされません。
+C++ ライブラリ用のパッケージ設定もまだありません。OpenMP は任意で、[CMake](../CMakeLists.txt) が見つけた場合に
+`kirimaspice_lib` にリンクします。
 
 ビルドは `kirimaspice_c` も作ります。ライブラリの過渡解析のセッションの C のインターフェースを持つ共有ライブラリで、
 混合信号のホストがこれを動かします（[MIXED_SIGNAL.ja.md](MIXED_SIGNAL.ja.md)）。

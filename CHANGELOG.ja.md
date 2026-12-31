@@ -4,6 +4,7 @@
 
 ## 未リリース
 
+- テストのビルドには Python 3.12 以上が必要になりました。テストを省くには `-DBUILD_TESTS=OFF` を指定します。
 - 既定を C++26 に変更しました。[ビルド手順](README.ja.md#ビルド)と[両規格の比較方法](docs/DEVELOPMENT.ja.md#compare-standards)を更新しました。
   C++23 は `-DCMAKE_CXX_STANDARD=23` で選べます。デバイスのエラーに出る温度は両規格で小数点以下 6 桁に統一しました。
 - [#11](https://github.com/kurochan001/kirimaspice/issues/11)　Git 履歴検査のテストを呼び出し元のリポジトリから分離しました。

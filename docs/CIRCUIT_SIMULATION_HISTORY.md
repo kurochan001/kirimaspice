@@ -115,10 +115,14 @@ build/kirimaspice --set METHOD=trap --raw-out trap.raw examples/rc_discharge.sp
 build/kirimaspice --set METHOD=gear2 --raw-out gear2.raw examples/rc_discharge.sp
 ```
 
-At 1 ms the exact value is $e^{-1}$ V, about 0.367879 V. For a 10 µs step in kirimaspice 0.0.6
-(`957ba07a`, macOS arm64, GCC 16.2.0), the trapezoidal result was 0.367895 V and Gear 2 gave 0.367913 V.
-Adding `--set TSTEP=5u` to each command halved the step and gave 0.367883 V and 0.367888 V respectively.
-This single-time-constant example isolates time discretization error in a circuit with a known solution.
+At 1 ms the exact voltage is $e^{-1}$ V, about 0.367879 V. Add `--set TSTEP=5u` to each command to halve
+the step. The table shows the final voltage and its absolute error against the unrounded solution
+(kirimaspice `957ba07a`, macOS arm64, GCC 16.2.0). Each error is about a quarter of its previous value.
+
+| Step | Trapezoidal | Absolute error | Gear 2 | Absolute error |
+| ---: | ---: | ---: | ---: | ---: |
+| 10 µs | 0.367895 V | 15.24 µV | 0.367913 V | 33.82 µV |
+| 5 µs | 0.367883 V | 3.82 µV | 0.367888 V | 8.44 µV |
 
 What changes when the circuit has widely separated time constants? A component with time constant $\tau$
 much shorter than the step $h$ should almost disappear in one step. The trapezoidal multiplier
@@ -177,7 +181,7 @@ steady-state problems. [Kundert’s lecture notes][rftalk] date the release of S
 His [1999 tutorial on RF simulation][rf] organizes the analyses by the questions a designer can ask.
 
 Try [`.PSS` in kirimaspice](PERIODIC_ANALYSIS.md) on a driven circuit of known period.
-Compare the two ends of one period in the [RC example](../examples/periodic_rc.sp).
+Compare the [first and steady periods](PERIODIC_ANALYSIS.md#first-period) of the [RC example](../examples/periodic_rc.sp).
 This illustrates the distinction between following power-up and finding a repeating state.
 The example covers this one periodicity condition within the wider field of RF analysis.
 

@@ -43,7 +43,7 @@ python3 tools/local_ci.py        # ビルド、テスト、check_banned、check_
 ```
 
 - SuiteSparse（KLU）はシステムのものを使います（Ubuntu なら `libsuitesparse-dev`）。
-  別の場所にある場合は `-DCMAKE_PREFIX_PATH=<prefix>` を渡します。テストには Python 3 が要ります。
+  別の場所にある場合は `-DCMAKE_PREFIX_PATH=<prefix>` を渡します。テストには Python 3.12 以上が要ります。
 - ビルドディレクトリはどこに置いてもかまいません。テストはデータをソースのツリーから読み、
   そのビルドのプログラムを動かします。`tools/local_ci.py` は `build/` でビルドします。
 - 今失敗するテストは `tests/known_failures.txt` に並べてあります。`tools/local_ci.py` は、

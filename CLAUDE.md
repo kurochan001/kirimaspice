@@ -48,7 +48,7 @@ python3 tools/local_ci.py        # build, tests, check_banned and check_spdx, wi
 
 - SuiteSparse (KLU) comes from the system, for example `libsuitesparse-dev`
   on Ubuntu; pass `-DCMAKE_PREFIX_PATH=<prefix>` for another installation.
-  Python 3 is needed for the tests.
+  The tests require Python 3.12 or later.
 - The build directory may be anywhere: tests read their data from the
   source tree and run the program of the build. `tools/local_ci.py`
   builds in `build/`.

@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="368" viewBox="0 0 880 368" role="img" aria-labelledby="title desc">
+  <title id="title">First and steady periods of the same RC circuit</title>
+  <desc id="desc">The capacitor charges for 50 µs and discharges for 50 µs. The first cycle ends above its starting voltage. In periodic steady state the two endpoints agree within tolerance. Both axes span 60 mV.</desc>
+  <rect width="880" height="368" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <line x1="440" y1="18" x2="440" y2="346" stroke="#dde4e8" stroke-width="1"/>
+    <text x="72" y="31" font-size="17" fill="#1b64be" font-weight="bold">.TRAN   First period</text>
+    <rect x="72" y="47" width="166" height="26" fill="#eff6fa"/>
+    <text x="155" y="65" text-anchor="middle">V(in) = 1 V</text>
+    <rect x="238" y="47" width="166" height="26" fill="#f3f6f8"/>
+    <text x="321" y="65" text-anchor="middle">V(in) = 0 V</text>
+    <line x1="72" y1="279" x2="404" y2="279" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="213.67" x2="404" y2="213.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="148.33" x2="404" y2="148.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="83" x2="404" y2="83" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="72" y1="83" x2="72" y2="279" stroke="#233848" stroke-width="1"/>
+    <line x1="72" y1="279" x2="404" y2="279" stroke="#233848" stroke-width="1"/>
+    <line x1="72" y1="279" x2="72" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="72" y="297" font-size="12" text-anchor="middle" fill="#52616c">0</text>
+    <line x1="155" y1="279" x2="155" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="155" y="297" font-size="12" text-anchor="middle" fill="#52616c">25</text>
+    <line x1="238" y1="279" x2="238" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="238" y="297" font-size="12" text-anchor="middle" fill="#52616c">50</text>
+    <line x1="321" y1="279" x2="321" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="321" y="297" font-size="12" text-anchor="middle" fill="#52616c">75</text>
+    <line x1="404" y1="279" x2="404" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="404" y="297" font-size="12" text-anchor="middle" fill="#52616c">100</text>
+    <line x1="68" y1="279" x2="72" y2="279" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="283" font-size="12" text-anchor="end" fill="#52616c">0</text>
+    <line x1="68" y1="213.67" x2="72" y2="213.67" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="217.67" font-size="12" text-anchor="end" fill="#52616c">20</text>
+    <line x1="68" y1="148.33" x2="72" y2="148.33" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="152.33" font-size="12" text-anchor="end" fill="#52616c">40</text>
+    <line x1="68" y1="83" x2="72" y2="83" stroke="#233848" stroke-width="1"/>
+    <text x="64" y="87" font-size="12" text-anchor="end" fill="#52616c">60</text>
+    <text x="238" y="317" text-anchor="middle">Time [µs]</text>
+    <text x="22" y="181" text-anchor="middle" transform="rotate(-90 22 181)">V(out) [mV]</text>
+    <line x1="238" y1="119.76" x2="238" y2="279" stroke="#8c969d" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="72" y1="127.52" x2="404" y2="127.52" stroke="#1b64be" stroke-width="1" stroke-dasharray="5 4"/>
+    <path d="M72 279 L75.32 275.74 L78.64 272.48 L81.96 269.22 L85.28 265.97 L88.6 262.72 L91.92 259.47 L95.24 256.22 L98.56 252.98 L101.88 249.75 L105.2 246.51 L108.52 243.28 L111.84 240.05 L115.16 236.83 L118.48 233.61 L121.8 230.39 L125.12 227.17 L128.44 223.96 L131.76 220.75 L135.08 217.55 L138.4 214.35 L141.72 211.15 L145.04 207.95 L148.36 204.76 L151.68 201.57 L155 198.39 L158.32 195.2 L161.64 192.02 L164.96 188.85 L168.28 185.67 L171.6 182.5 L174.92 179.34 L178.24 176.17 L181.56 173.01 L184.88 169.85 L188.2 166.7 L191.52 163.55 L194.84 160.4 L198.16 157.26 L201.48 154.11 L204.8 150.97 L208.12 147.84 L211.44 144.71 L214.76 141.58 L218.08 138.45 L221.4 135.33 L224.72 132.21 L228.04 129.09 L231.36 125.98 L234.68 122.87 L238 119.76 L241.32 119.92 L244.64 120.08 L247.96 120.24 L251.28 120.4 L254.6 120.55 L257.92 120.71 L261.24 120.87 L264.56 121.03 L267.88 121.19 L271.2 121.34 L274.52 121.5 L277.84 121.66 L281.16 121.82 L284.48 121.97 L287.8 122.13 L291.12 122.29 L294.44 122.44 L297.76 122.6 L301.08 122.76 L304.4 122.91 L307.72 123.07 L311.04 123.22 L314.36 123.38 L317.68 123.53 L321 123.69 L324.32 123.85 L327.64 124 L330.96 124.16 L334.28 124.31 L337.6 124.46 L340.92 124.62 L344.24 124.77 L347.56 124.93 L350.88 125.08 L354.2 125.23 L357.52 125.39 L360.84 125.54 L364.16 125.7 L367.48 125.85 L370.8 126 L374.12 126.15 L377.44 126.31 L380.76 126.46 L384.08 126.61 L387.4 126.76 L390.72 126.92 L394.04 127.07 L397.36 127.22 L400.68 127.37 L404 127.52" fill="none" stroke="#1b64be" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="72" cy="279" r="4.5" fill="#1b64be" stroke="#fff" stroke-width="2"/>
+    <circle cx="238" cy="119.76" r="4.5" fill="#1b64be" stroke="#fff" stroke-width="2"/>
+    <circle cx="404" cy="127.52" r="4.5" fill="#1b64be" stroke="#fff" stroke-width="2"/>
+    <text x="109" y="270" font-size="14" fill="#1b64be" font-weight="bold">0.00</text>
+    <text x="238" y="108.76" font-size="14" text-anchor="middle" fill="#1b64be" font-weight="bold">48.75</text>
+    <text x="399" y="145.52" font-size="14" text-anchor="end" fill="#1b64be" font-weight="bold">46.37</text>
+    <text x="238" y="349" font-size="14" text-anchor="middle" fill="#1b64be" font-weight="bold">Net change   +46.37 mV</text>
+    <text x="512" y="31" font-size="17" fill="#126757" font-weight="bold">.PSS   Steady state</text>
+    <rect x="512" y="47" width="166" height="26" fill="#eff6fa"/>
+    <text x="595" y="65" text-anchor="middle">V(in) = 1 V</text>
+    <rect x="678" y="47" width="166" height="26" fill="#f3f6f8"/>
+    <text x="761" y="65" text-anchor="middle">V(in) = 0 V</text>
+    <line x1="512" y1="279" x2="844" y2="279" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="512" y1="213.67" x2="844" y2="213.67" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="512" y1="148.33" x2="844" y2="148.33" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="512" y1="83" x2="844" y2="83" stroke="#dde4e8" stroke-width="1"/>
+    <line x1="512" y1="83" x2="512" y2="279" stroke="#233848" stroke-width="1"/>
+    <line x1="512" y1="279" x2="844" y2="279" stroke="#233848" stroke-width="1"/>
+    <line x1="512" y1="279" x2="512" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="512" y="297" font-size="12" text-anchor="middle" fill="#52616c">0</text>
+    <line x1="595" y1="279" x2="595" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="595" y="297" font-size="12" text-anchor="middle" fill="#52616c">25</text>
+    <line x1="678" y1="279" x2="678" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="678" y="297" font-size="12" text-anchor="middle" fill="#52616c">50</text>
+    <line x1="761" y1="279" x2="761" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="761" y="297" font-size="12" text-anchor="middle" fill="#52616c">75</text>
+    <line x1="844" y1="279" x2="844" y2="283" stroke="#233848" stroke-width="1"/>
+    <text x="844" y="297" font-size="12" text-anchor="middle" fill="#52616c">100</text>
+    <line x1="508" y1="279" x2="512" y2="279" stroke="#233848" stroke-width="1"/>
+    <text x="504" y="283" font-size="12" text-anchor="end" fill="#52616c">460</text>
+    <line x1="508" y1="213.67" x2="512" y2="213.67" stroke="#233848" stroke-width="1"/>
+    <text x="504" y="217.67" font-size="12" text-anchor="end" fill="#52616c">480</text>
+    <line x1="508" y1="148.33" x2="512" y2="148.33" stroke="#233848" stroke-width="1"/>
+    <text x="504" y="152.33" font-size="12" text-anchor="end" fill="#52616c">500</text>
+    <line x1="508" y1="83" x2="512" y2="83" stroke="#233848" stroke-width="1"/>
+    <text x="504" y="87" font-size="12" text-anchor="end" fill="#52616c">520</text>
+    <text x="678" y="317" text-anchor="middle">Time [µs]</text>
+    <text x="462" y="181" text-anchor="middle" transform="rotate(-90 462 181)">V(out) [mV]</text>
+    <line x1="678" y1="107.53" x2="678" y2="279" stroke="#8c969d" stroke-width="1" stroke-dasharray="4 4"/>
+    <line x1="512" y1="189.14" x2="844" y2="189.14" stroke="#126757" stroke-width="1" stroke-dasharray="5 4"/>
+    <path d="M512 189.14 L515.32 187.47 L518.64 185.79 L521.96 184.13 L525.28 182.46 L528.6 180.79 L531.92 179.13 L535.24 177.47 L538.56 175.8 L541.88 174.15 L545.2 172.49 L548.52 170.83 L551.84 169.18 L555.16 167.53 L558.48 165.87 L561.8 164.23 L565.12 162.58 L568.44 160.93 L571.76 159.29 L575.08 157.65 L578.4 156 L581.72 154.36 L585.04 152.73 L588.36 151.09 L591.68 149.46 L595 147.82 L598.32 146.19 L601.64 144.56 L604.96 142.93 L608.28 141.31 L611.6 139.68 L614.92 138.06 L618.24 136.44 L621.56 134.82 L624.88 133.2 L628.2 131.58 L631.52 129.97 L634.84 128.36 L638.16 126.74 L641.48 125.13 L644.8 123.53 L648.12 121.92 L651.44 120.31 L654.76 118.71 L658.08 117.11 L661.4 115.51 L664.72 113.91 L668.04 112.31 L671.36 110.72 L674.68 109.12 L678 107.53 L681.32 109.2 L684.64 110.87 L687.96 112.54 L691.28 114.21 L694.6 115.87 L697.92 117.54 L701.24 119.2 L704.56 120.86 L707.88 122.52 L711.2 124.18 L714.52 125.83 L717.84 127.49 L721.16 129.14 L724.48 130.79 L727.8 132.44 L731.12 134.09 L734.44 135.73 L737.76 137.38 L741.08 139.02 L744.4 140.66 L747.72 142.3 L751.04 143.94 L754.36 145.58 L757.68 147.21 L761 148.84 L764.32 150.47 L767.64 152.1 L770.96 153.73 L774.28 155.36 L777.6 156.98 L780.92 158.61 L784.24 160.23 L787.56 161.85 L790.88 163.47 L794.2 165.08 L797.52 166.7 L800.84 168.31 L804.16 169.92 L807.48 171.53 L810.8 173.14 L814.12 174.75 L817.44 176.35 L820.76 177.96 L824.08 179.56 L827.4 181.16 L830.72 182.76 L834.04 184.36 L837.36 185.95 L840.68 187.55 L844 189.14" fill="none" stroke="#126757" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="512" cy="189.14" r="4.5" fill="#126757" stroke="#fff" stroke-width="2"/>
+    <circle cx="678" cy="107.53" r="4.5" fill="#126757" stroke="#fff" stroke-width="2"/>
+    <circle cx="844" cy="189.14" r="4.5" fill="#126757" stroke="#fff" stroke-width="2"/>
+    <text x="521" y="207.14" font-size="14" fill="#126757" font-weight="bold">487.51</text>
+    <text x="678" y="96.53" font-size="14" text-anchor="middle" fill="#126757" font-weight="bold">512.49</text>
+    <text x="839" y="207.14" font-size="14" text-anchor="end" fill="#126757" font-weight="bold">487.51</text>
+    <text x="678" y="349" font-size="14" text-anchor="middle" fill="#126757" font-weight="bold">Endpoints agree within tolerance</text>
+  </g>
+</svg>

@@ -82,8 +82,8 @@ action requiring an explicit request.
   expected. The totals were 1270 passed, 6 failed (all listed), 3 skipped,
   1 disabled, and no `did not run`. The third skip is
   `BSIM4ComprehensiveTest.NgspiceComparison`, which skips itself when
-  ngspice is not installed; the CI workflow does not install ngspice,
-  the Nightly does.
+  ngspice is not installed. At the time, only Nightly installed it. The
+  [regular CI jobs](../.github/workflows/ci.yml) now install ngspice too.
 - [x] Restore the 20 reference comparisons. Done in `ebde192`, `810c728`
   and `5097fa0`: the tests read `validation/`, all 20 pass on Linux
   (x86-64) with clang 20.1.8 and with GCC 15.2.0, and CI run 44613253295

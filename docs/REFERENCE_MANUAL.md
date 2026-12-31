@@ -657,8 +657,8 @@ V1 in 0 12 Rser=0.1
   at the second. No other analysis uses them.
 - The current of a voltage source, and of `E`, `H` and voltage-form `B`
   sources, as printed and written, is positive when it flows into the `+`
-  terminal through the source, so a source delivering current has a
-  negative current. `F` and `H` use that current as their control.
+  terminal. `F` and `H` use that signed current as their control. See
+  [current direction and power](FAQ.md#why-is-the-current-of-my-supply-negative).
 - `F` and `H` name a voltage source that may appear later in the netlist.
 
 #### Points from a file
@@ -3459,7 +3459,7 @@ and larger values are clipped. 8-bit samples are unsigned; 16-, 24- and
 | CMake option | Default | Effect |
 | --- | --- | --- |
 | `CMAKE_CXX_STANDARD` | 26 | 26 (CMake 3.30+) or 23 (CMake 3.25+). Other values are rejected |
-| `BUILD_TESTS` | ON | build the tests |
+| `BUILD_TESTS` | ON | Build the tests. On `main`, CMake checks for Python 3.12 or later at configure time. |
 | `BUILD_BENCHMARKS` | OFF | build the benchmarks |
 | `ENABLE_COVERAGE` | OFF | add `--coverage` (GCC and Clang) |
 | `SANITIZE_ADDRESS` | OFF | build with AddressSanitizer (GCC and Clang) |
@@ -3470,9 +3470,9 @@ and larger values are clipped. 8-bit samples are unsigned; 16-, 24- and
 
 `cmake --install build` installs the program `kirimaspice` alone, to
 `bin/` under the prefix (the CTest test `install_program_only` checks
-this). The C++ library and its headers require fmt,
-spdlog, Boost, KLU and OpenMP. The install omits these dependencies, the C++ library
-and its headers. No package configuration describes the C++ library yet.
+this). The install omits the C++ library, its headers and its dependencies.
+There is no C++ package configuration yet. [CMake](../CMakeLists.txt) links
+`kirimaspice_lib` to OpenMP only when it finds OpenMP.
 
 The build also makes `kirimaspice_c`, a shared library with the C
 interface of the library's transient session, which a mixed-signal host
