@@ -19,6 +19,10 @@ on:
 permissions:
   contents: read
 
+env:
+  CC: gcc-14
+  CXX: g++-14
+
 jobs:
   osdi:
     if: inputs.test == 'suite'
@@ -30,18 +34,18 @@ jobs:
       - name: Install build dependencies and ngspice
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3 libsuitesparse-dev ngspice
+          sudo apt-get install -y --no-install-recommends build-essential g++-14 cmake ninja-build python3 libsuitesparse-dev ngspice
       - name: Record platform and versions
         run: |
           git rev-parse HEAD
           uname -sm
           grep '^PRETTY_NAME=' /etc/os-release
-          g++ --version | head -n 1
+          "$CXX" --version | head -n 1
           cmake --version | head -n 1
           dpkg-query -W libsuitesparse-dev ngspice
       - name: Build and test the standalone OSDI module
         run: |
-          cmake -S modules/osdi -B "$RUNNER_TEMP/osdi" -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake -S modules/osdi -B "$RUNNER_TEMP/osdi" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_STANDARD=26
           cmake --build "$RUNNER_TEMP/osdi" --parallel 4
           ctest --test-dir "$RUNNER_TEMP/osdi" --no-tests=error --output-on-failure
       - name: Run the full suite with OSDI enabled
@@ -63,7 +67,7 @@ jobs:
       - name: Install build and runtime libraries
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build python3 libsuitesparse-dev \
+          sudo apt-get install -y --no-install-recommends build-essential g++-14 cmake ninja-build python3 libsuitesparse-dev \
             libllvm18 libreadline8t64 libxaw7 libxft2 libsndfile1 libsamplerate0
       - name: Verify downloads and compile BSIM-CMG 112.1.0
         working-directory: ${{ runner.temp }}
