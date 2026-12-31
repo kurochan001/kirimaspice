@@ -1,6 +1,6 @@
 # FAQ
 
-[日本語](FAQ.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
+[Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds. · [日本語](FAQ.ja.md)
 
 **Reviewed 2026-12-06** at `60c52d5`, and extended on 2026-12-20: the
 netlists, scripts and messages of the answers added then were run with

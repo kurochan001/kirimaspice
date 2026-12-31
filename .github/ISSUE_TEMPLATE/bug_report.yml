@@ -8,13 +8,6 @@ body:
   - type: markdown
     attributes:
       value: |
-        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
-
-        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
-        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
-        これらの製品の結果を期待値や実装判断の根拠にしないでください。
-        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
-
         **Exclude output and diagnostics from commercial simulators and other commercial programs used for comparison or verification.**
 
         This covers the issue, comments, discussions, attachments, screenshots, waveforms and links, including third-party results, anonymized excerpts and summaries.
@@ -22,21 +15,28 @@ body:
         Do not derive test expectations or implementation decisions from their results.
         Cite a clause or specification section and use your own words and minimal example. Omit standards text and figures, others' code and confidential information.
 
-        [投稿方針](https://github.com/kurochan001/kirimaspice/blob/main/AI_POLICY.ja.md#商用シミュレータと商用プログラム) · [Posting policy](https://github.com/kurochan001/kirimaspice/blob/main/AI_POLICY.md#commercial-simulators-and-other-commercial-programs)
+        **商用シミュレータや比較・検証用の商用プログラムの出力・診断は投稿しないでください。**
 
-        モデル仕様の節か解析解、自作のネットリストを示してください。論文やマニュアルの本文、ファウンドリのモデルパラメーターは含めないでください。
+        本文、コメント、議論、添付、画像、波形、外部リンクには、第三者の結果、匿名化した抜粋や要約も含めないでください。
+        報告のために実行、比較、リバースエンジニアリング、内部調査を行わず、他の人にも依頼しないでください。
+        これらの製品の結果を期待値や実装判断の根拠にしないでください。
+        規格や仕様の節番号と自作の最小例を使い、自分の言葉で説明してください。規格本文や図、他人のコード、非公開情報は転載しないでください。
+
+        [Posting policy](https://github.com/kurochan001/kirimaspice/blob/main/AI_POLICY.md#commercial-simulators-and-other-commercial-programs) · [投稿方針](https://github.com/kurochan001/kirimaspice/blob/main/AI_POLICY.ja.md#商用シミュレータと商用プログラム)
 
         Give a model clause or analytic solution and your own netlist. Omit text from papers and manuals and any foundry model parameters.
 
-        脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。 / Report vulnerabilities privately to maintainers.
+        モデル仕様の節か解析解、自作のネットリストを示してください。論文やマニュアルの本文、ファウンドリのモデルパラメーターは含めないでください。
+
+        Report vulnerabilities privately to maintainers. / 脆弱性は公開 Issue に書かず、非公開で保守者に報告してください。
 
         [Project guidance](https://github.com/kurochan001/kirimaspice/blob/main/docs/FAQ.md#may-i-include-commercial-simulator-output-in-an-issue) · [個別の投稿手順](https://github.com/kurochan001/kirimaspice/blob/main/docs/FAQ.ja.md#%E5%95%86%E7%94%A8%E3%82%B7%E3%83%9F%E3%83%A5%E3%83%AC%E3%83%BC%E3%82%BF%E3%81%AE%E5%87%BA%E5%8A%9B%E3%82%92-issue-%E3%81%AB%E8%BC%89%E3%81%9B%E3%81%A6%E3%82%88%E3%81%84%E3%81%A7%E3%81%99%E3%81%8B)
   - type: checkboxes
     id: posting-policy
     attributes:
-      label: "投稿前の確認 / Before posting"
+      label: "Before posting / 投稿前の確認"
       options:
-        - label: "商用製品の出力・診断を含めていません。コメント・添付にも含めません。 / I have excluded commercial output and diagnostics and will keep them out of comments and attachments."
+        - label: "I have excluded commercial output and diagnostics and will keep them out of comments and attachments. / 商用製品の出力・診断を含めていません。コメント・添付にも含めません。"
           required: true
   - type: textarea
     id: what-happened

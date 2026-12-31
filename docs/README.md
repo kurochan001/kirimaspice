@@ -1,6 +1,6 @@
 # kirimaspice Documentation Guide
 
-[日本語](README.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
+[Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds. · [日本語](README.ja.md)
 
 **Updated 2026-12-30.** Both [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) and development build `9743a7fc` support transient control and JSON results.
 [Retrying a failed step](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) requires the development build.
