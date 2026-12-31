@@ -2,6 +2,13 @@
 
 [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds. · [日本語](FAQ.ja.md)
 
+For a first run, try the [RC circuit](#rc-start) and check the result by hand.
+For a missing signal or an error message, start with the [short answers](#short-answers).
+Run commands that use `examples/` or `tools/` from the repository root.
+
+<details>
+<summary>When the examples were checked</summary>
+
 **Reviewed 2026-12-06** at `60c52d5`, and extended on 2026-12-20: the
 netlists, scripts and messages of the answers added then were run with
 v0.0.1 (`d7389e3`) on Ubuntu 24.04 (x86-64, GCC 13.3.0). The device
@@ -9,6 +16,10 @@ integration paths were checked in the code at `bbf12e0`. On 2026-12-26 the
 answers on `.control` blocks, sweeps, waveform files and speed were brought up to date,
 and the tables of time steps and methods were run again with v0.0.3. The answer on
 spectra was added on 2026-12-27 and run at `5f79260`.
+The RC walkthrough and the new output examples were checked on 2026-12-31 at `957ba07a` (v0.0.6).
+
+</details>
+
 These answers describe what
 kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 [Reference Manual](REFERENCE_MANUAL.md) give the details,
@@ -17,7 +28,9 @@ kirimaspice does today; the [User Manual](USER_MANUAL.md) and the
 
 - [Short answers](#short-answers)
 - [Build and install](#build-and-install)
+- [One RC circuit, two analyses](#rc-example)
 - [Start and inspect a run](#start-and-inspect-a-run)
+- [Files and automation](#files-automation)
 - [Netlists and compatibility](#netlists-and-compatibility)
 - [Results and accuracy](#results-and-accuracy)
 - [Co-simulation with a digital simulator](#co-simulation-with-a-digital-simulator)
@@ -31,6 +44,15 @@ whole answer.
 
 | What you see or want | In short | More |
 | --- | --- | --- |
+| A first result to check by hand | A 1 kΩ, 1 µF circuit reaches 0.5 V in about 0.693 ms | [Answer](#rc-start) |
+| Change one resistor and record its current | `--set R1=2k --probe 'i(R1)'` | [Answer](#rc-probe) |
+| Exit code 0 but a missing measurement | Check `measures` in the result JSON for `null` | [Answer](#rc-measure) |
+| Read complex AC data in Python | Choose the AC plot and use magnitude and phase | [Answer](#rc-ac) |
+| `-o waves.ssf` produces no waveform | Use `--raw-binary-out waves.raw` in v0.0.6 | [Answer](#file-choice) |
+| Find a line before running the circuit | `inspect --format=json` | [Answer](#inspect-json) |
+| Use a Verilog-A model | Compile externally and load a trusted OSDI library | [Answer](#verilog-a) |
+| One period after the startup transient | Use `.PSS` alone for supported driven circuits | [Answer](#pss-choice) |
+| Two plots from one `.NOISE` | Read the density and the total over the band separately | [Answer](#noise-plots) |
 | The first element is missing from the circuit | The first line is always the title | [Answer](#why-is-my-first-element-missing) |
 | `1M` gives a very small value | `M` is milli, `MEG` is mega | [Answer](#why-is-1m-one-milliohm) |
 | How do I add an end comment? | Write `; load`, `$ load` or `//load` after a space | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
@@ -97,6 +119,102 @@ copy of `_deps` and pass
 `-DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_BASE_DIR=<copy of _deps>`
 (checked with the configure step; SuiteSparse comes from the system).
 
+<a id="rc-example"></a>
+
+## One RC circuit, two analyses
+
+<a id="rc-start"></a>
+
+### How can I check the first run with a calculator?
+
+Save this as `check.cir` in an empty working directory. The commands assume `kirimaspice` is on your path.
+The same source supplies a 0 to 1 V step for the transient and a unit [AC input](GLOSSARY.md#ac-input) for the frequency sweep.
+
+```spice
+RC step and frequency response
+V1 in 0 DC 0 AC 1 PULSE(0 1 0 1n 1n 10m 20m)
+R1 in out 1k
+C1 out 0 1u
+.save v(out)
+.tran 10u 5m
+.measure tran half WHEN v(out)=0.5 RISE=1
+.ac dec 10 10 100k
+.end
+```
+
+```sh
+kirimaspice -o check --raw-out check.raw --result check.json check.cir
+```
+
+The [time constant](GLOSSARY.md#time-constant) is 1 kΩ × 1 µF = 1 ms. For an ideal step,
+`v(out) = 1 − exp(−t/RC)` in volts. Half the final voltage comes at `RC ln(2)`, about **0.693 ms**.
+The run gave `half = 0.000693202` in seconds. The source takes 1 ns to rise and the solver uses discrete time steps.
+
+| File | What to look for |
+| --- | --- |
+| `check.json` | The first rising crossing of 0.5 V in `measures` |
+| `check.raw` | Two [plots](GLOSSARY.md#plot) with `v(out)`, first against time and then against frequency |
+| `check_ac.csv` | The automatic AC table, including `v(in)` even though `.save` selects only `v(out)` |
+
+<a id="rc-probe"></a>
+
+### How do I change one value and save a current without editing the netlist?
+
+Run the [same circuit](#rc-start) with twice the resistance. Give the files new names so you can compare both runs.
+
+```sh
+kirimaspice -o slow --set R1=2k --probe 'i(R1)' --raw-out slow.raw --result slow.json check.cir
+```
+
+`half` increases to about **1.386 ms**. Both plots in `slow.raw` contain `v(out)` and `i(r1)`.
+Quote the [probe](GLOSSARY.md#probe) so the shell passes the parentheses through.
+`--set` accepts a resistor, a constant source or a [supported setting](REFERENCE_MANUAL.md#other-values-than-in-the-netlist).
+Here `V1` has a waveform, so `--set V1=2` would fail. To try several values in one invocation, use [`.STEP PARAM`](#component-variation).
+
+<a id="rc-measure"></a>
+
+### Why can a measurement fail with exit code 0?
+
+The solver can finish even if the waveform never crosses the threshold. Try the [RC example](#rc-start) with 10 kΩ.
+
+```sh
+kirimaspice -o late --set R1=10k --result late.json check.cir
+```
+
+The first crossing would occur near **6.93 ms**. The transient stops at **5 ms**. In `late.json` the
+`half` entry has `"value": null` and an `error`. Extend the observation time past the crossing.
+
+```sh
+kirimaspice -o longer --set R1=10k --set TSTOP=9m --result longer.json check.cir
+```
+
+In a script, check the process exit code first. Then find the requested analysis and name in
+[`measures`](RUN_RESULT.md#members). Require a numeric `value`, allowing zero. A missing entry or `null`
+needs attention. For a sweep, check each step and temperature separately.
+
+<a id="rc-ac"></a>
+
+### How do I read gain and phase from the AC plot in Python?
+
+Use the ASCII `check.raw` from the [first run](#rc-start). Put the repository's `tools` directory on `PYTHONPATH`.
+The transient is plot 0 and AC is plot 1. Select the sample nearest 1 kHz to allow for rounding in the sweep.
+
+```python
+from pathlib import Path
+import cmath
+import math
+from kirimaspice_pyapi import read_ascii_plot
+
+ac = read_ascii_plot(Path("check.raw"), plot=1)
+point = min(ac.samples, key=lambda p: abs(p["frequency"] - 1000))
+v = point["v(out)"]
+print(f"{20 * math.log10(abs(v)):.2f} dB, {math.degrees(cmath.phase(v)):.2f}°")
+```
+
+The result is **−16.07 dB, −80.96°**. The input is 1 V at 0°, so the output [phasor](GLOSSARY.md#phasor)
+also gives the transfer function numerically. For a different drive, save both voltages and use
+`v(out) / v(in)` at the same frequency with a nonzero input. The [cutoff](GLOSSARY.md#cutoff) here is about 159 Hz.
+
 ## Start and inspect a run
 
 ### Can I use kirimaspice on my circuits now?
@@ -136,6 +254,8 @@ without its extension. With several temperatures on `.TEMP`, or under
 `.PRINT AC vdb(out) vp(out)` also prints those signals as a table. See
 [Save the results](USER_MANUAL.md#save-the-results).
 
+Use `--raw-out` or `--raw-binary-out` to save [complex voltages and currents](#rc-ac) in a raw file as well.
+
 ### Why is my DC sweep not printed?
 
 Without `.PRINT DC`, the program prints only a summary of a sweep.
@@ -155,8 +275,8 @@ and choose one of these:
 | ngspice | ngspice | `load out.raw`, then `plot v(out)` |
 | A spreadsheet | — | the CSV file of the next answer; the AC result is a CSV file already |
 
-Without matplotlib, `plot` prints the first ten points. ngspice-47 was
-checked to load a transient plot, ASCII and binary; other plots and other
+Without matplotlib, `plot` prints the first ten points. ngspice-47 loaded transient and
+[AC plots](spec/AC_RAW.md) in both ASCII and binary raw formats. Other plots and other
 viewers are not confirmed.
 
 ### How do I get a CSV file of a transient?
@@ -251,6 +371,93 @@ The REPL reads the first real plot.
 Yes, as separate processes. Give each run its own output names. An AC
 analysis writes `<base>_ac.csv` without being asked, so two runs of one
 netlist need different `-o` paths.
+
+<a id="files-automation"></a>
+
+## Files and automation
+
+[File formats](#file-choice) · [Path conflicts](#file-conflict) · [Signal selection](#saved-signals) ·
+[Inspect a circuit](#inspect-json) · [Control a run](#run-interfaces) · [Read HDF5](#hdf5-recording)
+
+<a id="file-choice"></a>
+
+### What replaces `-o waves.ssf`?
+
+v0.0.6 removed SSF output. Use `--raw-binary-out waves.raw` for waveforms.
+`-o waves.ssf` sets the [base name](GLOSSARY.md#output-base) to `waves`. An AC sweep then produces `waves_ac.csv`.
+Keep old files and rerun the original netlist to [migrate from SSF](notes/ssf-migration.md).
+
+| What you need | What to request |
+| --- | --- |
+| A few columns on screen | `.PRINT TRAN v(out)` for a transient |
+| A waveform you can inspect as text | `--raw-out waves.raw` for ASCII raw |
+| Compact waveforms, including live control | `--raw-binary-out waves.raw` |
+| Measurements and diagnostics for a script | `--result run.json` alongside the waveform option |
+| Selected samples from a long recording | [HDF5](#hdf5-recording) for supported analyses |
+
+<a id="file-conflict"></a>
+
+### Why do two outputs “name the same file”?
+
+Check the names the program generates. With `-o check` and `.AC`, the CSV already occupies `check_ac.csv`.
+Using that path for `--raw-out` gives exit code 2. Use `--raw-out check.raw` instead.
+Reserve a different base for each concurrent run and separate paths for raw, JSON and other outputs.
+The batch check also covers included files and hard links. See [saving results](USER_MANUAL.md#save-the-results).
+
+<a id="saved-signals"></a>
+
+### Why is a printed signal missing from the raw file?
+
+`.PRINT` selects the table on standard output. `.SAVE` selects the signals in the waveform.
+For the [RC circuit](#rc-start), `.PRINT TRAN v(in)` shows the input, while `.save v(out)` still saves only the output voltage.
+
+- Add `v(in)` to `.SAVE` or use `--probe 'v(in)'` for one run.
+- Add `.PROBE i(R1)` to keep one current as well. For all element currents, including those inside subcircuits, use [`.OPTIONS SAVECURRENTS`](REFERENCE_MANUAL.md#save-the-currents-of-all-elements).
+- Both noise plots and the automatic AC CSV are independent of `.SAVE`.
+
+<a id="inspect-json"></a>
+
+### Can I locate elements and analyses without running a simulation?
+
+Use [`inspect`](INSPECT.md) on the [RC example](#rc-start). Both commands write the circuit description to standard output.
+
+```sh
+kirimaspice inspect --format=json check.cir
+kirimaspice inspect --format=json --stdin check.cir < check.cir
+```
+
+`circuits` contains the elements. Each entry in `analyses` gives a kind, source text and location.
+With `--stdin`, keep the intended path for locations and relative includes, even for unsaved text.
+In v0.0.6 [`.PSS` is omitted](INSPECT.md#analyses), so an empty list alone cannot identify an implicit operating point.
+For results after a simulation use [`--result`](RUN_RESULT.md).
+
+<a id="run-interfaces"></a>
+
+### When should I use `.control`, `--control` or `--result`?
+
+| Task | Interface |
+| --- | --- |
+| Repeat a sweep and calculate with the results in a netlist | A [`.control` block](GLOSSARY.md#control-block) ending with `.endc` |
+| Pause a run from a host, inspect its state and advance two steps | [`--control=stdio`](RUN_CONTROL.md) with JSON requests and events. Send `step` with `count` set to 2 during a transient pause |
+| Record the outcome of a completed batch job | [`--result run.json`](RUN_RESULT.md) for the exit code, inputs, messages and measures |
+
+For a host that needs to retry a failed step, check [`retryStep/1`](GLOSSARY.md#retry-step) before starting.
+
+<a id="hdf5-recording"></a>
+
+### Can I read just three samples from a long recording?
+
+Build with [`-DKIRIMASPICE_WITH_HDF5=ON`](notes/hdf5-output.md) and use a new file name.
+The reader needs `h5py`. From the repository root, select the first plot and samples 10 through 12, counting from zero.
+
+```sh
+kirimaspice --hdf5-out step.h5 examples/rc_step.sp
+python3 tools/read_hdf5.py step.h5 --plot 0 --signal 'v(out)' --start 10 --count 3
+```
+
+Run `python3 tools/read_hdf5.py step.h5` to list the plots first. The archive supports operating points, DC sweeps,
+transients and noise in batch mode. For AC or `.PSS` use a [raw file](GLOSSARY.md#raw-file).
+When a netlist runs both a transient and AC, only the transient goes into HDF5.
 
 ## Netlists and compatibility
 
@@ -544,6 +751,41 @@ case-sensitive, and the `.MODEL` may stand before or after these elements;
 check the spelling and that the file with the model is read with
 `.INCLUDE` or `.LIB`.
 
+<a id="include-location"></a>
+
+### Which directory does a relative `.INCLUDE` use?
+
+Start at the file containing that line. If `amp/main.cir` reads `.include parts/filter.inc` and
+`filter.inc` reads `.include values.inc`, the second file to find is `amp/parts/values.inc`.
+Keep that directory structure when moving the deck. For [unsaved input](#inspect-json), pass `amp/main.cir`
+as the intended path. A bare `main.cir` would change the base directory.
+
+<a id="verilog-a"></a>
+
+### Can I load a Verilog-A source file directly?
+
+No. v0.0.6 provides experimental [OSDI 0.5](GLOSSARY.md#osdi) support, disabled by default.
+
+1. Build kirimaspice with `-DKIRIMASPICE_WITH_OSDI=ON`.
+2. Compile the `.va` file externally. The [divider walkthrough](notes/verilog-a-osdi-plan.md#run) uses OpenVAF.
+3. Pass the absolute path to the compiled library with `--osdi` in batch mode. Opening a native library can execute code. Use only trusted libraries.
+4. Place the model with an `N` element. In [the divider](../examples/osdi_divider.sp), `N1 high out k_resistor r=500 scale=2` connects a 1 kΩ model above a 1 kΩ resistor. A 3.3 V supply gives **1.65 V** at `out`.
+
+`inspect` can show the connections without loading the library. It cannot confirm that the compiled module matches the instance.
+
+<a id="initial-values"></a>
+
+### How do I start with a charged capacitor?
+
+In [`rc_discharge.sp`](../examples/rc_discharge.sp), `.IC V(out)=1` and `.tran 10u 1m UIC` start the
+1 µF capacitor at 1 V. With 1 kΩ across it, after 1 ms the voltage is about **0.368 V** (`1/e` of the initial value).
+
+| Setting | What the solver does |
+| --- | --- |
+| `.IC` with [`UIC`](GLOSSARY.md#uic) | Starts from the initial conditions and skips the initial operating-point solve |
+| `.IC` without `UIC` | Holds the named nodes at their specified voltages while solving the initial operating point |
+| `.NODESET` | Guides the operating-point solve. The final DC solution can move away from the suggested voltage |
+
 ## Results and accuracy
 
 ### How do I know a result is right?
@@ -768,6 +1010,71 @@ BSIM4 inverter-chain transient, against a stored ngspice-47 waveform
 ([KNOWN_ISSUES](../KNOWN_ISSUES.md#tests)). For v0.0.3, each
 [compiler job](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) skipped one of 2,424 tests, and the
 [nightly job](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) with ngspice 42 passed them all.
+
+<a id="pss-choice"></a>
+
+### Should I use `.TRAN` or `.PSS` for a repeating input?
+
+Use `.TRAN` to see startup, settling or changes from cycle to cycle. Use [`.PSS`](PERIODIC_ANALYSIS.md)
+to find one repeatable period of a supported circuit driven at a known period. Run it alone, at one temperature.
+It cannot find the unknown period of a free-running oscillator.
+
+```sh
+kirimaspice --raw-out periodic.raw examples/periodic_rc.sp
+```
+
+The [example](../examples/periodic_rc.sp) uses a 100 µs period and a 1 µs step. Its **101 points** include
+both endpoints. `v(out)` is about 0.487509 V at both ends and 0.512491 V at 50 µs.
+The [residual ratio](GLOSSARY.md#residual-ratio) checks repeatability. Halve the step to check accuracy.
+Use a fresh output name and check the exit code before reading the file. A failed run can leave an older file in place.
+
+<a id="noise-plots"></a>
+
+### Why does one noise analysis produce two plots?
+
+One gives the noise at each frequency. The other gives the total over the sweep. In the [noise example](../examples/rc_noise.sp)
+the capacitor is **1 pF** and the sweep runs from 1 kHz to 100 GHz.
+
+```sh
+kirimaspice --raw-out noise.raw examples/rc_noise.sp
+```
+
+| Plot | Output quantity | Value in this example |
+| --- | --- | --- |
+| `Noise Spectral Density Curves` | `onoise_spectrum` in V/√Hz | About 4.07 nV/√Hz at 1 kHz |
+| `Integrated Noise` | `v(onoise_total)` in V RMS | About 64.3 µV over the band |
+
+Square the [density](GLOSSARY.md#noise-density), integrate over frequency, then take the square root.
+The `inoise` quantities refer the noise back to the input source. In this low-pass circuit, gain falls at high frequencies,
+so the input-referred and output totals can differ considerably.
+
+<a id="read-s21"></a>
+
+### How do I read `S21` in a two-port file?
+
+Use [`.SP`](GLOSSARY.md#s-parameters) when you need transmission between ports with defined reference impedances.
+For node voltages use `.AC`. Run the [filter example](../examples/lowpass_sparam.sp) from the repository root.
+
+```sh
+kirimaspice -o sweep examples/lowpass_sparam.sp
+```
+
+In `sweep.s2p`, `# Hz S RI R 50` indicates hertz, real and imaginary pairs and a 50 Ω reference.
+After frequency the pairs are `S11`, **`S21`**, `S12`, `S22` in that order. At 1 GHz the second pair
+is about −0.5 and −0.5. Its magnitude is `√(0.5² + 0.5²) ≈ 0.707`, or **−3.01 dB**.
+See the [Touchstone layout](REFERENCE_MANUAL.md#touchstone-sp).
+
+<a id="component-variation"></a>
+
+### Should I use `.SENS`, `.STEP` or `.MC` for component tolerances?
+
+| Question | Analysis | How to read it |
+| --- | --- | --- |
+| Which part has the greatest local effect? | [`.SENS`](GLOSSARY.md#sensitivity) | Compare normalized DC sensitivities for equal percentage changes. AC derivatives are complex and frequency dependent. |
+| What happens at 900 Ω, 1 kΩ and 1.1 kΩ? | [`.STEP PARAM`](GLOSSARY.md#parameter-step) | Use `R1 in out {r}` with `.param r=1k` and `.step param r list 900 1k 1.1k`. Compare the three results. |
+| How much does the cutoff vary under an assumed distribution? | [`.MC`](../examples/rc_monte_carlo.sp) | Specify the random variations and seed. Check the run count and failures alongside the spread. |
+
+A local derivative approximates small changes. Check large changes by rerunning the circuit at the actual values.
 
 ## Co-simulation with a digital simulator
 

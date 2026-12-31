@@ -2,18 +2,31 @@
 
 [English](FAQ.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
+初めて使うときは [RC 回路](#rc-start)で計算結果を手計算と比べてみてください。
+必要な信号が見つからないときやエラーが出たときは、[短い答え](#短い答え)から探せます。
+`examples/` や `tools/` を使うコマンドはリポジトリのルートで実行します。
+
+<details>
+<summary>例の検証履歴</summary>
+
 **2026-12-06 に全体を確認**（`60c52d5`）し、2026-12-20 に質問を増やしました。増やした答えのネットリスト、スクリプト、
 メッセージは、Ubuntu 24.04（x86-64、GCC 13.3.0）の v0.0.1（`d7389e3`）で動かして確かめています。
 素子ごとの積分法は `bbf12e0` のコードで確認しました。`.control` ブロック、スイープ、波形のファイル、速さについての
 答えは、2026-12-26 に今のプログラムに合わせました。時間刻みと積分法の表は、同じ日に v0.0.3 で測り直しました。
 スペクトルについての答えは 2026-12-27 に加え、`5f79260` で動かして確かめました。
+RC 回路の実習と新しい出力例は 2026-12-31 に `957ba07a`（v0.0.6）で確認しました。
+
+</details>
+
 ここでの答えは、今の kirimaspice の振る舞いです。詳しくは
 [ユーザーマニュアル](USER_MANUAL.ja.md)と[リファレンスマニュアル](REFERENCE_MANUAL.ja.md)に、分かっている
 問題は [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) に、用語は[用語集](GLOSSARY.ja.md)にあります。
 
 - [短い答え](#短い答え)
 - [ビルドとインストール](#ビルドとインストール)
+- [RC 回路で過渡解析と AC 解析を試す](#rc-example)
 - [実行して確かめる](#実行して確かめる)
+- [ファイルの使い分けと自動実行](#files-automation)
 - [ネットリストと互換性](#ネットリストと互換性)
 - [結果と精度](#結果と精度)
 - [デジタルシミュレータとの協調シミュレーション](#デジタルシミュレータとの協調シミュレーション)
@@ -26,6 +39,15 @@
 
 | 症状、したいこと | 短い答え | 詳しく |
 | --- | --- | --- |
+| 手計算と照合できる回路を試したい | 1 kΩ、1 µF の回路で約 0.693 ms 後に 0.5 V | [答え](#rc-start) |
+| 回路を編集せずに抵抗値を変えて電流を記録したい | `--set R1=2k --probe 'i(R1)'` | [答え](#rc-probe) |
+| 終了コードは 0 なのに測定値がない | 結果 JSON の `measures` で `null` を確認 | [答え](#rc-measure) |
+| AC の複素数データを Python で読みたい | AC のプロットを選び、振幅と位相を計算 | [答え](#rc-ac) |
+| `-o waves.ssf` で波形が出ない | v0.0.6 では `--raw-binary-out waves.raw` | [答え](#file-choice) |
+| 実行前に素子の行番号を知りたい | `inspect --format=json` | [答え](#inspect-json) |
+| Verilog-A のモデルを使いたい | 外部でコンパイルし、信頼できる OSDI ライブラリを指定 | [答え](#verilog-a) |
+| 起動後の定常波形を 1 周期だけ取り出したい | 対応する駆動回路で `.PSS` を単独実行 | [答え](#pss-choice) |
+| `.NOISE` でプロットが二つできる | 周波数ごとの密度と帯域全体の実効値を区別 | [答え](#noise-plots) |
 | 最初の素子が回路に入っていない | 1 行目は必ずタイトルになる | [答え](#最初の素子がなくなるのはなぜですか) |
 | `1M` がとても小さな値になる | `M` はミリ、メガは `MEG` | [答え](#1m-が-1-ミリオームになるのはなぜですか) |
 | 行末にコメントを書くには？ | `; load`、`$ load`、`//load` を空白の後に書く | [答え](#行の終わりにコメントを書くにはどうしますか) |
@@ -87,6 +109,101 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 `-DFETCHCONTENT_FULLY_DISCONNECTED=ON -DFETCHCONTENT_BASE_DIR=<_deps の写し>` を付けてください
 （configure の段階で確かめました。SuiteSparse はシステムのものを使います）。
 
+<a id="rc-example"></a>
+
+## RC 回路で過渡解析と AC 解析を試す
+
+<a id="rc-start"></a>
+
+### 最初の結果を手計算で確かめるには？
+
+空の作業ディレクトリに次の内容を `check.cir` として保存します。コマンド例では `kirimaspice` にパスが通っているものとします。
+同じ電源の `PULSE` が過渡解析では 0 V から 1 V へのステップを、`AC 1` が周波数掃引では振幅 1 V の[小信号入力](GLOSSARY.ja.md#ac-input)を与えます。
+
+```spice
+RC step and frequency response
+V1 in 0 DC 0 AC 1 PULSE(0 1 0 1n 1n 10m 20m)
+R1 in out 1k
+C1 out 0 1u
+.save v(out)
+.tran 10u 5m
+.measure tran half WHEN v(out)=0.5 RISE=1
+.ac dec 10 10 100k
+.end
+```
+
+```sh
+kirimaspice -o check --raw-out check.raw --result check.json check.cir
+```
+
+[時定数](GLOSSARY.ja.md#time-constant)は 1 kΩ × 1 µF = 1 ms です。理想的なステップ入力に対する出力電圧は
+`v(out) = 1 − exp(−t/RC)` V なので、半分の 0.5 V に達する時刻は `RC ln(2)`、約 **0.693 ms** です。
+実行結果は秒単位で `half = 0.000693202` でした。この例では電源の立ち上がりに 1 ns かかり、計算にも時間刻みがあります。
+
+| ファイル | 確認する内容 |
+| --- | --- |
+| `check.json` | `measures` に、電圧が上昇して最初に 0.5 V を通過する時刻が入る |
+| `check.raw` | `v(out)` の[プロット](GLOSSARY.ja.md#plot)が二つ。最初は時間、次は周波数に対する値 |
+| `check_ac.csv` | 自動生成される AC の表。`.save` が `v(out)` だけでも `v(in)` が入る |
+
+<a id="rc-probe"></a>
+
+### ファイルを編集せずに抵抗値を変え、電流も保存するには？
+
+[同じ回路](#rc-start)で抵抗を 2 倍にします。前の結果と比較できるように出力名も変えます。
+
+```sh
+kirimaspice -o slow --set R1=2k --probe 'i(R1)' --raw-out slow.raw --result slow.json check.cir
+```
+
+`half` は約 **1.386 ms** に延びます。`slow.raw` の両方のプロットに `v(out)` と `i(r1)` が入ります。
+シェルが括弧を解釈しないよう、[プローブ](GLOSSARY.ja.md#probe)の信号名は引用符で囲みます。
+`--set` で変更できるのは抵抗、定値の電源、[対応する設定](REFERENCE_MANUAL.ja.md#ネットリストと異なる値)です。
+この例の `V1` は波形を持つため `--set V1=2` はエラーになります。複数の値を一度に試すには [`.STEP PARAM`](#component-variation) を使います。
+
+<a id="rc-measure"></a>
+
+### 終了コードが 0 でも測定に失敗するのはなぜですか？
+
+計算が最後まで進んでも、電圧がしきい値に届かない場合があります。[RC 回路](#rc-start)の抵抗を 10 kΩ にして試せます。
+
+```sh
+kirimaspice -o late --set R1=10k --result late.json check.cir
+```
+
+最初に 0.5 V を通過するのは約 **6.93 ms** 後ですが、過渡解析は **5 ms** で終わります。
+`late.json` の `half` には `"value": null` と `error` が入ります。通過時刻より後まで計算を延ばしてみます。
+
+```sh
+kirimaspice -o longer --set R1=10k --set TSTOP=9m --result longer.json check.cir
+```
+
+自動処理ではまずプロセスの終了コードを調べ、次に [`measures`](RUN_RESULT.ja.md#メンバー) から目的の解析と測定名を探します。
+`value` が数値なら 0 も有効です。項目がない場合と `null` の場合は原因を確認します。掃引ではステップや温度ごとに判定します。
+
+<a id="rc-ac"></a>
+
+### Python で AC の利得と位相を読み取るには？
+
+[最初の実行](#rc-start)で作った ASCII 形式の `check.raw` を使い、リポジトリの `tools` ディレクトリを `PYTHONPATH` に加えます。
+過渡解析が 0 番、AC が 1 番です。掃引の丸め誤差を考慮し、1 kHz に最も近い点を選びます。
+
+```python
+from pathlib import Path
+import cmath
+import math
+from kirimaspice_pyapi import read_ascii_plot
+
+ac = read_ascii_plot(Path("check.raw"), plot=1)
+point = min(ac.samples, key=lambda p: abs(p["frequency"] - 1000))
+v = point["v(out)"]
+print(f"{20 * math.log10(abs(v)):.2f} dB, {math.degrees(cmath.phase(v)):.2f}°")
+```
+
+結果は **−16.07 dB、−80.96°** です。入力は 1 V、位相 0° なので、出力の[フェーザ](GLOSSARY.ja.md#phasor)がそのまま伝達関数の値になります。
+入力条件を変えたら両方の電圧を保存し、入力が 0 でない周波数で `v(out) / v(in)` を求めます。
+この回路の[遮断周波数](GLOSSARY.ja.md#cutoff)は約 159 Hz です。
+
 ## 実行して確かめる
 
 ### 自分の回路で kirimaspice を使えますか？
@@ -122,6 +239,8 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 `out_ac_27C.csv` のように実行ごとのファイルができます。`.PRINT AC vdb(out) vp(out)` があると、その信号を
 表にして表示もします。詳しくは[結果を保存する](USER_MANUAL.ja.md#結果を保存する)をご覧ください。
 
+`--raw-out` または `--raw-binary-out` を指定すると、[複素電圧と電流](#rc-ac)も raw に保存できます。
+
 ### DC スイープの結果が表示されないのはなぜですか？
 
 `.PRINT DC` がなければ、プログラムはスイープの要約だけを表示します。`.PRINT DC v(out) i(V1)` を書くと
@@ -139,8 +258,8 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 | ngspice | ngspice | `load out.raw`、`plot v(out)` |
 | 表計算ソフト | — | 次の答えの CSV ファイル。AC の結果は初めから CSV |
 
-matplotlib がないと、`plot` は最初の 10 点を表示します。ngspice-47 で読めることを確かめたのは、過渡解析の ASCII と
-バイナリのプロットです。ほかのプロットとほかのビューアは未確認です。
+matplotlib がないと、`plot` は最初の 10 点を表示します。ngspice-47 では、過渡解析と [AC 解析](spec/AC_RAW.ja.md)の
+プロットを ASCII とバイナリの両形式で読み込めることを確認しました。ほかのプロットとほかのビューアは未確認です。
 
 ### 過渡解析の結果を CSV にするにはどうしますか？
 
@@ -228,6 +347,93 @@ REPL は最初の実数プロットを読みます。
 
 別々のプロセスとしてなら実行できます。出力の名前は実行ごとに変えてください。AC 解析は、頼まなくても
 `<base>_ac.csv` を書きます。同じネットリストを二つ同時に動かすときは、`-o` のパスを別にする必要があります。
+
+<a id="files-automation"></a>
+
+## ファイルの使い分けと自動実行
+
+[出力形式](#file-choice) · [パスの衝突](#file-conflict) · [信号の選択](#saved-signals) ·
+[回路の読み取り](#inspect-json) · [実行制御](#run-interfaces) · [HDF5 の読み出し](#hdf5-recording)
+
+<a id="file-choice"></a>
+
+### `-o waves.ssf` で波形が保存されないときはどうしますか？
+
+v0.0.6 で SSF 出力を廃止しました。波形を保存するには `--raw-binary-out waves.raw` を指定します。
+`-o waves.ssf` は[出力の基底名](GLOSSARY.ja.md#output-base)を `waves` に設定します。AC 解析なら `waves_ac.csv` ができます。
+[SSF からの移行](notes/ssf-migration.ja.md)では元のファイルを残し、元のネットリストを再実行してください。
+
+| 目的 | 指定方法 |
+| --- | --- |
+| 必要な列だけ画面で見る | 過渡解析なら `.PRINT TRAN v(out)` |
+| 波形をテキストで確認する | `--raw-out waves.raw` で ASCII 形式の raw を保存 |
+| 波形の容量を抑える、実行中に波形を読む | `--raw-binary-out waves.raw` |
+| 測定値や診断をスクリプトで処理する | 波形のオプションと一緒に `--result run.json` を指定 |
+| 長い記録の一部だけ読み出す | 対応する解析では [HDF5](#hdf5-recording) |
+
+<a id="file-conflict"></a>
+
+### 別々の出力を指定したのに `name the same file` と言われるのはなぜですか？
+
+自動生成されるファイル名も確認します。`-o check` で `.AC` を実行すると、`check_ac.csv` はすでに CSV の出力先です。
+同じ名前を `--raw-out` に渡すと終了コード 2 になります。`--raw-out check.raw` なら両方を保存できます。
+並列実行では実行ごとに基底名を変え、raw や JSON などの出力先も個別に指定します。
+バッチ実行では読み込んだ部品ファイルやハードリンクとの衝突も検査します。[結果を保存する](USER_MANUAL.ja.md#結果を保存する)も参照してください。
+
+<a id="saved-signals"></a>
+
+### 画面に出た信号が raw ファイルにないのはなぜですか？
+
+`.PRINT` は標準出力の表に載せる信号を、`.SAVE` は波形に残す信号を選びます。
+[RC 回路](#rc-start)に `.PRINT TRAN v(in)` を加えると入力電圧が画面に出ますが、`.save v(out)` で保存する電圧は出力だけです。
+
+- 入力も残すには `.SAVE` に `v(in)` を加えます。今回だけなら `--probe 'v(in)'` を指定します。
+- 抵抗の電流も残すには `.PROBE i(R1)` を加えます。サブ回路内部も含む全素子の電流には [`.OPTIONS SAVECURRENTS`](REFERENCE_MANUAL.ja.md#すべての素子の電流を保存する) を使います。
+- 雑音解析の両プロットと自動生成される AC の CSV は `.SAVE` の影響を受けません。
+
+<a id="inspect-json"></a>
+
+### 解析を実行せずに素子や解析の行を探せますか？
+
+[RC 回路](#rc-start)を [`inspect`](INSPECT.ja.md) に渡します。どちらのコマンドも回路の情報を標準出力に書きます。
+
+```sh
+kirimaspice inspect --format=json check.cir
+kirimaspice inspect --format=json --stdin check.cir < check.cir
+```
+
+素子は `circuits` にあります。`analyses` の各項目には解析の種類、元の行の内容、位置が入ります。
+`--stdin` で未保存の内容を渡すときも、位置情報や相対パスの解決に使うファイル名を指定します。
+v0.0.6 では [`.PSS` が一覧に出ない](INSPECT.ja.md#解析)ため、空の配列だけでは暗黙の動作点解析かどうかは判定できません。
+実行後の結果を調べるには [`--result`](RUN_RESULT.ja.md) を使います。
+
+<a id="run-interfaces"></a>
+
+### `.control`、`--control`、`--result` はどう使い分けますか？
+
+| 目的 | 使うもの |
+| --- | --- |
+| ネットリスト内で掃引を繰り返し、結果を使って計算する | `.endc` で閉じる [`.control` ブロック](GLOSSARY.ja.md#control-block) |
+| ホストから一時停止し、状態を確認して 2 ステップ進める | [`--control=stdio`](RUN_CONTROL.ja.md) で JSON を送受信する。過渡解析の一時停止中に `count` を 2 にして `step` を送る |
+| バッチ実行の結果を記録する | [`--result run.json`](RUN_RESULT.ja.md) で終了コード、入力、メッセージ、測定値を保存する |
+
+収束しなかったステップをホストから再試行するには、開始前に [`retryStep/1`](GLOSSARY.ja.md#retry-step) への対応を調べます。
+
+<a id="hdf5-recording"></a>
+
+### 長い記録から 3 点だけ読み出せますか？
+
+[`-DKIRIMASPICE_WITH_HDF5=ON`](notes/hdf5-output.ja.md) を指定してビルドし、新しいファイル名を使います。
+読み出しには `h5py` が必要です。リポジトリのルートで、最初のプロットから 0 始まりの 10～12 番の点を取り出します。
+
+```sh
+kirimaspice --hdf5-out step.h5 examples/rc_step.sp
+python3 tools/read_hdf5.py step.h5 --plot 0 --signal 'v(out)' --start 10 --count 3
+```
+
+`python3 tools/read_hdf5.py step.h5` でプロットの一覧を確認できます。HDF5 が対象とするのはバッチ実行の動作点、
+DC スイープ、過渡解析、雑音解析です。AC と `.PSS` には [raw ファイル](GLOSSARY.ja.md#raw-file)を使います。
+過渡解析と AC を一緒に実行すると、HDF5 には過渡解析だけが入ります。
 
 ## ネットリストと互換性
 
@@ -492,6 +698,41 @@ AC 解析の入力になるのは、`AC` を書いた電源だけです。回路
 その名前の `.MODEL` がネットリストにありません。モデル名は大文字と小文字を区別せず、これらの素子の
 `.MODEL` は素子の前にも後ろにも置けます。綴りと、モデルのあるファイルを `.INCLUDE` や `.LIB` で読んでいるかを確かめてください。
 
+<a id="include-location"></a>
+
+### `.INCLUDE` の相対パスはどこを基準にしますか？
+
+その行を書いたファイルのあるディレクトリが基準です。`amp/main.cir` に `.include parts/filter.inc` と書き、
+`filter.inc` に `.include values.inc` と書くと、二つ目に読むのは `amp/parts/values.inc` です。
+回路を移すときはディレクトリ構成も保ちます。[未保存の内容を読み取る](#inspect-json)ときも、パスには
+`amp/main.cir` を指定します。`main.cir` だけを渡すと基準のディレクトリが変わります。
+
+<a id="verilog-a"></a>
+
+### Verilog-A のソースをそのまま読み込めますか？
+
+v0.0.6 では実験的な [OSDI 0.5](GLOSSARY.ja.md#osdi) 対応を使って、コンパイル済みのモデルを読み込みます。既定では無効です。
+
+1. `-DKIRIMASPICE_WITH_OSDI=ON` を指定して kirimaspice をビルドします。
+2. `.va` ファイルを外部でコンパイルします。[分圧回路の手順](notes/verilog-a-osdi-plan.ja.md#run)では OpenVAF を使います。
+3. バッチ実行の `--osdi` にライブラリの絶対パスを渡します。読み込むとコードが実行され得るため、信頼できるライブラリだけを指定します。
+4. `N` 素子でモデルを配置します。[分圧回路](../examples/osdi_divider.sp)では `N1 high out k_resistor r=500 scale=2` が上側の 1 kΩ です。下側も 1 kΩ なので、電源が 3.3 V なら `out` は **1.65 V** になります。
+
+`inspect` でライブラリを開かずに接続を確認できます。コンパイル済みのモジュールと素子の指定が合うかどうかは確認できません。
+
+<a id="initial-values"></a>
+
+### 充電済みのコンデンサから放電を始めるには？
+
+[`rc_discharge.sp`](../examples/rc_discharge.sp) では `.IC V(out)=1` と `.tran 10u 1m UIC` で
+1 µF のコンデンサを 1 V から放電させます。並列の抵抗は 1 kΩ なので、1 ms 後の電圧は初期値の `1/e`、約 **0.368 V** です。
+
+| 指定 | 計算の始め方 |
+| --- | --- |
+| `.IC` と [`UIC`](GLOSSARY.ja.md#uic) を併用 | 初めの動作点計算を省略し、指定した初期条件から始める |
+| `.IC` のみ | 指定したノードをその電圧に固定して初めの動作点を求める |
+| `.NODESET` | 動作点を探す手掛かりを与える。最終的な直流解は指定値から離れてもよい |
+
 ## 結果と精度
 
 ### 結果が正しいかは、どうすれば分かりますか？
@@ -679,6 +920,69 @@ VDSAT 分岐のテストは ngspice-45.2 で確認した参照値に対して、
 保存した ngspice-47 の波形に対して実行されます（[KNOWN_ISSUES](../KNOWN_ISSUES.ja.md#テスト)）。
 v0.0.3 では、[通常の CI](https://github.com/kurochan001/kirimaspice/actions/runs/51963581216) の各ジョブで 2,424 件のうち 1 件をスキップし、
 ngspice 42 を入れた [Nightly](https://github.com/kurochan001/kirimaspice/actions/runs/52013331292) では、すべてに合格しました。
+
+<a id="pss-choice"></a>
+
+### 周期入力には `.TRAN` と `.PSS` のどちらを使いますか？
+
+起動時の波形や定常状態に落ち着くまでの様子、周期ごとの変化を見るには `.TRAN` を使います。
+駆動周期が分かっていて、対応する回路の定常波形を 1 周期だけ求めたい場合は [`.PSS`](PERIODIC_ANALYSIS.ja.md) を単一の温度で単独実行します。
+自励発振器の未知の周期を探す用途には使えません。
+
+```sh
+kirimaspice --raw-out periodic.raw examples/periodic_rc.sp
+```
+
+[この例](../examples/periodic_rc.sp)の周期は 100 µs、刻みは 1 µs です。両端を含むので **101 点** あります。
+`v(out)` は始点と終点で約 0.487509 V、50 µs で約 0.512491 V です。
+[残差比](GLOSSARY.ja.md#residual-ratio)は 1 周期後に状態が再現するかを示します。精度を調べるには刻みを半分にして比較します。
+失敗しても以前のファイルが残る場合があるので、新しい出力名を使い、読み込み前に終了コードを確認してください。
+
+<a id="noise-plots"></a>
+
+### 雑音解析でプロットが二つできるのはなぜですか？
+
+一つ目は周波数ごとの雑音、二つ目は掃引した帯域全体の雑音です。[雑音解析の例](../examples/rc_noise.sp)では
+コンデンサが **1 pF** で、1 kHz から 100 GHz まで掃引します。
+
+```sh
+kirimaspice --raw-out noise.raw examples/rc_noise.sp
+```
+
+| プロット | 出力側の量 | この例の値 |
+| --- | --- | --- |
+| `Noise Spectral Density Curves` | `onoise_spectrum`（V/√Hz） | 1 kHz で約 4.07 nV/√Hz |
+| `Integrated Noise` | `v(onoise_total)`（実効値、V） | 帯域全体で約 64.3 µV |
+
+[雑音密度](GLOSSARY.ja.md#noise-density)を二乗し、周波数について積分して平方根を取ると実効値になります。
+`inoise` は入力電源に換算した雑音です。このローパス回路は高周波で利得が下がるため、入力換算と出力の合計値には大きな差が生じます。
+
+<a id="read-s21"></a>
+
+### 2 ポートのファイルから `S21` を読むには？
+
+基準インピーダンスを指定したポート間の伝送を調べるには [`.SP`](GLOSSARY.ja.md#s-parameters)、ノード電圧を求めるには `.AC` を使います。
+リポジトリのルートで[フィルターの例](../examples/lowpass_sparam.sp)を実行します。
+
+```sh
+kirimaspice -o sweep examples/lowpass_sparam.sp
+```
+
+`sweep.s2p` の `# Hz S RI R 50` は、周波数が Hz、数値が実部と虚部の組、基準が 50 Ω という意味です。
+周波数に続く並びは `S11`、**`S21`**、`S12`、`S22` です。1 GHz では 2 組目が約 −0.5 と −0.5 で、
+大きさは `√(0.5² + 0.5²) ≈ 0.707`、つまり **−3.01 dB** です。[Touchstone の書式](REFERENCE_MANUAL.ja.md#touchstonesp)も参照してください。
+
+<a id="component-variation"></a>
+
+### 部品のばらつきには `.SENS`、`.STEP`、`.MC` のどれを使いますか？
+
+| 知りたいこと | 解析 | 結果の読み方 |
+| --- | --- | --- |
+| 基準値付近でどの部品が最も効くか | [`.SENS`](GLOSSARY.ja.md#sensitivity) | 同じ割合だけ変える場合は DC の正規化感度を比べる。AC の微分値は複素数で、周波数によって変わる |
+| 900 Ω、1 kΩ、1.1 kΩ でどう変わるか | [`.STEP PARAM`](GLOSSARY.ja.md#parameter-step) | `R1 in out {r}`、`.param r=1k`、`.step param r list 900 1k 1.1k` を使い、3 回の結果を比べる |
+| 仮定した分布で遮断周波数がどれだけ散らばるか | [`.MC`](../examples/rc_monte_carlo.sp) | 部品の乱数分布とシードを指定し、ばらつきと一緒に試行回数や失敗件数も確認する |
+
+微分値から見積もれるのは基準値付近の小さな変化です。大きく変える場合は実際の値で再計算してください。
 
 ## デジタルシミュレータとの協調シミュレーション
 
