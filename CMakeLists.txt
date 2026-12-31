@@ -4,13 +4,19 @@
 cmake_minimum_required(VERSION 3.25)
 project(kirimaspice VERSION 0.0.6 LANGUAGES CXX C)
 
-# kirimaspice is built as C++23. 26 is accepted too, to see when it can move.
+# Retain the C++23 build for older toolchains and numerical comparisons.
 if(NOT DEFINED CMAKE_CXX_STANDARD)
-    set(CMAKE_CXX_STANDARD 23)
+    set(CMAKE_CXX_STANDARD 26)
 elseif(NOT CMAKE_CXX_STANDARD MATCHES "^(23|26)$")
-    message(FATAL_ERROR "kirimaspice is built as C++23 (CMAKE_CXX_STANDARD 23, "
-                        "or 26 to try the next standard), not ${CMAKE_CXX_STANDARD}")
+    message(FATAL_ERROR "kirimaspice accepts CMAKE_CXX_STANDARD=26 or 23, got ${CMAKE_CXX_STANDARD}")
 endif()
+if(CMAKE_CXX_STANDARD STREQUAL "26" AND
+   (CMAKE_VERSION VERSION_LESS 3.30 OR NOT "cxx_std_26" IN_LIST CMAKE_CXX_COMPILE_FEATURES))
+    message(FATAL_ERROR
+        "The default C++26 build needs CMake 3.30 or newer and a compiler with C++26 mode "
+        "(for example GCC 14 or newer). For C++23, configure with -DCMAKE_CXX_STANDARD=23.")
+endif()
+message(STATUS "kirimaspice: C++${CMAKE_CXX_STANDARD}")
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 # The C ABI links the simulator and its static dependencies into a shared library.
