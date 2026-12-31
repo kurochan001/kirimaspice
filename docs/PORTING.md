@@ -2,7 +2,7 @@
 
 [日本語](PORTING.ja.md) · [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
-**Updated 2026-12-30** for [`main`](../CHANGELOG.md#unreleased). This guide is for running with
+**Updated 2026-12-31** for [v0.0.6](../CHANGELOG.md). This guide is for running with
 kirimaspice a netlist written for ngspice. It says what is the same, how
 the commands map, and what to check in the netlist, in the order in which
 it is usually met. Each difference was found by running kirimaspice and
@@ -65,7 +65,7 @@ programs and means another device.
 | `O` | Lossy line, parameters on an `LTRA` card | The same, with `L` and `C` above 0; or parameters on its own line |
 | `A` | Any XSPICE code model | `adc_bridge` and `dac_bridge` only, in a mixed-signal session |
 | **`Y`** | **Single lossy line (TXL)** | **TRIAC** |
-| `N` | Verilog-A or numerical device | Experimental [OSDI 0.5](notes/verilog-a-osdi-plan.md#run) on `main` for compiled Verilog-A models. Unavailable in v0.0.5. |
+| `N` | Verilog-A or numerical device | Experimental [OSDI 0.5](notes/verilog-a-osdi-plan.md#run) in v0.0.6 for compiled Verilog-A models. Unavailable in v0.0.5. |
 | `P`, `U` | Coupled lines, RC line or digital block | Parse error |
 
 For `N`, build with `-DKIRIMASPICE_WITH_OSDI=ON`. Pass one trusted library to `--osdi` by absolute path.

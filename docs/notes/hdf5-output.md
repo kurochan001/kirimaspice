@@ -2,7 +2,7 @@
 
 [日本語](hdf5-output.ja.md) · [Moving from SSF](ssf-migration.md) · [Development plan](status-plan.md#hdf5)
 
-**Development builds · 2026-12-30.** The English version takes precedence.
+**v0.0.6 · 2026-12-31.** The English version takes precedence.
 This optional output compresses long recordings by signal. It is off by default.
 Keep binary raw for live display and `.PSS`. The layout below uses the
 [open HDF5 format](https://www.ogc.org/standards/hdf5/). Its identifier and layout differ from the

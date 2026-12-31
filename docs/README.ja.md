@@ -2,15 +2,15 @@
 
 [English](README.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-30 更新**　[公開版 v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) と開発版 `9743a7fc` の両方で、過渡解析を制御し、実行結果を JSON で取得できます。
-[収束しなかったステップの再試行](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) は開発版の追加機能です。
-`--version` の表示は両方とも `kirimaspice 0.0.5` です。結果を報告するときは、ビルドしたコミットも添えてください。
+**2026-12-31 更新**　[公開版 v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) では、過渡解析を制御し、
+[収束しなかったステップを再試行](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す)して、実行結果を JSON で取得できます。
+結果を報告するときは `kirimaspice --version` で版を確認し、開発版の場合はビルドしたコミットも添えてください。
 過去の測定値には測定時の版やコミットを記しています。
 
-開発版 `main` では [`.PSS`](PERIODIC_ANALYSIS.ja.md) で駆動回路の定常波形を 1 周期分保存できます。
+v0.0.6 では [`.PSS`](PERIODIC_ANALYSIS.ja.md) で駆動回路の定常波形を 1 周期分保存できます。
 コンパイル済みの Verilog-A モデルには [`--osdi`](notes/verilog-a-osdi-plan.ja.md#run)、波形の圧縮保存には
 [`--hdf5-out`](notes/hdf5-output.ja.md) を使います。後者 2 つはビルド時に有効にします。
-AC の複素数 raw 出力と SSF からの移行については[未リリースの変更](../CHANGELOG.ja.md#未リリース)をご覧ください。
+AC の複素数 raw 出力と SSF からの移行については[リリースノート](../CHANGELOG.ja.md)をご覧ください。
 
 ![README から五つの道が分かれる。使う：例題、ユーザーマニュアル、リファレンス。ngspice から：ngspice からの移行、ネットリストの決まり、既知の問題。モデルを選ぶ：素子モデル、モデルごとの対応、既知の問題。仕組みを知る：回路方程式の解き方、過渡解析、設計。つなぐ・変える：混在シミュレーション、開発、CLAUDE.md。](figures/documents-map.ja.svg)
 
@@ -32,7 +32,7 @@ AC の複素数 raw 出力と SSF からの移行については[未リリース
 | 波形の高調波やスペクトルを求めるには？ | [FAQ](FAQ.ja.md#波形のスペクトルはどうすれば求められますか) | [リファレンスマニュアル](REFERENCE_MANUAL.ja.md#control-ブロックでスペクトルを求める) |
 | ほかのプログラムからネットリストの回路を読むには？ | [回路を JSON で出す](INSPECT.ja.md) | |
 | ほかのプログラムから過渡解析を一時停止し、途中の波形を描くには？ | [実行を追い、制御する](RUN_CONTROL.ja.md) | |
-| 収束しなかったステップを設定変更後に試し直すには？ | [開発版の `retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) | [最終結果のノード名](RUN_RESULT.ja.md#収束しなかったノード) |
+| 収束しなかったステップを設定変更後に試し直すには？ | [v0.0.6 の `retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) | [最終結果のノード名](RUN_RESULT.ja.md#収束しなかったノード) |
 | ほかのプログラムから測定結果や失敗の理由を読むには？ | [実行結果の JSON](RUN_RESULT.ja.md) | |
 | Python から動かすには？ | [ユーザーマニュアル：Python のツール](USER_MANUAL.ja.md#python-のツールを使う) | |
 | コードはどう組み立てられている？ | [設計](ARCHITECTURE.ja.md) | |

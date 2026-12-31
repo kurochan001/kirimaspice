@@ -60,7 +60,7 @@ ctest --test-dir build --output-on-failure
   for the latest measured totals.
 
 The program is `build/kirimaspice`; `build/kirimaspice --version` prints
-its version, for example `kirimaspice 0.0.5`, and the first line it logs
+its version, for example `kirimaspice 0.0.6`, and the first line it logs
 in a run gives it too. Keep the version, and the commit you built, with
 any result you want to reproduce.
 
@@ -218,7 +218,7 @@ C1 out 0 1u
 
 ### Try a compiled Verilog-A model
 
-On `main`, enable `-DKIRIMASPICE_WITH_OSDI=ON` and follow the [divider instructions](notes/verilog-a-osdi-plan.md#run)
+In v0.0.6, enable `-DKIRIMASPICE_WITH_OSDI=ON` and follow the [divider instructions](notes/verilog-a-osdi-plan.md#run)
 to compile the example models for your platform. **Use only a trusted library. Opening it can execute native code.**
 With the binary and library in `build/external`, run
 
@@ -276,7 +276,7 @@ The program runs these analyses:
 | `.SENS v(out) AC DEC 10 1k 100k` | complex AC sensitivity from 1 kHz to 100 kHz, with ten points per decade |
 | `.NOISE V(<out>) <source> DEC\|OCT\|LIN <n> <fstart> <fstop>` | the output noise and the input-referred noise over frequency |
 | `.DISTO DEC\|OCT\|LIN <n> <fstart> <fstop> [<f2overf1>]` | the harmonics, or the products of two tones, of small signals |
-| `.PSS <period> <step> [MAXITER=n]` | [One steady-state period](PERIODIC_ANALYSIS.md) of a driven circuit on `main`. Specify both times in seconds and run `.PSS` alone. |
+| `.PSS <period> <step> [MAXITER=n]` | [One steady-state period](PERIODIC_ANALYSIS.md) of a driven circuit in v0.0.6. Specify both times in seconds and run `.PSS` alone. |
 | `.TEMP <t1> <t2> ...` (°C) | every analysis at each temperature (see below) |
 | `.STEP PARAM <name> <start> <stop> <step>`, `.STEP PARAM <name> LIST <values>` | every analysis once for each value of the parameter (see below) |
 | `.FOUR <f> v(<node>) ...` | the harmonics of each signal, after the transient |
@@ -703,7 +703,7 @@ On Linux and macOS a host can send JSON requests through [`--control=stdio`](RUN
 and read accepted points from `--raw-binary-out`. The first transient pauses at time zero
 unless the host has already sent `run` or `step`. Closing stdin ends the run and keeps those points.
 
-v0.0.5 supports ordinary pauses and setting changes. In development builds, a host can also
+Since v0.0.5 a host can pause and change settings. In v0.0.6 a host can also
 enable [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) to retry a failed transient step after changing Newton settings.
 
 ## Use the Python tools

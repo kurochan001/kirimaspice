@@ -73,7 +73,7 @@ of the log level. If a later attempt succeeds, the earlier failure contributes n
 - `step` and `temperature`, when applicable, identify the run as they do for measures. Other failures and
   older versions can have no such member. A reader must allow for its absence.
 
-With [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) enabled on main, read the live diagnostic from the `paused` event
+With [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) enabled in v0.0.6, read the live diagnostic from the `paused` event
 or a `status` reply. The file still has `exitCode: null` at this point. A successful retry or a clean stop with
 `finish` leaves no record of that failure in `nonconvergence`.
 

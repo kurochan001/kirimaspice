@@ -33,7 +33,7 @@ digits. Run the examples from the top of the source tree after
 | [buck_converter.sp](buck_converter.sp) | a power MOSFET, currents of elements, `par('...')` for powers and a diode that heats itself | transient | load and losses together | 9.4036 W, what the sources deliver | 9.4034 W | 1e-3 W |
 | [gm_over_id.sp](gm_over_id.sp) | operating values as outputs, `@m1[gm]`, and `.MEASURE` over them | DC sweep | gm at gm/ID = 15 /V with the width it finds | 1 mS | 0.99955 mS | 2e-6 S |
 
-## Additional examples on `main`
+## Examples added in v0.0.6
 
 - [`periodic_rc.sp`](periodic_rc.sp) uses [`.PSS`](../docs/PERIODIC_ANALYSIS.md) to save one period of the RC response to a square wave. A 100 µs period at 1 µs intervals gives 101 samples including both endpoints.
 - [`osdi_divider.sp`](osdi_divider.sp) replaces one 1 kΩ resistor with a compiled Verilog-A model. Follow the [OSDI build and run instructions](../docs/notes/verilog-a-osdi-plan.md#run) and check for 1.65 V at `out`.

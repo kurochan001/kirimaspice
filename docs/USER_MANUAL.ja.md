@@ -54,7 +54,7 @@ ctest --test-dir build --output-on-failure
 - `python3 tools/local_ci.py` はビルドとテストを実行し、失敗・スキップ・無効の件数を報告します。
   最新の実測値は [README の「現状」](../README.ja.md#現状) にあります。
 
-プログラムは `build/kirimaspice` です。`build/kirimaspice --version` が版を表示します（例：`kirimaspice 0.0.5`）。
+プログラムは `build/kirimaspice` です。`build/kirimaspice --version` が版を表示します（例：`kirimaspice 0.0.6`）。
 実行のときに最初に出すログの行にも版があります。結果を再現したいときは、版とビルドしたコミットを結果と
 一緒に残してください。
 
@@ -192,7 +192,7 @@ C1 out 0 1u
 
 ### コンパイル済みの Verilog-A モデルを試す
 
-開発版 `main` を `-DKIRIMASPICE_WITH_OSDI=ON` でビルドし、[分圧回路の手順](notes/verilog-a-osdi-plan.ja.md#run)に沿って
+v0.0.6 を `-DKIRIMASPICE_WITH_OSDI=ON` でビルドし、[分圧回路の手順](notes/verilog-a-osdi-plan.ja.md#run)に沿って
 使う環境向けにモデルをコンパイルします。**ライブラリを開くとネイティブコードが実行されることがあります。信頼できるものだけを指定してください。**
 実行ファイルとライブラリを `build/external` に置いた場合は次のように実行します。
 
@@ -248,7 +248,7 @@ build/external/kirimaspice --osdi "$PWD/build/external/devices.osdi" examples/os
 | `.SENS v(out) AC DEC 10 1k 100k` | 1 kHz から 100 kHz まで、1 デケードにつき 10 点での複素 AC 感度 |
 | `.NOISE V(<出力>) <電源> DEC\|OCT\|LIN <n> <fstart> <fstop>` | 周波数ごとの出力の雑音と入力換算の雑音 |
 | `.DISTO DEC\|OCT\|LIN <n> <fstart> <fstop> [<f2overf1>]` | 小さい信号の高調波、または 2 つの音の相互変調 |
-| `.PSS <周期> <刻み> [MAXITER=n]` | 開発版 `main` で駆動回路の[定常波形 1 周期分](PERIODIC_ANALYSIS.ja.md)を求めます。時間はどちらも秒で指定し、`.PSS` を単独で実行します。 |
+| `.PSS <周期> <刻み> [MAXITER=n]` | v0.0.6 で駆動回路の[定常波形 1 周期分](PERIODIC_ANALYSIS.ja.md)を求めます。時間はどちらも秒で指定し、`.PSS` を単独で実行します。 |
 | `.TEMP <t1> <t2> ...`（°C） | 各温度でのすべての解析（下を参照） |
 | `.STEP PARAM <名前> <開始> <終了> <刻み>`、`.STEP PARAM <名前> LIST <値>` | パラメーターの値ごとに 1 回ずつ、すべての解析（下を参照） |
 | `.FOUR <f> v(<ノード>) ...` | 過渡解析の後に、それぞれの信号の高調波 |
@@ -617,7 +617,7 @@ Linux と macOS では、制御側のプログラムが [`--control=stdio`](RUN_
 `--raw-binary-out` で確定済みの波形を読めます。最初の過渡解析は、先に `run` か `step` を送らなければ
 時刻 0 で一時停止します。標準入力を閉じると、そこまでの点を残して終了します。
 
-v0.0.5 は通常の一時停止と設定変更に対応します。開発版では、制御側が [`retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) を
+v0.0.5 から通常の一時停止と設定変更に対応しています。v0.0.6 では、制御側が [`retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) を
 有効にすると、収束しなかった過渡ステップを設定変更後に試し直せます。
 
 ## Python のツールを使う

@@ -19,7 +19,7 @@ the [User Manual](USER_MANUAL.md); for what is wrong or missing, see
 [KNOWN_ISSUES.md](../KNOWN_ISSUES.md).
 
 On 2026-12-30, all ten complete netlists in this manual ran successfully on `main` at `9743a7fc`.
-See [unreleased changes](../CHANGELOG.md#unreleased) for differences from v0.0.5.
+See the [v0.0.6 release notes](../CHANGELOG.md) for differences from v0.0.5.
 
 ## Contents
 
@@ -76,7 +76,7 @@ says which.
 | `--probe <signal>` | another signal in the output files, [below](#further-signals-in-the-output-files). May stand several times |
 | `--result <file>` | write a [JSON summary](RUN_RESULT.md) of the exit code, input files, measures and messages. A final Newton failure can include [node names](RUN_RESULT.md#nodes-that-did-not-settle) |
 
-To pause on a failed transient step in a development build, use `hello` to check for
+To pause on a failed transient step in v0.0.6, use `hello` to check for
 [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) and enable it before the first `run` or `step`.
 There is no separate command-line switch for retries.
 

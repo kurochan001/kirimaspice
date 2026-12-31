@@ -2,14 +2,18 @@
 
 [日本語](CHANGELOG.ja.md) · [README](README.md) · [Known issues](KNOWN_ISSUES.md)
 
-## Unreleased
+## v0.0.6 — 2026-12-31
 
 - **Breaking change.** Removed SSF output and its Zstandard dependency.
   Save waveforms with `--raw-binary-out waves.raw`. The `-o` path still sets
-  the base name for CSV and Touchstone. See the [migration guide](docs/notes/ssf-migration.md).
+  the base name for CSV and Touchstone. A command using only `-o waves.ssf` can succeed without saving waveforms.
+  See the [migration guide](docs/notes/ssf-migration.md) for CLI and C++ changes.
 - Added [periodic steady-state analysis](docs/PERIODIC_ANALYSIS.md) for driven circuits of known period through `.PSS` and the C++ API.
 - Added [HDF5 output](docs/notes/hdf5-output.md). Build with `KIRIMASPICE_WITH_HDF5=ON` to use `--hdf5-out`.
-- Added experimental [OSDI 0.5 support](docs/notes/verilog-a-osdi-plan.md#run). Build with `KIRIMASPICE_WITH_OSDI=ON` and use `--osdi` with a trusted native library to run `N` elements in operating-point, DC, AC, transient and noise analyses.
+- Added experimental [Verilog-A model support through OSDI 0.5](docs/notes/verilog-a-osdi-plan.md#run).
+  Compile models externally with OpenVAF. Build with `KIRIMASPICE_WITH_OSDI=ON` and pass a trusted native library
+  to `--osdi` by absolute path. Use `N` elements for operating points, single-source DC sweeps, AC, transient and noise analyses.
+  We [compared BSIM-CMG 112.1.0](docs/notes/verilog-a-osdi-plan.md#linux-x86-64-verification) with ngspice 47 on macOS arm64 and Linux x86-64.
 - AC sweeps now write complex voltages and currents to both [ASCII and binary raw files](docs/spec/AC_RAW.md). Python readers can select an AC plot from a multi-plot ASCII file.
 - Batch runs check output paths against the netlist, included files and other outputs, including generated CSV and Touchstone files. A collision stops the run with exit code 2.
 - Improved the accuracy of small branch currents in DC analysis and the rounding of numbers with scale suffixes. SCR and TRIAC operating points now cover the transition below the holding current.

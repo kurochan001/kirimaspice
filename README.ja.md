@@ -18,18 +18,20 @@
 kirimaspice は、開発初期のオープンソースの SPICE 回路シミュレータで、SystemVerilog シミュレータ
 [kirimasim](https://github.com/kurochan001/kirimasim) の姉妹プロジェクトです。SPICE のネットリストを読み、
 動作点、DC スイープ、過渡、AC、ノイズ、伝達関数、感度の解析を行い、結果を SPICE3 の raw ファイル、CSV、WAV で書き出します。
-最新の [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) では、ほかのプログラムから過渡解析を一時停止し、設定を変えて再開できます。
-小さな枝電流の収束判定や、刻みより短いパルスの計算も修正しました。
 Linux または macOS でソースからビルドできます。
 設計判断に結果を使う前に、[既知の問題](KNOWN_ISSUES.ja.md)を確認してください。
 
-**開発版 `main` の出力**　波形は `--raw-binary-out waves.raw` で保存します。AC では電圧と電流が複素数で入ります。
-`-o` は CSV と Touchstone の基底名を指定します。
+**[v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) への移行**　SSF 出力を廃止しました。
+波形は `--raw-binary-out waves.raw` で保存します。`-o` は CSV と Touchstone の基底名を指定します。
+[移行手順](docs/notes/ssf-migration.ja.md) · [リリースノート](CHANGELOG.ja.md)
 
-**開発版 `main` で追加した機能**　過渡解析で Newton 反復が上限に達し、自動復旧も尽きたときに、
-制御側のプログラムで設定を変え、[同じステップを試し直せます](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す)。
-この機能は v0.0.5 には含まれません。どちらも `--version` では `0.0.5` と表示されるため、`hello` の応答に `retryStep/1` があるかを確認します。
-`.PSS`、任意で有効にできる OSDI と HDF5、SSF 出力の廃止については[未リリースの変更](CHANGELOG.ja.md#未リリース)をご覧ください。
+**Verilog-A モデル対応（[OSDI 0.5 経由](docs/notes/verilog-a-osdi-plan.ja.md#run)・実験的機能）**
+OpenVAF などでモデルを事前にコンパイルし、信頼できるネイティブライブラリを `--osdi` で読み込みます。
+OSDI と [HDF5 出力](docs/notes/hdf5-output.ja.md)は[ビルド時に有効にします](#ビルド)。
+
+周期が既知の駆動回路には [`.PSS`](docs/PERIODIC_ANALYSIS.ja.md) を使えます。AC 掃引では電圧と電流を複素数で raw ファイルに保存します。
+制御側は `hello` の応答で [`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) への対応を確認し、
+過渡解析で収束しなかったステップを設定変更後に再試行できます。
 
 コードの大部分は AI のツールが生成しています。仕様、テスト、レビューには、
 [AI ポリシー](docs/spec/AI_POLICY.ja.md)のもとで人が責任を持ちます。
@@ -102,7 +104,7 @@ kirimasim と組み合わせたデジタル・アナログ混在シミュレー�
 
 OSDI の両段階は macOS arm64 と [Linux x86-64](docs/notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証) で検証しました。
 
-[未リリースの変更](CHANGELOG.ja.md#未リリース) · [既知の問題](KNOWN_ISSUES.ja.md)
+[v0.0.6 のリリースノート](CHANGELOG.ja.md) · [既知の問題](KNOWN_ISSUES.ja.md)
 
 ## 扱えるもの
 
@@ -151,8 +153,8 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 ## ほかの SPICE シミュレータとの比較
 
-無料で使える SPICE シミュレータを比べます。kirimaspice の列は[開発版 `9743a7fc`](#現状) が対象です。
-[公開版 v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) との差は[未リリースの変更](CHANGELOG.ja.md#未リリース)にまとめています。
+無料で使える SPICE シミュレータを比べます。kirimaspice の列は v0.0.6 が対象です。
+[公開版 v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) との差は[v0.0.6 のリリースノート](CHANGELOG.ja.md)にまとめています。
 ほかの列は節末の資料に基づき、旧版のマニュアルを使った箇所は出典に示しました。
 「未確認」は資料で確認できなかった項目で、非対応という意味ではありません。同じ指令名やモデル名でも、既定値や結果が異なることがあります。
 
@@ -171,14 +173,14 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 開発元 | The kirimaspice Authors | ngspice の開発者 | Sandia National Laboratories | Analog Devices（当初は Linear Technology） | Qorvo | UC Berkeley | UC Berkeley |
 | 開始 | 2026 年 | 1999 年 | 1999 年。オープンソースは 6.0（2013 年）から | 1999 年 | 2023 年 | 1985 年（3A1） | 1975 年 |
-| 確認した配布版 | [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) | 47（2026 年 8 月） | 7.10（2025 年） | 26.2.1（Windows x64、macOS）、26.0.2（Windows 11 ARM64） | 未確認 | 3f5 | 2G6（1983 年） |
+| 確認した配布版 | [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) | 47（2026 年 8 月） | 7.10（2025 年） | 26.2.1（Windows x64、macOS）、26.0.2（Windows 11 ARM64） | 未確認 | 3f5 | 2G6（1983 年） |
 | 開発 | 継続中（初期段階） | 継続中 | 継続中 | 継続中 | 継続中 | 過去の配布版 | 終了。2G6 が FORTRAN 版の最後 |
 | 言語 | C++23 | C | C++ | 未確認 | 未確認 | C | FORTRAN |
 | ライセンス | Apache-2.0 WITH LLVM-exception | 修正 BSD（一部のファイルは異なる） | GPL-3.0-or-later | フリーウェア（ソース非公開） | フリーウェア（ソース非公開）。商用利用も無料 | BSD（現在） | パブリックドメイン |
 | OS | Linux、macOS。Windows は未テスト | Linux、Windows、macOS、BSD | Windows 11（シリアル版のみ）、RHEL 8 と 9、macOS | Windows、macOS | Windows 10（64 ビット）と 11 | UNIX、MS-DOS | UNIX、VMS |
 | 使い方 | コマンドライン（バッチ）。過渡解析のセッションを動かす C と C++ の API。Python のツール | コマンドライン（対話とバッチ）。共有ライブラリ | コマンドライン。C と Python のインターフェース | 回路図エディタと波形ビューア | 回路図エディタと波形ビューア | コマンドラインと X Window のプロット | テキストのネットリストを読み、ラインプリンタ用のリストを出力 |
 | デジタル・アナログ混在 | kirimasim と VPI・固定刻みの C API で連携。`A` ブリッジにはホストが必要 | XSPICE のデジタルモデル。`d_cosim` で Verilog や VHDL | `U` デジタル素子。外部とは Python や VPI で連携 | 理想論理ゲート（`A` デバイス） | Verilog と C++ のブロック | 未確認 | 未確認 |
-| 公開されたテスト結果・テスト一式 | [v0.0.5](#現状) は Ubuntu で 2,553 件合格、1 件スキップ | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 未確認 | 未確認 | 未確認 | 未確認 |
+| 公開されたテスト結果・テスト一式 | [構成ごとの結果](#現状)と[テスト一式](tests/) | 回帰テストの回路（`make check` で実行） | 回帰テスト一式を別に公開 | 未確認 | 未確認 | 未確認 | 未確認 |
 | ソースからのビルド | CMake と Ninja | `configure` と `make` | CMake（Autotools は 7.10 で非推奨） | ソースなし（インストーラ） | ソースなし（インストーラ） | 未確認 | 未確認 |
 | 主な用途 | kirimasim とのデジタル・アナログ混在。ソルバーを順に追う文書 | 汎用。KiCad や Qucs-S の裏で動く | 並列計算機（MPI）での大規模な回路 | Analog Devices のモデルを使うアナログ回路 | 電源回路とアナログ回路 | ngspice の土台 | SPICE を広く使われるものにした版 |
 
@@ -263,7 +265,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 | 自動化 | Python のツール、`.control` の一部、[標準入出力による制御](docs/RUN_CONTROL.ja.md) | `.control` のスクリプト、共有ライブラリ | C と Python のインターフェース | コマンドラインのバッチモード | コマンドライン、Python | nutmeg のコマンド | 未確認 |
 | 過渡解析の再開 | 同じプロセスで[一時停止・再開](docs/RUN_CONTROL.ja.md)。[API セッション](docs/USER_MANUAL.ja.md#過渡解析を別のプログラムから使う)内で確定・巻き戻し | `snsave` と `snload` でファイルに保存・復元（XSPICE 素子と多項式電源を除く） | `.OPTIONS RESTART` のチェックポイントファイル | `.SAVESTATE` と `.LOADSTATE` のファイル（24.1 以降） | 未確認 | 中断後に `resume` | 未確認 |
 
-**VS Code で使う場合**　kirimaspice v0.0.5 と、[kirimasim-vscode の `main` からビルドした拡張機能](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.ja.md#インストール)を組み合わせます。
+**VS Code で使う場合**　kirimaspice v0.0.5 または v0.0.6 と、[kirimasim-vscode の `main` からビルドした拡張機能](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.ja.md#インストール)を組み合わせます。
 公開済みの拡張機能 v0.1.0 には SPICE 機能がありません。
 本体の [`kirimaspice inspect`](docs/INSPECT.ja.md) が回路の接続を JSON で出力し、拡張機能が回路図を描きます。
 解析後は[回路図に電圧と電流を表示](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.ja.md#回路図に値を表示するs5)できます。
@@ -272,7 +274,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 <summary>出典（比較表を 2026-12-29 に更新）</summary>
 
 - kirimaspice：[現状](#現状)、[KNOWN_ISSUES のプラットフォーム](KNOWN_ISSUES.ja.md#プラットフォーム)、[デジタル・アナログ混在シミュレーション](docs/MIXED_SIGNAL.ja.md)、[リファレンスマニュアル](docs/REFERENCE_MANUAL.ja.md)、[ライブラリにあるほかの解析](docs/ARCHITECTURE.ja.md#ライブラリにあるほかの解析)
-- kirimaspice の [v0.0.5 リファレンス](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/REFERENCE_MANUAL.ja.md)（指令、モデル、出力形式）と[過渡解析](docs/TRANSIENT_ANALYSIS.ja.md)
+- kirimaspice の [v0.0.6 リファレンス](docs/REFERENCE_MANUAL.ja.md)（指令、モデル、出力形式）と[過渡解析](docs/TRANSIENT_ANALYSIS.ja.md)
 - 2026-12-29 に確認した資料
   - ngspice の[リリース 47](https://ngspice.sourceforge.io/news.html)（WAV、`pyplot`）と[マニュアル 47](https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf) の 1.2、4〜5、7.6、11〜13 節（解析、電源、モデル、ソルバー、OpenMP、状態保存、`wrs2p`）
   - Xyce の [Reference Guide 7.10](https://xyce.sandia.gov/download/2068/?tmstv=1754510749) の 2.1〜2.3、5.1、6.2 節（解析、再開、出力、素子、積分法、AC の制限）と [XDM 2.7](https://xyce.sandia.gov/files/xyce/XDM_User_Guide_2.7.pdf) の 1、6 章（ネットリスト変換）
@@ -347,7 +349,7 @@ ctest --test-dir build --output-on-failure
 ビルドディレクトリはどこに置いてもかまいません。`tools/local_ci.py` は `build/` を使います。
 SuiteSparse がほかの場所にある場合は、最初のコマンドに `-DCMAKE_PREFIX_PATH=<その場所>` を加えます。
 
-開発版 `main` では次の 2 機能を選べます。既定はどちらも無効です。使う機能の指定を `cmake -S` の行に追加して再ビルドします。
+v0.0.6 では次の 2 機能を選べます。既定はどちらも無効です。使う機能の指定を `cmake -S` の行に追加して再ビルドします。
 
 | CMake での指定 | 有効になる機能 |
 | --- | --- |

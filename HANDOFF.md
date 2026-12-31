@@ -1,9 +1,10 @@
-# 開発引き継ぎ（2026年12月30日更新）
+# 開発引き継ぎ（2026年12月31日更新）
 
-[v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) は 2026-12-28 に `b77303b9` からソースで正式公開した。
-[未リリースの変更](CHANGELOG.ja.md#未リリース)には、過渡解析の再試行、`.PSS`、任意の OSDI と HDF5、AC の複素数 raw 出力、SSF 出力の廃止が含まれる。
-公開版と開発版の `--version` はどちらも `0.0.5`。結果にはビルドしたコミットを添える。
-[`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) への対応は `hello` の `result.extensions` で確認する。
+[v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) は Linux と macOS 向けのソース配布。
+[リリースノート](CHANGELOG.ja.md)に SSF 出力の廃止と[移行手順](docs/notes/ssf-migration.ja.md)、AC の複素数 raw 出力、`.PSS`、計算結果の変更をまとめた。
+Verilog-A モデルの読み込みは OSDI 0.5 経由の実験的機能。OSDI と HDF5 は既定で無効。
+`--version` は `0.0.6`。[`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) への対応は `hello` の `result.extensions` で確認する。
+前版 [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) は 2026-12-28 に `b77303b9` からソースで正式公開した。
 
 ## 再開の手順
 

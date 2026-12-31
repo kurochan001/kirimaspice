@@ -101,7 +101,7 @@ copy of `_deps` and pass
 
 ### Can I use kirimaspice on my circuits now?
 
-[v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) is the latest release. Start with a small
+[v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) is the latest release. Start with a small
 circuit whose result you can check analytically. The program runs the [operating point](GLOSSARY.md#operating-point),
 [DC sweep](GLOSSARY.md#dc-sweep), [transient](GLOSSARY.md#transient),
 [AC](GLOSSARY.md#ac-analysis), [transfer function](GLOSSARY.md#transfer-function),
@@ -116,7 +116,7 @@ parameters the parser reads; read
 ### What should I record when a result needs reproducing?
 
 The version (`kirimaspice --version`, or the first line the program logs,
-`kirimaspice: info: kirimaspice v0.0.5 - SPICE circuit simulator`), the
+`kirimaspice: info: kirimaspice v0.0.6 - SPICE circuit simulator`), the
 commit you built, the netlist, the command line, your operating system,
 compiler and SuiteSparse version.
 
@@ -504,7 +504,7 @@ unknown device type or `LEVEL` is an error.
 | `.SUBCKT`, `.MODEL`, `.PARAM`, `.LIB` sections, `B` sources | Read as ngspice reads them |
 | BSIM4 cards (`LEVEL` 14 or 54) | Read, with `MOBMOD` 0 to 6 |
 | BSIM3 cards (`LEVEL` 8 or 49) | Read as BSIM3v3.3, whatever their `VERSION` ([known issues](../KNOWN_ISSUES.md#device-models)) |
-| BSIM-CMG and other Verilog-A models | On `main`, enable [OSDI 0.5](notes/verilog-a-osdi-plan.md#run) and pass a trusted compiled library to `--osdi`. Tested with BSIM-CMG 112.1.0. Unavailable in v0.0.5. |
+| BSIM-CMG and other Verilog-A models | In v0.0.6, enable [OSDI 0.5](notes/verilog-a-osdi-plan.md#run) and pass a trusted compiled library to `--osdi`. Tested with BSIM-CMG 112.1.0. Unavailable in v0.0.5. |
 | Forms of LTspice that ngspice does not share | [Many are read](PORTING.md#netlists-written-for-ltspice) |
 | Syntax of PSPICE, HSPICE or Spectre that ngspice does not share | Not confirmed as a whole; some forms of PSPICE are read, such as `SDT()`, `limit(x,low,high)` in a `B` source and the sweeps of [`.DC`](REFERENCE_MANUAL.md#sweeps-of-dc) |
 | Encrypted parts | Not readable |
@@ -699,7 +699,7 @@ different `tstep`.
 v0.0.5 exits on a final convergence failure. With `--result run.json` you may see
 [up to three unsettled nodes](RUN_RESULT.md#nodes-that-did-not-settle). Their names alone do not establish the cause.
 
-On main a host can enable [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) before starting.
+In v0.0.6 a host can enable [`retryStep/1`](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) before starting.
 A transient then pauses if a step exhausts automatic recovery and hits the Newton limit.
 For example, raise `ITL4` with `set`, then send `retry` with the same `failureId`.
 The solver pauses again after one accepted step. Check the waveform and send `run` to continue.

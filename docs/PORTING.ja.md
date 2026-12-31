@@ -2,7 +2,7 @@
 
 [English](PORTING.md) · [プロジェクトの README](../README.ja.md) · この文書は英語版を正とします。日本語版はその訳で、両者が食い違う場合は英語版に従います。
 
-**2026-12-30 更新**　[開発版 `main`](../CHANGELOG.ja.md#未リリース) に合わせています。この手引きは、ngspice 用に書いたネットリストを
+**2026-12-31 更新**　[公開版 v0.0.6](../CHANGELOG.ja.md) に合わせています。この手引きは、ngspice 用に書いたネットリストを
 kirimaspice で動かすためのものです。同じ点、コマンドの対応、ネットリストで確かめることを、ふつう出会う順に
 書きます。違いはどれも、kirimaspice と ngspice-47（項目に書いてあるところでは ngspice-45.2）を動かして
 見つけたものです。詳しいことと測った値は
@@ -56,7 +56,7 @@ ngspice-47 は、kirimaspice が書く ASCII とバイナリの raw ファイル
 | `O` | 有損失線路。パラメータは `LTRA` のカード | 同じ（`L` と `C` は 0 より大きい値）。パラメータを素子の行に書くこともできる |
 | `A` | XSPICE のコードモデル全般 | `adc_bridge` と `dac_bridge` だけ。混在シミュレーションのセッションで使う |
 | **`Y`** | **単一の有損失線路（TXL）** | **TRIAC** |
-| `N` | Verilog-A か数値デバイス | 開発版 `main` では実験用の [OSDI 0.5](notes/verilog-a-osdi-plan.ja.md#run) でコンパイル済みの Verilog-A モデルに対応。v0.0.5 では利用不可 |
+| `N` | Verilog-A か数値デバイス | v0.0.6 では実験用の [OSDI 0.5](notes/verilog-a-osdi-plan.ja.md#run) でコンパイル済みの Verilog-A モデルに対応。v0.0.5 では利用不可 |
 | `P`、`U` | 結合線路、RC 線路かデジタル素子 | 解釈のエラー |
 
 `N` を使うには `-DKIRIMASPICE_WITH_OSDI=ON` でビルドし、信頼できるライブラリ 1 個の絶対パスを `--osdi` に渡します。

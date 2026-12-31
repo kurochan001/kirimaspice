@@ -2,15 +2,15 @@
 
 [Project README](../README.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds. · [日本語](README.ja.md)
 
-**Updated 2026-12-30.** Both [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) and development build `9743a7fc` support transient control and JSON results.
-[Retrying a failed step](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) requires the development build.
-Both report `kirimaspice 0.0.5` with `--version`. Include the commit you built when reporting a result.
+**Updated 2026-12-31 for [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6).**
+A host can control a transient, [retry a failed step](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) and read JSON results.
+Check `kirimaspice --version` when reporting a result. Include the commit for a development build.
 Earlier measurements retain the version or commit used for the run.
 
-On `main`, use [`.PSS`](PERIODIC_ANALYSIS.md) for one period of a driven waveform,
+In v0.0.6, use [`.PSS`](PERIODIC_ANALYSIS.md) for one period of a driven waveform,
 [`--osdi`](notes/verilog-a-osdi-plan.md#run) for compiled Verilog-A models and
 [`--hdf5-out`](notes/hdf5-output.md) for compressed archives. The last two options require a build with the feature enabled.
-[Unreleased changes](../CHANGELOG.md#unreleased) cover complex AC raw plots and migration from SSF.
+The [release notes](../CHANGELOG.md) cover complex AC raw plots and migration from SSF.
 
 ![Five paths from the README. To use it: Examples, User Manual, Reference Manual. From ngspice: Moving from ngspice, Netlist conventions, Known issues. To choose a model: Device models, What each includes, Known issues. To understand it: How the solver works, Transient analysis, Architecture. To connect or change it: Mixed-signal, Development, CLAUDE.md.](figures/documents-map.svg)
 
@@ -32,7 +32,7 @@ On `main`, use [`.PSS`](PERIODIC_ANALYSIS.md) for one period of a driven wavefor
 | Which harmonics are in a waveform, and what is its spectrum? | [FAQ](FAQ.md#how-do-i-get-the-spectrum-of-a-waveform) | [Reference Manual](REFERENCE_MANUAL.md#spectra-in-a-control-block) |
 | How does another program read the circuit of a netlist? | [The circuit as JSON](INSPECT.md) | |
 | How does another program pause a transient and draw its waveforms while it runs? | [Follow and control a run](RUN_CONTROL.md) | |
-| How can a host change settings and retry a failed step? | [`retryStep/1` on main](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) | [Node names in the final result](RUN_RESULT.md#nodes-that-did-not-settle) |
+| How can a host change settings and retry a failed step? | [`retryStep/1` in v0.0.6](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) | [Node names in the final result](RUN_RESULT.md#nodes-that-did-not-settle) |
 | How does another program read the measures and the reason of a failure? | [The result of a run](RUN_RESULT.md) | |
 | How do I drive it from Python? | [User Manual: Python tools](USER_MANUAL.md#use-the-python-tools) | |
 | How is the code organised? | [Architecture](ARCHITECTURE.md) | |

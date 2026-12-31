@@ -31,7 +31,7 @@
 | [buck_converter.sp](buck_converter.sp) | パワー MOSFET、素子の電流、電力を求める `par('...')`、自分の熱で温まるダイオード | 過渡解析 | 負荷の電力と損失の合計 | 9.4036 W（電源が出す電力） | 9.4034 W | 1e-3 W |
 | [gm_over_id.sp](gm_over_id.sp) | 動作点の値の出力 `@m1[gm]` と、それを使う `.MEASURE` | DC スイープ | 求めた幅での、gm/ID = 15 /V のときの gm | 1 mS | 0.99955 mS | 2e-6 S |
 
-## 開発版 `main` の追加例
+## v0.0.6 の追加例
 
 - [`periodic_rc.sp`](periodic_rc.sp) は [`.PSS`](../docs/PERIODIC_ANALYSIS.ja.md) で矩形波に対する RC 回路の定常応答を 1 周期分保存します。周期 100 µs、刻み 1 µs で両端を含めて 101 点です。
 - [`osdi_divider.sp`](osdi_divider.sp) は 1 kΩ の抵抗の片方をコンパイル済みの Verilog-A モデルで置き換えます。[OSDI のビルドと実行の手順](../docs/notes/verilog-a-osdi-plan.ja.md#run)に従い、`out` が 1.65 V になることを確認してください。

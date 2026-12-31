@@ -2,14 +2,18 @@
 
 [English](CHANGELOG.md) · [README](README.ja.md) · [既知の問題](KNOWN_ISSUES.ja.md)
 
-## 未リリース
+## v0.0.6 — 2026-12-31
 
 - **互換性に関わる変更**　SSF 出力とそのための Zstandard 依存を削除しました。
   波形は `--raw-binary-out waves.raw` で保存してください。`-o` は CSV と Touchstone の基底名を指定します。
-  [移行手順](docs/notes/ssf-migration.ja.md)に従ってください。
+  `-o waves.ssf` だけを指定した場合、正常終了しても波形は保存されません。
+  CLI と C++ の変更点は[移行手順](docs/notes/ssf-migration.ja.md)をご覧ください。
 - [周期定常解析](docs/PERIODIC_ANALYSIS.ja.md)を追加しました。周期を指定する `.PSS` と C++ API を使えます。
 - [HDF5 出力](docs/notes/hdf5-output.ja.md)を追加しました。`KIRIMASPICE_WITH_HDF5=ON` でビルドすると `--hdf5-out` が使えます。
-- 実験用の [OSDI 0.5 対応](docs/notes/verilog-a-osdi-plan.ja.md#run)を追加しました。`KIRIMASPICE_WITH_OSDI=ON` でビルドし、信頼できるネイティブライブラリを `--osdi` で指定すると、動作点・DC・AC・過渡・雑音解析で `N` 素子を使えます。
+- [Verilog-A モデル対応（OSDI 0.5 経由・実験的機能）](docs/notes/verilog-a-osdi-plan.ja.md#run)を追加しました。
+  OpenVAF などでモデルを事前にコンパイルします。`KIRIMASPICE_WITH_OSDI=ON` でビルドし、信頼できるネイティブライブラリの
+  絶対パスを `--osdi` で指定すると、動作点・独立電源 1 個の DC 掃引・AC・過渡・雑音解析で `N` 素子を使えます。
+  macOS arm64 と Linux x86-64 で [BSIM-CMG 112.1.0 の解析結果](docs/notes/verilog-a-osdi-plan.ja.md#linux-x86-64-での検証)を ngspice 47 と照合しました。
 - AC 掃引の電圧と電流を [ASCII とバイナリの両方の raw ファイル](docs/spec/AC_RAW.ja.md)に複素数で保存します。Python から複数プロットを含む ASCII raw ファイルの AC プロットを選べます。
 - バッチ実行では、出力先がネットリスト、読み込んだファイル、ほかの出力先と重なると終了コード 2 で停止します。自動生成する CSV と Touchstone も検査します。
 - DC 解析での微小な枝電流の計算と、倍率の接尾辞が付いた数値の丸めを改善しました。SCR と TRIAC は保持電流を下回る遷移領域でも動作点を求められます。

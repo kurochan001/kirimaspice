@@ -2,12 +2,12 @@
 
 [English](ssf-migration.md) · [結果を保存する](../USER_MANUAL.ja.md#結果を保存する) · [HDF5 出力仕様](hdf5-output.ja.md)
 
-**対象は v0.0.5 の後の開発版です。** 開発版では SSF 出力を廃止しました。
+**v0.0.5 から v0.0.6 への移行**　v0.0.6 で SSF 出力を廃止しました。
 公開済みの v0.0.5 や保存済みのファイルは変更しません。HDF5 を有効にしなくても移行できます。
 
 ## 利用者の手順
 
-| 目的 | 開発版での指定 |
+| 目的 | v0.0.6 での指定 |
 |---|---|
 | 動作点、DC 掃引、AC、過渡、周期定常、ノイズを保存 | `--raw-binary-out waves.raw` |
 | テキストで波形を確認 | `--raw-out waves.raw` |
@@ -34,7 +34,7 @@ build/kirimaspice -o waves --raw-out ac.raw examples/rc_lowpass_ac.sp
    C++ から `SSFWriter` を使っていた場合は `RawBinaryWriter` の API に合わせて呼び出しを変更します。
    `.SAVE` の選択、`.STEP` と `.TEMP` の出力、複数解析、WAV、制御モードの検査は残しています。
 2. **拡張機能**　現行の kirimasim-vscode が渡す `--raw-binary-out=waves.raw -o waves.ssf` は
-   開発版でも `waves.raw` と必要な `waves_ac.csv` などを生成します。表示は raw を使用します。
+   v0.0.6 でも `waves.raw` と必要な `waves_ac.csv` などを生成します。表示は raw を使用します。
    旧版をサポートする間は、この引数を維持できます。旧版に `-o waves` を渡すと `waves` という SSF を
    書くことがあるため、引数の整理は対応バージョンと過去の実行記録の検証方法を確認してから行います。
 3. **リリース前**　上記2例、旧引数と既存ファイルの保護、信号の絞り込み、降順と入れ子の DC、

@@ -14,8 +14,8 @@ kirimaspice --control=stdio --raw-binary-out=out.raw deck.cir
 **一時停止しても結果は変わりません。** ソルバーは、ステップとステップの間で、状態を保ったまま待ちます。値は、
 `--control` なしの実行と 1 ビットも違いません。
 
-以下の例は v0.0.5 の応答です。開発版の `hello` は [`retryStep/1`](#収束しなかった過渡ステップを試し直す) を
-`extensions` に含めます。`tool.version` が同じ場合もあるため、この項目で対応を判定してください。
+以下の例は v0.0.5 の応答です。v0.0.6 の `hello` は [`retryStep/1`](#収束しなかった過渡ステップを試し直す) を
+`extensions` に含めます。開発版を含め、この項目で対応を判定してください。
 
 ## 例
 
@@ -88,7 +88,7 @@ stateDiagram-v2
 
 | メソッド | `params` | はたらき |
 | --- | --- | --- |
-| `hello` | 任意の `enable`（開発版） | `schema`、`tool`、`methods`、[`settings`](#実行中の設定) と、対応する場合は [`extensions`](#利用を申し込む) を返す |
+| `hello` | 任意の `enable`（v0.0.6 以降） | `schema`、`tool`、`methods`、[`settings`](#実行中の設定) と、対応する場合は [`extensions`](#利用を申し込む) を返す |
 | `status` | | 実行中の `analysis` とその `plot`、過渡解析の `time` と `points`、`pace` を返す。このとき raw ファイルには、その点数が入っている |
 | `run` | `until`：時刻（秒） | `until` 以後の最初の点まで続ける。省くと最後まで |
 | `step` | `count`：省くと 1 | この数だけステップを進める |
@@ -181,7 +181,7 @@ stateDiagram-v2
 
 ## 収束しなかった過渡ステップを試し直す
 
-**v0.0.5 より後の開発版で使えます。** `kirimaspice.control/1` の任意の拡張 `retryStep/1` です。
+**v0.0.6 から使えます。** `kirimaspice.control/1` の任意の拡張 `retryStep/1` です。
 通常の制御、バッチ、C API、[実行結果](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/RUN_RESULT.ja.md)の形式は変えません。
 
 ### 利用を申し込む

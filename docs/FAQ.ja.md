@@ -91,7 +91,7 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 
 ### 自分の回路で kirimaspice を使えますか？
 
-最新のリリースは [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) です。まず解析解が分かる小さな回路で結果を照合してください。
+最新のリリースは [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) です。まず解析解が分かる小さな回路で結果を照合してください。
 プログラムは、ネットリストの
 [動作点](GLOSSARY.ja.md#operating-point)、[DC スイープ](GLOSSARY.ja.md#dc-sweep)、
 [過渡解析](GLOSSARY.ja.md#transient)、[AC 解析](GLOSSARY.ja.md#ac-analysis)、
@@ -105,7 +105,7 @@ SuiteSparse の開発用ファイルです。Ubuntu と Debian では `libsuites
 ### 結果を再現できるように、何を残せばよいですか？
 
 版（`kirimaspice --version`、またはプログラムが最初にログに出す行
-`kirimaspice: info: kirimaspice v0.0.5 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
+`kirimaspice: info: kirimaspice v0.0.6 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
 コマンドライン、OS、コンパイラと SuiteSparse の版です。
 
 ### ログの行はどこに出ますか？
@@ -459,7 +459,7 @@ v0.0.1 ではこの場合もこのメッセージになるため、電源の名�
 | `.SUBCKT`、`.MODEL`、`.PARAM`、`.LIB` のセクション、`B` 電源 | ngspice と同じように読む |
 | BSIM4 のカード（`LEVEL` 14、54） | 読む。`MOBMOD` は 0 から 6 |
 | BSIM3 のカード（`LEVEL` 8、49） | `VERSION` にかかわらず BSIM3v3.3 として読む（[既知の問題](../KNOWN_ISSUES.ja.md#デバイスモデル)） |
-| BSIM-CMG などの Verilog-A モデル | 開発版 `main` で [OSDI 0.5](notes/verilog-a-osdi-plan.ja.md#run) を有効にし、信頼できるコンパイル済みライブラリを `--osdi` で指定。BSIM-CMG 112.1.0 で確認済み。v0.0.5 では利用不可 |
+| BSIM-CMG などの Verilog-A モデル | v0.0.6 で [OSDI 0.5](notes/verilog-a-osdi-plan.ja.md#run) を有効にし、信頼できるコンパイル済みライブラリを `--osdi` で指定。BSIM-CMG 112.1.0 で確認済み。v0.0.5 では利用不可 |
 | ngspice にない LTspice の書き方 | [多くを読む](PORTING.ja.md#ltspice-用のネットリスト) |
 | ngspice にない PSPICE、HSPICE、Spectre の文法 | 全体としては未確認。PSPICE の書き方の一部は読む（`SDT()`、`B` 電源の `limit(x,low,high)`、[`.DC`](REFERENCE_MANUAL.ja.md#dc-の掃引) の掃引など） |
 | 暗号化された部分 | 読めない |
@@ -622,7 +622,7 @@ transient step 21 from t=1.875e-10 s with dt=1e-15 s: Newton iteration limit (IT
 v0.0.5 では、最終的な収束失敗で終了します。`--result run.json` を付けておくと、
 [電圧が定まらなかったノード](RUN_RESULT.ja.md#収束しなかったノード)を最大 3 つ確認できます。名前だけでは原因は分かりません。
 
-開発版で制御側が事前に [`retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) を有効にした場合は、
+v0.0.6 で制御側が事前に [`retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) を有効にした場合は、
 過渡ステップで自動復旧を使い切り Newton 反復の上限に達すると一時停止します。
 例えば `set` で `ITL4` を増やし、同じ `failureId` で `retry` を送ります。次の 1 ステップが確定すると
 再び一時停止します。波形を確認し、続けるときは `run` を送ります。動作点は再試行の対象外です。

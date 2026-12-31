@@ -2,12 +2,12 @@
 
 [日本語](ssf-migration.ja.md) · [Save the results](../USER_MANUAL.md#save-the-results) · [HDF5 output](hdf5-output.md)
 
-**Applies to development builds after v0.0.5.** The simulator no longer writes SSF files.
+**Upgrading from v0.0.5 to v0.0.6.** The simulator no longer writes SSF files.
 The published v0.0.5 release and existing files are unchanged. Migration can proceed independently of HDF5.
 
 ## Changing a command
 
-| Goal | Options on the development build |
+| Goal | Options in v0.0.6 |
 |---|---|
 | Save operating points, DC sweeps, AC, transients, periodic steady state and noise | `--raw-binary-out waves.raw` |
 | Inspect waveforms as text | `--raw-out waves.raw` |
@@ -43,6 +43,6 @@ There is no SSF reader or automatic converter.
 3. **Before release.** Check the two examples, legacy arguments, preservation of existing files, signal filtering,
    descending and nested DC sweeps, parameter and temperature sweeps, and pause and resume in control mode.
    Check help and both languages of the documentation. Record local and GitHub CI results.
-   The released v0.0.5 binary remains available to reproduce prior behavior.
+   Build [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) from source to reproduce prior behavior.
 4. **Optional HDF5 output.** For archiving long traces see [HDF5](hdf5-output.md).
    Continue using binary raw for live display.

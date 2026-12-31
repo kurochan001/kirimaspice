@@ -16,8 +16,8 @@ is available starting with v0.0.5. For a circuit that takes part in the simulati
 **A pause changes no result.** The solver waits between two of its steps and keeps its state.
 The values are those of a run without `--control`, bit for bit.
 
-The example below shows v0.0.5. On `main` the `hello` reply also lists [`retryStep/1`](#retrying-a-transient-step-that-did-not-converge)
-under `extensions`. Check that entry for support because `tool.version` can be the same in both builds.
+The example below shows v0.0.5. In v0.0.6 the `hello` reply also lists [`retryStep/1`](#retrying-a-transient-step-that-did-not-converge)
+under `extensions`. Check that entry to detect support, including in development builds.
 
 ## An example
 
@@ -91,7 +91,7 @@ is handled gets one answer with its `id`, in the order of the requests: a `resul
 
 | Method | `params` | Effect |
 | --- | --- | --- |
-| `hello` | optional `enable` on main | returns `schema`, `tool`, `methods`, [`settings`](#settings-during-a-run) and, where supported, [`extensions`](#opting-in) |
+| `hello` | optional `enable` in v0.0.6 | returns `schema`, `tool`, `methods`, [`settings`](#settings-during-a-run) and, where supported, [`extensions`](#opting-in) |
 | `status` | | gives the `analysis` in progress and its `plot`, the `time` and `points` of a transient, and the `pace`. The raw file then has these points |
 | `run` | `until`: a time in seconds | goes on, up to the first point at or after `until`. Without it, to the end |
 | `step` | `count`: 1 without it | goes on for this number of steps |
@@ -185,7 +185,7 @@ A request that is refused changes nothing, and the run stays as it is.
 
 ## Retrying a transient step that did not converge
 
-**Available in the development version after v0.0.5.** The optional extension `retryStep/1` to `kirimaspice.control/1`
+**Available starting with v0.0.6.** The optional extension `retryStep/1` to `kirimaspice.control/1`
 leaves ordinary control, batch runs, the C API and the [result format](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/RUN_RESULT.md) unchanged.
 
 ### Opting in

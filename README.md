@@ -19,20 +19,20 @@ kirimaspice is an open-source SPICE circuit simulator in early development,
 and a sister project of [kirimasim](https://github.com/kurochan001/kirimasim),
 the SystemVerilog simulator. It reads a SPICE netlist, runs operating-point,
 DC-sweep, transient, AC, noise, transfer-function and sensitivity analyses,
-and writes the results as SPICE3 raw files, CSV or WAV. The latest release,
-[v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5), lets another program pause a transient, change settings
-and resume it. It also corrects the convergence test for small branch currents
-and the handling of pulses shorter than a time step. Build from source on Linux or macOS.
+and writes the results as SPICE3 raw files, CSV or WAV. Build from source on Linux or macOS.
 Check the [known limitations](KNOWN_ISSUES.md) before using a result for a design decision.
 
-**Output on `main`.** Save waveforms with `--raw-binary-out waves.raw`.
-AC sweeps include complex voltages and currents.
-Use `-o` to set the base name for CSV and Touchstone.
+**Upgrading to [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6).** SSF output has been removed.
+Use `--raw-binary-out waves.raw` for waveforms. The `-o` option sets the base name for CSV and Touchstone.
+[Migration guide](docs/notes/ssf-migration.md) · [Release notes](CHANGELOG.md)
 
-**New on `main` after v0.0.5.** If a transient step still hits the Newton iteration limit after automatic recovery,
-a host can change the settings and [retry that step](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge).
-Both builds report `0.0.5`. Check the `hello` reply for `retryStep/1` to detect support.
-See [unreleased changes](CHANGELOG.md#unreleased) for `.PSS`, optional OSDI and HDF5 support, and the removal of SSF output.
+**Experimental Verilog-A support through [OSDI 0.5](docs/notes/verilog-a-osdi-plan.md#run).**
+Compile models externally with OpenVAF and load a trusted native library with `--osdi`.
+OSDI and [HDF5 output](docs/notes/hdf5-output.md) are [optional build features](#building).
+
+Use [`.PSS`](docs/PERIODIC_ANALYSIS.md) for driven circuits of known period. AC sweeps now save complex voltages
+and currents in raw files. Hosts can check the `hello` reply for [`retryStep/1`](docs/RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge)
+to retry a failed transient step after changing solver settings.
 
 AI tools generated most of the code. People are
 responsible for the specifications, the tests and the review, under the
@@ -108,7 +108,7 @@ signals in one FST file.
 
 We verified both OSDI stages on macOS arm64 and [Linux x86-64](docs/notes/verilog-a-osdi-plan.md#linux-x86-64-verification).
 
-[Unreleased changes](CHANGELOG.md#unreleased) · [Known issues](KNOWN_ISSUES.md)
+[v0.0.6 release notes](CHANGELOG.md) · [Known issues](KNOWN_ISSUES.md)
 
 ## What it handles
 
@@ -162,7 +162,7 @@ Voltage and current sources accept DC and AC inputs and the `PULSE`, `SIN`, `EXP
 ## Compared with other SPICE simulators
 
 These tables compare SPICE simulators that are free to use. The kirimaspice
-column describes [`main` at `9743a7fc`](#status). See the [unreleased changes](CHANGELOG.md#unreleased)
+column describes v0.0.6. See the [release notes](CHANGELOG.md)
 for differences from [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5).
 The other columns summarize the sources below, including older manuals where noted.
 "Not confirmed" means support is unknown. A shared directive or
@@ -183,14 +183,14 @@ model name does not guarantee the same defaults or results.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Developer | The kirimaspice Authors | ngspice contributors | Sandia National Laboratories | Analog Devices (first Linear Technology) | Qorvo | UC Berkeley | UC Berkeley |
 | Since | 2026 | 1999 | 1999; open source since 6.0 (2013) | 1999 | 2023 | 1985 (3A1) | 1975 |
-| Release checked | [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) | 47 (August 2026) | 7.10 (2025) | 26.2.1 (Windows x64, macOS), 26.0.2 (Windows 11 ARM64) | Not confirmed | 3f5 | 2G6 (1983) |
+| Release checked | [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) | 47 (August 2026) | 7.10 (2025) | 26.2.1 (Windows x64, macOS), 26.0.2 (Windows 11 ARM64) | Not confirmed | 3f5 | 2G6 (1983) |
 | Development | Active, early stage | Active | Active | Active | Active | Historical release | Ended; 2G6 was the last FORTRAN version |
 | Language | C++23 | C | C++ | Not confirmed | Not confirmed | C | FORTRAN |
 | License | Apache-2.0 WITH LLVM-exception | Modified BSD; some files differ | GPL-3.0-or-later | Freeware, closed source | Freeware, closed source; free for commercial use | BSD (today) | Public domain |
 | Operating systems | Linux, macOS; Windows not tested | Linux, Windows, macOS, BSD | Windows 11 (serial only), RHEL 8 and 9, macOS | Windows, macOS | Windows 10 (64-bit) and 11 | UNIX, MS-DOS | UNIX, VMS |
 | Interface | Command line (batch); C and C++ API for a transient session; Python tools | Command line, interactive or batch; shared library | Command line; C and Python interfaces | Schematic editor and waveform viewer | Schematic editor and waveform viewer | Command line with X Window plots | Text netlist in, line-printer listing out |
 | Mixed-signal | kirimasim via VPI and the fixed-step C API (host required for `A` bridges) | XSPICE digital models; Verilog or VHDL through `d_cosim` | `U` digital devices, external coupling via Python or VPI | Ideal logic gates (`A` devices) | Verilog and C++ blocks | Not confirmed | Not confirmed |
-| Published test results or suites | [v0.0.5](#status) on Ubuntu passed 2,553 tests and skipped one | Regression circuits, run by `make check` | Regression suite published separately | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
+| Published test results or suites | [Test results by build](#status) and [test suite](tests/) | Regression circuits, run by `make check` | Regression suite published separately | Not confirmed | Not confirmed | Not confirmed | Not confirmed |
 | Build from source | CMake and Ninja | `configure` and `make` | CMake (Autotools deprecated in 7.10) | No source; installer | No source; installer | Not confirmed | Not confirmed |
 | Focus | Mixed-signal with kirimasim; documents that follow the solver step by step | General purpose; runs behind KiCad and Qucs-S | Large circuits on parallel computers (MPI) | Analog circuits, with Analog Devices' models | Power and analog circuits | Base of ngspice | The version that made SPICE widely used |
 
@@ -278,7 +278,7 @@ These tables do not compare speed. See [How fast is it?](docs/FAQ.md#how-fast-is
 | Automation | Python tools, a subset of `.control` commands, [control over stdio](docs/RUN_CONTROL.md) | `.control` scripts, shared library | C and Python interfaces | Batch mode of the command line | Command line, Python | Commands of nutmeg | Not confirmed |
 | Resuming a transient | [Pause and resume](docs/RUN_CONTROL.md) in the same process, [commit and rollback](docs/USER_MANUAL.md#embed-a-transient-session) in a live API session | `snsave` and `snload` snapshots (exclude XSPICE devices and polynomial sources) | `.OPTIONS RESTART` checkpoint files | `.SAVESTATE` and `.LOADSTATE` files (24.1+) | Not confirmed | `resume` after interruption | Not confirmed |
 
-**Using VS Code** · Use kirimaspice v0.0.5 with [kirimasim-vscode built from `main`](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.md#installing).
+**Using VS Code** · Use kirimaspice v0.0.5 or v0.0.6 with [kirimasim-vscode built from `main`](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.md#installing).
 The published v0.1.0 extension predates SPICE support.
 [`kirimaspice inspect`](docs/INSPECT.md) writes circuit connections as JSON. The extension draws the schematic
 and can [show voltages and currents on it](https://github.com/kurochan001/kirimasim-vscode/blob/b90b03bb928c083525f82abb595570416c47c4bf/README.md#values-on-the-schematic-s5) after a run.
@@ -287,7 +287,7 @@ and can [show voltages and currents on it](https://github.com/kurochan001/kirima
 <summary>Sources (comparison updated 2026-12-29)</summary>
 
 - kirimaspice: [Status](#status), [platforms in KNOWN_ISSUES](KNOWN_ISSUES.md#platforms), [Mixed-signal simulation](docs/MIXED_SIGNAL.md), the [Reference Manual](docs/REFERENCE_MANUAL.md) and [Other analyses in the library](docs/ARCHITECTURE.md#other-analyses-in-the-library)
-- kirimaspice [v0.0.5 reference](https://github.com/kurochan001/kirimaspice/blob/v0.0.5/docs/REFERENCE_MANUAL.md) (directives, models and file formats) and [transient analysis](docs/TRANSIENT_ANALYSIS.md)
+- kirimaspice [v0.0.6 reference](docs/REFERENCE_MANUAL.md) (directives, models and file formats) and [transient analysis](docs/TRANSIENT_ANALYSIS.md)
 - References checked on 2026-12-29
   - ngspice [release 47](https://ngspice.sourceforge.io/news.html) (WAV, `pyplot`) and [manual 47](https://ngspice.sourceforge.io/docs/ngspice-47-manual.pdf), §§1.2, 4–5, 7.6, 11–13 (analyses, sources, models, solvers, OpenMP, snapshots and `wrs2p`)
   - Xyce [Reference Guide 7.10](https://xyce.sandia.gov/download/2068/?tmstv=1754510749), §§2.1–2.3, 5.1, 6.2 (analyses, restart, output, devices, integration and AC limits) and [XDM 2.7](https://xyce.sandia.gov/files/xyce/XDM_User_Guide_2.7.pdf), §§1, 6 (netlist translation)
@@ -364,7 +364,7 @@ ctest --test-dir build --output-on-failure
 The build directory may be anywhere; `tools/local_ci.py` uses `build/`. If SuiteSparse is installed elsewhere, add
 `-DCMAKE_PREFIX_PATH=<its prefix>` to the first command.
 
-Two features on `main` are off by default. Add the desired flags to the `cmake -S` command and rebuild.
+Two features in v0.0.6 are off by default. Add the desired flags to the `cmake -S` command and rebuild.
 
 | CMake flag | What it enables |
 | --- | --- |
