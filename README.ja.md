@@ -61,7 +61,7 @@ OSDI と [HDF5 出力](docs/notes/hdf5-output.ja.md)は[ビルド時に有効に
 | ビルドして最初の回路を動かす | [ビルド](#ビルド)、[実行](#実行) |
 | 使いたい素子と解析があるか確かめる | [扱えるもの](#扱えるもの) |
 | 答えの分かっている小さな回路で学ぶ | [例題](examples/README.ja.md) |
-| SPICE と Spectre の歴史や Gear の著書を調べる | [電子回路シミュレーションの歴史](docs/CIRCUIT_SIMULATION_HISTORY.ja.md) · [参考図書と論文](docs/CIRCUIT_SIMULATION_HISTORY.ja.md#reading) |
+| SPICE と Spectre の歴史や参考文献を調べる | [電子回路シミュレーションの歴史](docs/CIRCUIT_SIMULATION_HISTORY.ja.md) · [参考図書と論文](docs/CIRCUIT_SIMULATION_HISTORY.ja.md#reading) |
 | トランジスタのモデルを選び、パラメーターの効き方を見る | [図で見る素子モデル](docs/DEVICE_MODELS.ja.md) |
 | 信頼済みのコンパイル済み Verilog-A モデルを試す | [OSDI の分圧回路](docs/notes/verilog-a-osdi-plan.ja.md#run)（実験用） |
 | ほかのシミュレータと比べて選ぶ | [ほかの SPICE シミュレータとの比較](#ほかの-spice-シミュレータとの比較) |

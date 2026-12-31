@@ -23,7 +23,7 @@ AC の複素数 raw 出力と SSF からの移行については[リリースノ
 | ngspice 用のネットリストがある。何を変える？ | [ngspice からの移行](PORTING.ja.md) | [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md) |
 | この結果は正しい？ 間違っていると分かっていることは？ | [KNOWN_ISSUES](../KNOWN_ISSUES.ja.md) | [FAQ](FAQ.ja.md#結果と精度) |
 | ネットリストから行列を作り、次の時刻の電圧をどう求める？ | [回路方程式の解き方](SOLVER_ALGORITHMS.ja.md) | [設計](ARCHITECTURE.ja.md) |
-| SPICE と Spectre の関係は？ Gear 法を文献で学ぶには？ | [電子回路シミュレーションの歴史](CIRCUIT_SIMULATION_HISTORY.ja.md) | [参考図書と論文](CIRCUIT_SIMULATION_HISTORY.ja.md#reading) |
+| SPICE と Spectre の関係は？ どんな参考文献がある？ | [電子回路シミュレーションの歴史](CIRCUIT_SIMULATION_HISTORY.ja.md) | [参考図書と論文](CIRCUIT_SIMULATION_HISTORY.ja.md#reading) |
 | 過渡解析の設定を選び、波形の精度を確かめるには？ | [過渡解析](TRANSIENT_ANALYSIS.ja.md)（草案） | |
 | SystemVerilog の信号と SPICE の節点をどうつなぐ？ | [デジタル・アナログ混在シミュレーション](MIXED_SIGNAL.ja.md) | [セッション API](USER_MANUAL.ja.md#過渡解析を別のプログラムから使う) |
 | どのダイオードやトランジスタのモデルを使う？ パラメーターで曲線はどう変わる？ | [図で見る素子モデル](DEVICE_MODELS.ja.md) | [リファレンスマニュアル：モデル](REFERENCE_MANUAL.ja.md#モデル) |
