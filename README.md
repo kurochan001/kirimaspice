@@ -64,6 +64,7 @@ point at a time.
 | build it and run a first circuit | [Building](#building), [Running](#running) |
 | check that your elements and analyses are there | [What it handles](#what-it-handles) |
 | learn from small circuits with known answers | [Examples](examples/README.md) |
+| trace the origins of SPICE and Spectre and find Gear’s book | [A history of electronic circuit simulation](docs/CIRCUIT_SIMULATION_HISTORY.md) · [Books and papers](docs/CIRCUIT_SIMULATION_HISTORY.md#reading) |
 | choose a transistor model and see what its parameters do | [Device models in pictures](docs/DEVICE_MODELS.md) |
 | try a trusted compiled Verilog-A model | [OSDI divider](docs/notes/verilog-a-osdi-plan.md#run) (experimental) |
 | choose between it and another simulator | [Compared with other SPICE simulators](#compared-with-other-spice-simulators) |

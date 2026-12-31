@@ -23,6 +23,7 @@ The [release notes](../CHANGELOG.md) cover complex AC raw plots and migration fr
 | I have a netlist for ngspice. What do I change? | [Moving from ngspice](PORTING.md) | [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md) |
 | Is this result right? What is known to be wrong? | [KNOWN_ISSUES](../KNOWN_ISSUES.md) | [FAQ](FAQ.md#results-and-accuracy) |
 | How does the solver assemble a circuit matrix and find the next voltage? | [How the circuit solver works](SOLVER_ALGORITHMS.md) | [Architecture](ARCHITECTURE.md) |
+| How are SPICE and Spectre related, and where can I read about Gear methods? | [A history of electronic circuit simulation](CIRCUIT_SIMULATION_HISTORY.md) | [Books and papers](CIRCUIT_SIMULATION_HISTORY.md#reading) |
 | How do I choose transient settings and check waveform accuracy? | [Transient analysis](TRANSIENT_ANALYSIS.md) (draft) | |
 | How do I connect SystemVerilog signals to SPICE nodes? | [Mixed-signal simulation](MIXED_SIGNAL.md) | [Session API](USER_MANUAL.md#embed-a-transient-session) |
 | Which diode or transistor model do I need, and what does a parameter do to the curve? | [Device models in pictures](DEVICE_MODELS.md) | [Reference Manual: models](REFERENCE_MANUAL.md#models) |
