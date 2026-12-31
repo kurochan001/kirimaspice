@@ -8,6 +8,7 @@
 // solver does not accept such an iteration; at a converged iterate nothing
 // is limited.
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -313,7 +314,7 @@ TEST(FetLimiting, Level3DrainSettlesJustAboveSaturation) {
     for (const Real ratio : {0.001, 8e-5}) {
         SCOPED_TRACE(ratio);
         const Real expected = vdsat + std::pow(ratio * kLength / xd, 2) / kKappa;
-        const std::string current = std::to_string(1e6 * idsat / (1.0 - ratio)) + "u";
+        const std::string current = fmt::format("{:.6f}", 1e6 * idsat / (1.0 - ratio)) + "u";
         EXPECT_NEAR(newton_alone("n\nI1 0 d " + current + "\nM1 d g 0 0 N W=10u L=1u" + nmos).at("d"), expected, 2e-9);
         EXPECT_NEAR(newton_alone("p\nI1 d 0 " + current + "\nM1 d g 0 0 P W=10u L=1u" + pmos).at("d"), -expected, 2e-9);
         // drain and source exchanged: reverse mode

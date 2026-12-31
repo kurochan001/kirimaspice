@@ -6,6 +6,7 @@
 // ngspice-47 (run 2026-12-27); the values are those of dividers, RC circuits
 // and two-ports, computed here.
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -261,7 +262,7 @@ TEST(ControlNamedResults, MeasuresOfAFrequencyRange) {
     };
     expect_relative(measured("find vm(S_2_1) at=1Meg"), std::abs(s21(1e6)), 1e-9);
     expect_relative(measured("find S_2_1 at=101Meg"), s21(101e6).real(), 1e-6);
-    expect_relative(measured("when vdb(S_2_1)='20*log10(" + std::to_string(at_dc) + "/sqrt(2))'"), fc, 2e-5);
+    expect_relative(measured("when vdb(S_2_1)='20*log10(" + fmt::format("{:.6f}", at_dc) + "/sqrt(2))'"), fc, 2e-5);
     expect_relative(measured("max g"), std::abs(s21(1e6)), 1e-9);
     EXPECT_EQ(measured("max_at 2*g"), 1e6);
     expect_relative(measured("param='low*2'"), 2.0 * std::abs(s21(1e6)), 1e-9);

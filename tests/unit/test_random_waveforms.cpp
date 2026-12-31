@@ -5,6 +5,7 @@
 // seeds are fixed, so the numbers are the same in every run; the tolerances are
 // some standard deviations of each estimate.
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -162,7 +163,7 @@ std::vector<Real> voltage(const std::string& lines, const std::string& node, Rea
 TEST(RandomWaveforms, NoiseOfAResistorOnACapacitor) {
     const Real temperature_energy = 1.380649e-23 * 300.15;
     const Real rms = std::sqrt(4 * temperature_energy * 1e3 / (2 * 50e-9));
-    const auto x = voltage("V1 a 0 DC 0 TRNOISE(" + std::to_string(rms * 1e6) + "u 50n)\nR1 a b 1k\nC1 b 0 1n\n.tran 50n 4m\n",
+    const auto x = voltage("V1 a 0 DC 0 TRNOISE(" + fmt::format("{:.6f}", rms * 1e6) + "u 50n)\nR1 a b 1k\nC1 b 0 1n\n.tran 50n 4m\n",
                            "b", 50e-9, 4e-3);
     ASSERT_GT(x.size(), 79000u);
     // 4000 time constants: the variance has a standard deviation of sqrt(1/2000) of itself

@@ -1,6 +1,7 @@
 // Copyright (c) 2026 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -423,11 +424,13 @@ TEST(TransientMethods, JumpOfACurrentDoesNotStopAnAdaptiveRun) {
     for (const std::string method : {"gear2", "trap"}) {
         for (int k = 0; k < 30; ++k) {
             const Real level = 0.3 + 0.4 * std::fmod(k * golden, 1.0);
-            SCOPED_TRACE(method + " " + std::to_string(level));
+            // Keep the same switching instant in C++23 and C++26.
+            const std::string threshold = fmt::format("{:.6f}", level);
+            SCOPED_TRACE(method + " " + threshold);
             const std::string gate = "jump\nVg g 0 pulse(0 1 1u 1u 1u 50u 200u)\n";
-            const std::string test = "V(g)>" + std::to_string(level) + " ? 10 : 0";
+            const std::string test = "V(g)>" + threshold + " ? 10 : 0";
             const std::string options = "adaptive_step=1 method=" + method;
-            const Real after = 20e-6 - (1.0 + std::stod(std::to_string(level))) * 1e-6;
+            const Real after = 20e-6 - (1.0 + std::stod(threshold)) * 1e-6;
 
             auto [c, vc] = run(options, "0.1u 20u 0 1u",
                                gate + "B1 0 out I={" + test + "}\nC1 out 0 10u\nR1 out 0 10\n");
