@@ -31,7 +31,7 @@ where a rule below exists only to avoid one of those problems.
 
 ## Build
 
-You need CMake 3.25 or later, a C++23 compiler, Ninja, Python 3 and the
+You need CMake 3.25 or later, a C++23 compiler, Ninja, Python 3.12 or later and the
 development files of SuiteSparse (KLU 2.3.2 or later, the version in
 SuiteSparse 7.6.1), and Git. During the first configure, CMake downloads a pinned Boost
 archive and fetches fixed Git revisions for the remaining dependencies,

@@ -346,7 +346,7 @@ CLI は動作点、DC スイープ（入れ子も可）、過渡解析、AC 解�
 
 ## ビルド
 
-CMake 3.25 以上、C++23 のコンパイラ、Ninja、Python 3、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。
+CMake 3.25 以上、C++23 のコンパイラ、Ninja、Python 3.12 以上、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。
 SuiteSparse 7.6.1 に含まれる版）、Git が必要です。最初の configure にはネットワーク接続が必要です。CMake は
 Boost のリリースアーカイブを取得してチェックサムを照合し、残りの依存は Git で指定のコミットを取得します。
 

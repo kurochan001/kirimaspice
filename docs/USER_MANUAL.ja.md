@@ -29,7 +29,7 @@ GCC 16.2.0 でビルドし、プログラムは `kirimaspice v0.0.0` と表示�
 
 ## ビルド
 
-CMake 3.25 以上、C++23 のコンパイラ、Ninja、Python 3、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。
+CMake 3.25 以上、C++23 のコンパイラ、Ninja、Python 3.12 以上、SuiteSparse の開発用ファイル（KLU 2.3.2 以上。
 SuiteSparse 7.6.1 に含まれる版）、Git が必要です。最初の configure で、CMake は指定された版の Boost のアーカイブと、
 ほかの依存の指定された Git コミットを取得します。このときはネットワーク接続が必要です。
 

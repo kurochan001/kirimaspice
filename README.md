@@ -359,7 +359,7 @@ and can [show voltages and currents on it](https://github.com/kurochan001/kirima
 
 ## Building
 
-You need CMake 3.25 or newer, a C++23 compiler, Ninja, Python 3, and the
+You need CMake 3.25 or newer, a C++23 compiler, Ninja, Python 3.12 or later, and the
 SuiteSparse development files (KLU 2.3.2 or newer, as in SuiteSparse
 7.6.1), and Git. The first configure needs network access. CMake downloads a
 checksum-pinned release archive for Boost and fixed Git revisions for the other dependencies.

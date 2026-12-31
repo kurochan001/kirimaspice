@@ -5,7 +5,7 @@
 # Timeout: 20 minutes (1200 seconds) for long-running tests
 set(CTEST_TEST_TIMEOUT 1200)
 
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
+find_package(Python3 3.12 COMPONENTS Interpreter REQUIRED)
 
 # Tests write their files under the build tree, each in a directory of its
 # own (support/test_output.hpp)
