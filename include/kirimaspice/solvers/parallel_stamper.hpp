@@ -21,6 +21,7 @@
 #include <spdlog/spdlog.h>
 
 #include <chrono>
+#include <exception>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -147,15 +148,30 @@ private:
         // Parallel device stamping
         auto t_start_stamp = std::chrono::high_resolution_clock::now();
 
+        // An exception that leaves a parallel region ends the program. Keep
+        // that of the first failing device, which the sequential loop would
+        // have thrown, and throw it on the calling thread.
+        std::exception_ptr error;
+        std::size_t failed = num_devices;
+
         #pragma omp parallel
         {
             MNASystem& local_mna = thread_local_mgr.get_local();
 
             #pragma omp for schedule(static) nowait
             for (std::size_t i = 0; i < num_devices; ++i) {
-                stamp_func(*devices[i], local_mna);
+                try {
+                    stamp_func(*devices[i], local_mna);
+                } catch (...) {
+                    #pragma omp critical(kirimaspice_parallel_stamper)
+                    if (i < failed) {
+                        failed = i;
+                        error = std::current_exception();
+                    }
+                }
             }
         }
+        if (error) std::rethrow_exception(error);
 
         auto t_end_stamp = std::chrono::high_resolution_clock::now();
         double stamp_time_ms = std::chrono::duration<double, std::milli>(t_end_stamp - t_start_stamp).count();

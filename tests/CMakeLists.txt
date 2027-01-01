@@ -429,6 +429,10 @@ add_executable(test_transient_corner_cost unit/test_transient_corner_cost.cpp)
 target_link_libraries(test_transient_corner_cost PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_transient_corner_cost PROPERTIES TIMEOUT 1200)
 
+add_executable(test_parallel_stamping_errors unit/test_parallel_stamping_errors.cpp)
+target_link_libraries(test_parallel_stamping_errors PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_parallel_stamping_errors PROPERTIES TIMEOUT 1200)
+
 add_executable(test_finfet unit/test_finfet.cpp)
 target_link_libraries(test_finfet PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_finfet PROPERTIES TIMEOUT 1200)
