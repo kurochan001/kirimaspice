@@ -1279,6 +1279,7 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
                  tran.use_adaptive_timestep ? "adaptive" : "fixed", dt);
 
     std::vector<SegmentEnd> ends = segment_ends(t_first, tran.end_time, fixed_step_);
+    std::size_t next_end = 0;  // the ends before it are reached; a clock has one for every corner
     // What the monitor has changed at the present point
     const auto take_up_changes = [&] {
         if (!pending_.any) return;
@@ -1289,13 +1290,14 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
         pending_ = {};
         ends = segment_ends(t_first, tran.end_time, fixed_step_);
         std::erase_if(ends, [&](const SegmentEnd& end) { return end.time <= t; });
+        next_end = 0;
         spdlog::info("Changed at t={}: {} steps (dt={}, before {})", t, tran.use_adaptive_timestep ? "adaptive" : "fixed", dt, before);
     };
     tell_monitor(result, step_count);
     take_up_changes();
 
-    while (!ends.empty()) {
-        const SegmentEnd end = ends.front();
+    while (next_end < ends.size()) {
+        const SegmentEnd end = ends[next_end];
         if (tran.use_adaptive_timestep) {
             run_adaptive_timestepping(result, solution, t, end, dt, step_count);
         } else {
@@ -1307,7 +1309,7 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
         if (segment_finished(t, end, dt)) {
             // Neither step ratios nor the extrapolator may span a source corner.
             if (end.restart) restart_integration();
-            ends.erase(ends.begin());
+            ++next_end;
         }
         take_up_changes();
     }
