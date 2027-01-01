@@ -14,6 +14,8 @@
 - Long transients with many source corners no longer slow down with the square of their number.
 - A device that cannot be evaluated in a circuit of 10,000 or more devices now gives an error message instead of ending the program.
 - The C interface now reads netlists correctly when the host program uses a locale with a decimal comma.
+- [#13](https://github.com/kurochan001/kirimaspice/issues/13) A node name with a comma is now [an input error](docs/spec/NETLIST_CONVENTIONS.md#8-names-of-nodes) with its line number.
+  AC raw files wrote V(a) − V(b) for a node named `a,b`, or the program stopped with an internal error.
 
 ## v0.0.6 — 2026-12-31
 

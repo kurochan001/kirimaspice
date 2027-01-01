@@ -3,7 +3,10 @@
 [日本語](NETLIST_CONVENTIONS.ja.md) · This English text is the main version; the Japanese version follows it, and where they differ, this text holds.
 
 Status: **approved (2026-11-14)**; rule 6 approved on 2026-12-06; rule 7,
-added on 2026-12-20, approved (confirmed on 2026-12-23).
+added on 2026-12-20, approved (confirmed on 2026-12-23); rule 8, added on
+2027-01-02 for [#13](https://github.com/kurochan001/kirimaspice/issues/13) on
+Claude Code's recommendation, under the maintainer's advance approval of
+recommended options.
 
 kirimaspice reads netlists written for SPICE simulators, which differ in a
 few conventions. These rules describe shared conventions and deliberate
@@ -150,6 +153,20 @@ and `ngspice -b` version 47 on macOS arm64 on 2026-12-20 with no compatibility m
 | `.include inc//r.inc` connecting 1 kΩ | −2 mA at 2 V with or without quotes | 0 A without quotes, −2 mA with quotes |
 | `W=10u $ W=20u` and `IS=1e-14 $ IS=1e-12` | 10 µm and 10⁻¹⁴ A | Same |
 | `alter r1 = 2k $ note` followed by `op // note` in `.control` | −1 mA at 2 V | Same. `echo $undefined` reports an undefined variable |
+
+## 8. Names of nodes
+
+- **Rule:** the name of a node has no comma: such a name on an element line is
+  an input error with the number of the line. Blanks separate the nodes. A
+  comma does so only in a pair of controlling nodes, `E1 out 0 (a,b) 2`.
+- **Why:** `v(a,b)` is the voltage between the nodes `a` and `b` in every
+  output and expression, so that no output could name a node `a,b`.
+- **ngspice:** it reads the comma as a blank (version 47, run on 2027-01-02).
+  `R1 in a,b 1k` has the nodes `in` and `a` there and stops with
+  `unknown parameter (b)`; `V1 in, 0 1` is accepted. Here both are errors.
+- **Before:** the comma was part of the name. An AC raw file had V(a) − V(b)
+  under the name of the node `a,b`, and `V1 in, 0 1` left the node `in`
+  without its source, without a message.
 
 ## Not decided here
 

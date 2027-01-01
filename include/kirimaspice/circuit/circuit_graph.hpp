@@ -79,6 +79,11 @@ using Graph = boost::adjacency_list<
 /// The name of a node as the circuit keeps it: in lower case, as SPICE ignores case
 std::string fold_node_name(const std::string& name);
 
+/// Every node of a netlist has a name that v(<name>) can mean.
+/// @throws std::invalid_argument for a name with a comma: v(a,b) is the
+/// voltage between the nodes a and b
+void require_node_name(const std::string& name);
+
 /// Circuit graph representation
 class CircuitGraph {
 public:
@@ -97,6 +102,7 @@ public:
     /// Add or get node by name (returns NodeId)
     /// @param name Node name (e.g., "in", "out", "0" for GND)
     /// @return Node ID
+    /// @throws std::invalid_argument for a name that require_node_name refuses
     NodeId add_node(const std::string& name);
 
     /// Get node ID by name

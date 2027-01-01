@@ -1491,6 +1491,7 @@ static void parse_subcircuit_instance_device(const std::vector<std::string>& tok
     }
     const std::string& subcircuit_type = parts.type;
     const std::vector<std::string>& connected_nodes = parts.nodes;
+    for (const auto& node : connected_nodes) circuit::require_node_name(node);
 
     std::map<std::string, Real> instance_params;
     for (const auto& [param_name, param_value_str] : parts.assignments) {

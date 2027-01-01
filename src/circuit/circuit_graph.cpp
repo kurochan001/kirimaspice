@@ -73,6 +73,12 @@ std::string fold_node_name(const std::string& name) {
     return folded;
 }
 
+void require_node_name(const std::string& name) {
+    if (name.find(',') == std::string::npos) return;
+    throw std::invalid_argument(fmt::format(
+        "the node name '{}' has a comma, and v(a,b) is the voltage between two nodes; only spaces separate the nodes", name));
+}
+
 NodeId CircuitGraph::add_node(const std::string& written) {
     const std::string name = fold_node_name(written);
     if (is_ground_name(name) && name != NODE_GND_NAME) {
@@ -84,6 +90,8 @@ NodeId CircuitGraph::add_node(const std::string& written) {
     if (it != node_map_.end()) {
         return it->second;  // Return existing node ID
     }
+
+    require_node_name(name);
 
     // Create new node
     NodeId id = next_node_id_++;

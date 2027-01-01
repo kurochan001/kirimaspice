@@ -202,6 +202,9 @@ alike.
 
 - Node, element, model and subcircuit names are not case-sensitive, as in
   SPICE: `OUT` and `out` are one node, kept and written in lower case.
+- A node name has no comma, as `v(a,b)` is the voltage between two nodes
+  ([rule 8](spec/NETLIST_CONVENTIONS.md#8-names-of-nodes)). Blanks separate the
+  words of a line.
 - `0` is ground, and so is a node named `gnd` in any case, at the top
   level and inside subcircuits.
 - Nodes inside a subcircuit instance are named `<instance>.<node>`, for
