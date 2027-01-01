@@ -2800,11 +2800,14 @@ class CliAnalyses(unittest.TestCase):
         # ngspice-47 DC supply current, 1 MHz complex collector voltage and
         # output noise with fixed, charge-dependent and current-dependent RB.
         # TF=0 isolates the contact from the cross derivative of diffusion charge.
+        # Where the resistance depends on the bias, ngspice has it as a B source
+        # of the same equation (run 2027-01-02): of a B source it takes the
+        # slopes by the junction voltages, which it leaves out of its RBM.
         for sign, vb, temp, params, ib, ac, noise in (
                 (1, .72, 27, "", 1.10426424e-5, complex(-6.93661303, .53444113), 1.50399715e-8),
-                (1, .72, 27, "RBM=0", 1.09782028e-5, complex(-6.86277570, .53783802), 1.53275877e-8),
-                (-1, .72, 27, "RBM=30", 1.09859151e-5, complex(-6.87158504, .53743849), 1.52937888e-8),
-                (-1, .76, 65, "RBM=30 IRB=15u", 2.22156103e-4, complex(-37.52111843, 2.79641509), 4.95358172e-8)):
+                (1, .72, 27, "RBM=0", 1.09782028e-5, complex(-6.89961375, .54189226), 1.54053600e-8),
+                (-1, .72, 27, "RBM=30", 1.09859151e-5, complex(-6.90408615, .54100438), 1.53621429e-8),
+                (-1, .76, 65, "RBM=30 IRB=15u", 2.22156103e-4, complex(-41.05408878, 3.15848649), 5.39738551e-8)):
             with self.subTest(sign=sign, temp=temp, params=params):
                 kind = "NPN" if sign == 1 else "PNP"
                 result, _ = self.run_deck(

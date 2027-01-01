@@ -129,8 +129,8 @@ BODIES = {
 AREA_REFERENCE = {
     "D1 a 0 dm AREA=2.5": (1.07997732, -0.00710011338, 0.0389810506, 6.68139165e-10),
     "D1 a 0 dm AREA=2 M=3": (1.01566716, -0.00742166418, 0.0171715696, 5.34057994e-10),
-    "Rb a b 10k\nQ1 a b 0 qn 2.5": (1.71888966, -0.00390555172, 0.147979395, 3.93582793e-08),
-    "Rb a b 10k\nQ1 a b 0 qn AREA=2 M=3": (1.70716722, -0.00396416392, 0.0735710957, 3.87634742e-08),
+    "Rb a b 10k\nQ1 a b 0 qn 2.5": (1.71888966, -0.00390555172, 0.147979395, 3.93605684e-08),
+    "Rb a b 10k\nQ1 a b 0 qn AREA=2 M=3": (1.70716722, -0.00396416392, 0.0735710957, 3.87635834e-08),
     "Rb b 0 10k\nQ1 0 b a qp AREA=2 M=2": (1.60011121, -0.00449944396, 0.167407217, 2.70012199e-08),
     "J1 a 0 0 jn 2.5": (1.07152676, -0.00714236621, 0.255611772, 4.94209771e-09),
     "J1 a 0 0 jn AREA=2 M=3": (0.533854044, -0.00983072978, 0.121200505, 2.4067235e-09),
@@ -285,7 +285,9 @@ class ElementParameters(unittest.TestCase):
     def test_area_and_m_as_in_ngspice(self):
         # ngspice-47 (run 2026-12-24): V(a), the current of Vs, the magnitude
         # of V(a) at 1 GHz and the output noise at 1 kHz, mostly flicker noise:
-        # M transistors carry a current of their own each, a larger area one
+        # M transistors carry a current of their own each, a larger area one.
+        # The noise of the card qn is that with its base resistance as a B source
+        # (run 2027-01-02), of which ngspice takes the slopes by the voltages
         for circuit, found in self.simulate_all(AREA_REFERENCE, bias=2.5, top=2.6).items():
             reference = AREA_REFERENCE[circuit]
             with self.subTest(circuit=circuit):
