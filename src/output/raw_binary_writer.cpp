@@ -23,7 +23,7 @@ RawBinaryWriter::RawBinaryWriter(std::string filepath, bool append_mode)
 std::ofstream RawBinaryWriter::open_stream() {
     std::ios::openmode mode = std::ios::out | std::ios::binary;
     mode |= append_mode_ ? std::ios::app : std::ios::trunc;
-    std::ofstream out(filepath_, mode);
+    std::ofstream out = open_output(filepath_, mode);
 
     if (!out.is_open() || !out.good()) {
         throw OutputFileError(
@@ -268,6 +268,7 @@ GrowingRawPlot RawBinaryWriter::begin_transient(const std::vector<std::string>& 
     // Room for the digits of any number, as ngspice leaves behind it
     const std::string none = fmt::format("{:<{}}", 0, std::numeric_limits<std::size_t>::digits10 + 1);
     std::ostringstream header;
+    header.imbue(std::locale::classic());
     const auto vars = transient_variables(node_names, branch_names, first);
     write_header(header, "Transient Analysis", "real", vars.size(), none);
     const auto number_at = header.str().size() - none.size() - 1;

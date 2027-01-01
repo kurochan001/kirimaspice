@@ -17,7 +17,7 @@ ACCSVWriter::ACCSVWriter(const std::string& filepath,
     : filepath_(filepath)
     , circuit_(circuit) {
 
-    out_.open(filepath_, std::ios::out);
+    out_ = open_output(filepath_);
     if (!out_.is_open()) {
         throw OutputFileError(fmt::format("Failed to open file for writing: {}", filepath_));
     }

@@ -107,7 +107,7 @@ void WavWriter::write_transient(const std::vector<std::string>& node_names,
                   duration, num_audio_samples);
 
     // Open output file
-    std::ofstream out(filepath_, std::ios::binary);
+    std::ofstream out = open_output(filepath_, std::ios::binary);
     if (!out.is_open() || !out.good()) {
         throw OutputFileError("Failed to open WAV output file: " + filepath_);
     }

@@ -3,6 +3,7 @@
 
 // src/output/touchstone_writer.cpp
 #include "kirimaspice/output/touchstone_writer.hpp"
+#include "kirimaspice/output/output_error.hpp"
 #include <spdlog/spdlog.h>
 #include <fmt/format.h>
 #include <fstream>
@@ -34,7 +35,7 @@ bool TouchstoneWriter::write(const std::string& filename,
     std::uint32_t num_ports = static_cast<std::uint32_t>(result.ports.size());
 
     // Open output file
-    std::ofstream ofs(filename);
+    std::ofstream ofs = open_output(filename);
     if (!ofs.is_open()) {
         spdlog::error("Failed to open Touchstone file for writing: {}", filename);
         return false;

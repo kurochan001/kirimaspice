@@ -14,7 +14,7 @@
 namespace kirimaspice::output {
 
 void write_monte_carlo_csv(const std::string& path, const MonteCarloTable& table) {
-    std::ofstream out(path);
+    std::ofstream out = open_output(path);
     if (!out) {
         throw OutputFileError(fmt::format("Failed to open file for writing: {}", path));
     }

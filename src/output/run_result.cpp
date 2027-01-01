@@ -104,7 +104,7 @@ void RunResult::finish(int exit_code) {
 }
 
 void RunResult::write() const {
-    std::ofstream file(path_, std::ios::binary);
+    std::ofstream file = open_output(path_, std::ios::binary);
     if (!file) throw OutputFileError("Failed to open output file: " + path_);
     // A text that is no UTF-8 gets the replacement character for the bytes that are none
     file << document_->json.dump(-1, ' ', false, Json::error_handler_t::replace) << "\n";

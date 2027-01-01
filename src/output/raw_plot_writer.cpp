@@ -111,7 +111,7 @@ void write_raw_plot(const std::string& path, const DataFileRequest& request, con
     const bool complex = kind.complex || std::ranges::any_of(variables, &Variable::imaginary);
     const std::size_t points = variables.front().real->size();
 
-    std::ofstream out(path, std::ios::binary | (request.append ? std::ios::app : std::ios::trunc));
+    std::ofstream out = open_output(path, std::ios::binary | (request.append ? std::ios::app : std::ios::trunc));
     if (!out.is_open()) throw OutputFileError(fmt::format("Failed to open file for writing: {}", path));
     out << "Title: " << title << "\nDate: " << raw_file_date() << "\nPlotname: " << kind.name
         << "\nFlags: " << (complex ? "complex" : "real") << "\nNo. Variables: " << variables.size()

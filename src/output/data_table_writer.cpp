@@ -37,7 +37,7 @@ std::optional<std::string> refused_data_file(const std::string& path, const std:
 }
 
 void write_text_file(const std::string& path, const DataFileRequest& request) {
-    std::ofstream out(path, request.append ? std::ios::app : std::ios::trunc);
+    std::ofstream out = open_output(path, request.append ? std::ios::app : std::ios::trunc);
     if (!out.is_open()) throw OutputFileError(fmt::format("Failed to open file for writing: {}", path));
     out << request.text;
 }
@@ -57,7 +57,7 @@ void write_data_table(const std::string& path, const DataFileRequest& request, c
             throw std::runtime_error(fmt::format("{} and {} have different scales, and set wr_singlescale asks for one", first.name, column.name));
         }
     }
-    std::ofstream out(path, request.append ? std::ios::app : std::ios::trunc);
+    std::ofstream out = open_output(path, request.append ? std::ios::app : std::ios::trunc);
     if (!out.is_open()) throw OutputFileError(fmt::format("Failed to open file for writing: {}", path));
 
     // Each line is that of the names or of a point

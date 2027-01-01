@@ -20,7 +20,7 @@ RawWriter::RawWriter(std::string filepath, bool append_mode)
 std::ofstream RawWriter::open_stream() {
     std::ios::openmode mode = std::ios::out;
     mode |= append_mode_ ? std::ios::app : std::ios::trunc;
-    std::ofstream out(filepath_, mode);
+    std::ofstream out = open_output(filepath_, mode);
 
     if (!out.is_open() || !out.good()) {
         throw OutputFileError(

@@ -14,6 +14,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <unistd.h>
@@ -159,6 +160,30 @@ TEST(RawWriter, TransientHasEveryValueOfEveryPoint) {
         }
     }
     EXPECT_TRUE(body_of_transient<output::RawWriter>(result, "Values") == expected + "\n");
+}
+
+// The global C++ locale of a host program may group the digits of a number
+TEST(RawWriter, CountsHaveNoSeparators) {
+    struct Grouping : std::numpunct<char> {
+        char do_thousands_sep() const override { return '.'; }
+        std::string do_grouping() const override { return "\3"; }
+    };
+    struct Host {
+        std::locale before = std::locale::global(std::locale(std::locale::classic(), new Grouping));
+        ~Host() { std::locale::global(before); }
+    } const host;
+    const auto path = std::filesystem::path(testing::TempDir()) / ("raw_grouping_" + std::to_string(::getpid()));
+    for (const bool binary : {false, true}) {
+        if (binary) {
+            output::RawBinaryWriter(path.string(), false).write_transient({"0", "a", "b"}, {"V1"}, many_points());
+        } else {
+            output::RawWriter(path.string(), false).write_transient({"0", "a", "b"}, {"V1"}, many_points());
+        }
+        std::ifstream in(path, std::ios::binary);
+        const std::string all((std::istreambuf_iterator<char>(in)), {});
+        EXPECT_NE(all.find("\nNo. Points: 6000\n"), std::string::npos) << all.substr(0, 300);
+    }
+    std::filesystem::remove(path);
 }
 
 // Every number as it is, with nothing between them

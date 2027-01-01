@@ -4,6 +4,7 @@
 #pragma once
 
 #include <fstream>
+#include <locale>
 #include <stdexcept>
 #include <string>
 
@@ -16,6 +17,15 @@ class OutputFileError : public std::runtime_error {
 public:
     using std::runtime_error::runtime_error;
 };
+
+/// A file for a writer to fill. Its whole numbers have no separators between
+/// the thousands, which the global C++ locale of a host program may ask for.
+inline std::ofstream open_output(const std::string& filepath, std::ios::openmode mode = std::ios::out) {
+    std::ofstream out;
+    out.imbue(std::locale::classic());
+    out.open(filepath, mode);
+    return out;
+}
 
 /// Closes `out` and throws an OutputFileError when a write to it, or the last
 /// flush, failed (a full disk). A stream only records such a failure, so a
