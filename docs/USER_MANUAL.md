@@ -96,6 +96,24 @@ rolling back. End each session when finished. The
 
 ![Begin leaves a committed point at time 0. Advance adds tentative points; commit makes the last one final and rollback returns to the committed point. A failed step stays until rollback, and drives are accepted only at the committed point.](figures/transient-session-states.svg)
 
+The library writes nothing to the standard output of its host. Warnings and
+errors go to standard error, one line each that begins with `kirimaspice: `. To
+take the messages yourself, pass a function and the lowest level that you want
+to `kirimaspice_set_log` before the first session:
+
+```c
+static void take(void* context, kirimaspice_log_level level, const char* message) {
+    fprintf((FILE*)context, "%d %s\n", (int)level, message);
+}
+
+kirimaspice_set_log(KIRIMASPICE_LOG_INFO, take, my_log_file);
+```
+
+`KIRIMASPICE_LOG_OFF` switches all messages off. The function gets one message
+at a time, perhaps on a thread of the library, and must not call the library.
+A C++ host uses the default logger of spdlog, which writes to standard output
+unless the host sets another, as `src/main.cpp` does.
+
 Both interfaces read a netlist alike in every locale that the host has set:
 the decimal point is a point, and the letters are those of ASCII.
 

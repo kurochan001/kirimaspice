@@ -417,6 +417,12 @@ add_executable(test_transient_c unit/test_transient_c.c)
 target_link_libraries(test_transient_c PRIVATE kirimaspice_c)
 add_test(NAME transient_c_api COMMAND test_transient_c)
 
+add_executable(test_transient_c_log unit/test_transient_c_log.c)
+target_link_libraries(test_transient_c_log PRIVATE kirimaspice_c)
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/transient_c_log)
+add_test(NAME transient_c_log COMMAND test_transient_c_log
+    WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/transient_c_log)
+
 add_executable(test_transient_c_locale unit/test_transient_c_locale.c)
 target_link_libraries(test_transient_c_locale PRIVATE kirimaspice_c)
 add_executable(test_units_locale unit/test_units_locale.cpp)

@@ -89,6 +89,21 @@ cmake --install build --prefix "$PWD/install" --component transient-api
 
 ![begin の後は時刻 0 の確定点にある。advance で仮の点が増え、commit で最後の点が確定し、rollback で確定点に戻る。失敗したステップは rollback するまで残り、駆動の変更は確定点でだけ受け付ける。](figures/transient-session-states.ja.svg)
 
+ライブラリは、ホストの標準出力には何も書きません。警告とエラーは、`kirimaspice: ` で始まる 1 行ずつで標準エラー出力に出ます。
+メッセージを自分で受け取るには、最初のセッションの前に、関数と、受け取る最も低いレベルを `kirimaspice_set_log` に渡します。
+
+```c
+static void take(void* context, kirimaspice_log_level level, const char* message) {
+    fprintf((FILE*)context, "%d %s\n", (int)level, message);
+}
+
+kirimaspice_set_log(KIRIMASPICE_LOG_INFO, take, my_log_file);
+```
+
+`KIRIMASPICE_LOG_OFF` を渡すと何も出ません。関数には 1 件ずつ届きますが、ライブラリのスレッドから呼ばれることがあります。
+関数の中でライブラリを呼び出さないでください。C++ のホストでは spdlog の既定のロガーを使います。
+ホストが `src/main.cpp` のように別のロガーを設定しないかぎり、標準出力に書きます。
+
 C と C++ のどちらからでも、ホストが設定したロケールによらず、ネットリストを同じように読みます。
 小数点は常にピリオドで、大文字と小文字の対応は ASCII のものです。
 

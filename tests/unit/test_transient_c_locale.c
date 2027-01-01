@@ -50,6 +50,12 @@ static int read_input(void* context, const char* signal, kirimaspice_logic* valu
     return 0;
 }
 
+static void take_message(void* context, kirimaspice_log_level level, const char* message) {
+    (void)level;
+    (void)message;
+    *(int*)context = comma() ? 1 : -1;
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     if (!setlocale(LC_ALL, argv[1]) || !comma()) return 77;
@@ -58,7 +64,8 @@ int main(int argc, char** argv) {
     kirimaspice_error error;
     kirimaspice_point point;
     double stop = 0;
-    int asked_in_host_locale = 0;
+    int asked_in_host_locale = 0, told_in_host_locale = 0;
+    kirimaspice_set_log(KIRIMASPICE_LOG_INFO, take_message, &told_in_host_locale);
     const kirimaspice_session_inputs inputs = {.read_digital = read_input, .context = &asked_in_host_locale};
     if (kirimaspice_transient_begin_configured(deck, &inputs, &session, &error) != KIRIMASPICE_OK ||
         kirimaspice_transient_stop_time(session, &stop) != KIRIMASPICE_OK ||
@@ -81,7 +88,7 @@ int main(int argc, char** argv) {
         }
     }
     kirimaspice_transient_end(session);
-    if (!asked_in_host_locale || !comma()) {
+    if (!asked_in_host_locale || told_in_host_locale != 1 || !comma()) {
         fprintf(stderr, "%s: the host's locale has changed\n", argv[1]);
         wrong = 1;
     }

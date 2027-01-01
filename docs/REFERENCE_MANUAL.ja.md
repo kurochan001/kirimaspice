@@ -3056,6 +3056,7 @@ C++ ライブラリ用のパッケージ設定もまだありません。OpenMP 
 
 | 関数 | 呼べる状態 | 働き |
 | --- | --- | --- |
+| `kirimaspice_set_log` | ほかのスレッドがライブラリを使っていないとき | どのレベル以上のメッセージを、どこに出すかを選ぶ。出力先はコールバックか標準エラー出力。すべてのセッションに効く |
 | `kirimaspice_transient_begin` | — | ネットリストの文字列を解析し、時刻 0 の動作点を解いて、その確定点にあるセッションを返す |
 | `kirimaspice_transient_begin_file` | — | 同じことをファイルで行う。`.INCLUDE` はそのファイルからの相対パスで探す |
 | `kirimaspice_transient_begin_with_inputs`、`…_begin_file_with_inputs` | — | 動作点での D/A 入力の値も受け取る。指定しない入力は X で始まる |
@@ -3076,10 +3077,13 @@ C++ ライブラリ用のパッケージ設定もまだありません。OpenMP 
 駆動が変わると、電源の折れ点と同じく次のステップで積分をやり直します（[過渡解析](TRANSIENT_ANALYSIS.ja.md#積分法)）。
 `kirimaspice_error*` を取る関数は、失敗するとそこにメッセージを書き、成功すると空にします。NULL でもかまいません。
 
+ライブラリには、結果のほかに、知らないディレクティブへの警告などのメッセージがあります。標準出力には何も書きません。
+`kirimaspice_set_log` で変えないかぎり、`KIRIMASPICE_LOG_WARNING` と `KIRIMASPICE_LOG_ERROR` のレベルのものが標準エラー出力に出ます。
+
 | 状態コード | 返す場合 |
 | --- | --- |
 | `KIRIMASPICE_OK` | 呼び出しが書いてあるとおりに終わった |
-| `KIRIMASPICE_INVALID_ARGUMENT` | NULL のハンドルやポインタ。知らない D/A 入力。定数の独立電圧源でない電源、有限でない電圧。残りの区間の外にある `advance` の `limit`。0 以外を返したリーダー。セッションで動かせないネットリスト（固定刻みの `.TRAN` が 1 つ必要で、`.OPTIONS ADAPTIVE_STEP=1`、`.STEP`、2 つ以上の `.TEMP` の値は使えない） |
+| `KIRIMASPICE_INVALID_ARGUMENT` | NULL のハンドルやポインタ。知らないログのレベル。知らない D/A 入力。定数の独立電圧源でない電源、有限でない電圧。残りの区間の外にある `advance` の `limit`。0 以外を返したリーダー。セッションで動かせないネットリスト（固定刻みの `.TRAN` が 1 つ必要で、`.OPTIONS ADAPTIVE_STEP=1`、`.STEP`、2 つ以上の `.TEMP` の値は使えない） |
 | `KIRIMASPICE_INPUT_ERROR` | `begin…`：ネットリストを読めない、解析できない、回路を組み立てられない |
 | `KIRIMASPICE_SOLVE_FAILED` | `begin…`：時刻 0 の動作点が解けなかった。`advance`：ステップが失敗した。どちらも、途中で失敗した `B` の式を含む。ステップが失敗した後は、`rollback` するまで `advance` はこれを返し続ける |
 | `KIRIMASPICE_INVALID_STATE` | ステップの失敗後の `commit`。仮の点があるときの `drive` と `drive_voltage` |

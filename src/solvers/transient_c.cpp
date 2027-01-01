@@ -5,8 +5,14 @@
 #include "kirimaspice/solvers/transient_session.hpp"
 #include "kirimaspice/util/thread_locale.hpp"
 
+#include <spdlog/sinks/base_sink.h>
+#include <spdlog/spdlog.h>
+
 #include <cstdio>
+#include <memory>
+#include <mutex>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 using kirimaspice::devices::Logic;
@@ -19,6 +25,55 @@ struct kirimaspice_transient {
 };
 
 namespace {
+// The locale that the host has set for the thread, while a session works in another
+thread_local decltype(ThreadLocale::present()) host_locale{};
+
+// Gives the messages of the library to the host. Without a handler they go to
+// standard error, in the form that the program gives them.
+class HostLog final : public spdlog::sinks::base_sink<std::mutex> {
+public:
+    void send_to(kirimaspice_log_handler handler, void* context) {
+        const std::scoped_lock lock(mutex_);
+        handler_ = handler;
+        context_ = context;
+    }
+
+protected:
+    void sink_it_(const spdlog::details::log_msg& message) override {
+        const std::string text(message.payload.begin(), message.payload.end());
+        if (!handler_) {
+            const auto level = spdlog::level::to_string_view(message.level);
+            std::fprintf(stderr, "kirimaspice: %.*s: %s\n", static_cast<int>(level.size()), level.data(), text.c_str());
+            return;
+        }
+        const ThreadLocale calling(host_locale ? host_locale : ThreadLocale::present());
+        handler_(context_, level_of(message.level), text.c_str());
+    }
+    void flush_() override { std::fflush(stderr); }
+
+private:
+    static kirimaspice_log_level level_of(spdlog::level::level_enum level) {
+        if (level >= spdlog::level::err) return KIRIMASPICE_LOG_ERROR;
+        if (level == spdlog::level::warn) return KIRIMASPICE_LOG_WARNING;
+        return level == spdlog::level::info ? KIRIMASPICE_LOG_INFO : KIRIMASPICE_LOG_DEBUG;
+    }
+
+    kirimaspice_log_handler handler_ = nullptr;
+    void* context_ = nullptr;
+};
+
+// The logger of the library, which spdlog would otherwise have write to
+// standard output. Every function that can give a message calls this first.
+HostLog& host_log() {
+    static const std::shared_ptr<HostLog> log = [] {
+        auto sink = std::make_shared<HostLog>();
+        spdlog::set_default_logger(std::make_shared<spdlog::logger>("kirimaspice", sink));
+        spdlog::set_level(spdlog::level::warn);
+        return sink;
+    }();
+    return *log;
+}
+
 kirimaspice_status report(kirimaspice_error* error, kirimaspice_status status, const char* message) noexcept {
     if (error) std::snprintf(error->message, sizeof(error->message), "%s", message);
     return status;
@@ -28,8 +83,13 @@ template<class F>
 kirimaspice_status checked(kirimaspice_error* error, F&& action) noexcept {
     try {
         if (error) error->message[0] = '\0';
+        host_log();
         // A session works in the C locale, as the program does. The host's
         // locale is back when this returns and while its reader is called.
+        struct Calling {
+            decltype(host_locale) before = std::exchange(host_locale, ThreadLocale::present());
+            ~Calling() { host_locale = before; }
+        } const calling;
         const ThreadLocale working;
         return action();
     } catch (const kirimaspice::solvers::TransientInitializationError& e) {
@@ -64,7 +124,6 @@ kirimaspice_status begin(const char* input, bool file, const kirimaspice_session
     if (out) *out = nullptr;
     if (!input || !out || (initial.digital_count && !initial.digital) || (initial.voltage_count && !initial.voltages))
         return report(error, KIRIMASPICE_INVALID_ARGUMENT, "missing input or output handle");
-    const auto host = ThreadLocale::present();
     return checked(error, [&] {
         std::vector<kirimaspice::solvers::DigitalDrive> drives;
         for (size_t i = 0; i < initial.digital_count; ++i) {
@@ -83,8 +142,8 @@ kirimaspice_status begin(const char* input, bool file, const kirimaspice_session
             auto deck = file ? parser.parse_file(input) : parser.parse_string(input);
             TransientSession::InitialInputReader read_input;
             if (initial.read_digital) {
-                read_input = [&initial, host](const std::string& name) {
-                    const ThreadLocale calling(host);
+                read_input = [&initial](const std::string& name) {
+                    const ThreadLocale calling(host_locale);
                     kirimaspice_logic value = KIRIMASPICE_LOGIC_X;
                     if (initial.read_digital(initial.context, name.c_str(), &value) != 0)
                         throw std::invalid_argument("could not resolve D/A input: " + name);
@@ -107,6 +166,22 @@ kirimaspice_status begin(const char* input, bool file, const kirimaspice_session
 }
 } // namespace
 
+kirimaspice_status kirimaspice_set_log(kirimaspice_log_level least, kirimaspice_log_handler handler, void* context) {
+    spdlog::level::level_enum level;
+    switch (least) {
+        case KIRIMASPICE_LOG_DEBUG: level = spdlog::level::debug; break;
+        case KIRIMASPICE_LOG_INFO: level = spdlog::level::info; break;
+        case KIRIMASPICE_LOG_WARNING: level = spdlog::level::warn; break;
+        case KIRIMASPICE_LOG_ERROR: level = spdlog::level::err; break;
+        case KIRIMASPICE_LOG_OFF: level = spdlog::level::off; break;
+        default: return KIRIMASPICE_INVALID_ARGUMENT;
+    }
+    return checked(nullptr, [&] {
+        host_log().send_to(handler, context);
+        spdlog::set_level(level);
+        return KIRIMASPICE_OK;
+    });
+}
 kirimaspice_status kirimaspice_transient_begin(const char* netlist, kirimaspice_transient** out, kirimaspice_error* error) {
     return begin(netlist, false, {}, out, error);
 }

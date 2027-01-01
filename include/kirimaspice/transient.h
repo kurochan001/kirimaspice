@@ -24,6 +24,23 @@ typedef struct kirimaspice_error {
     char message[256];
 } kirimaspice_error;
 
+/* What the library has to say besides the results, such as a warning about a
+   line of the netlist. It never writes to standard output. Unless the host
+   sets otherwise, warnings and errors go to standard error, each on a line
+   that begins with "kirimaspice: ". */
+typedef enum kirimaspice_log_level {
+    KIRIMASPICE_LOG_DEBUG, KIRIMASPICE_LOG_INFO, KIRIMASPICE_LOG_WARNING, KIRIMASPICE_LOG_ERROR, KIRIMASPICE_LOG_OFF
+} kirimaspice_log_level;
+/* Receives one message in UTF-8, without its level and a line break. The
+   text is valid during the call. A handler may run on a thread of the
+   library, one call at a time, and must not call the library. */
+typedef void (*kirimaspice_log_handler)(void* context, kirimaspice_log_level level, const char* message);
+/* From now on the messages of at least this level go to the handler, or to
+   standard error if it is NULL, and the others nowhere: KIRIMASPICE_LOG_OFF
+   switches all off. Holds for every session of the process. Call it while no
+   other thread is in the library. */
+kirimaspice_status kirimaspice_set_log(kirimaspice_log_level least, kirimaspice_log_handler handler, void* context);
+
 typedef enum kirimaspice_logic {
     KIRIMASPICE_LOGIC_0, KIRIMASPICE_LOGIC_1, KIRIMASPICE_LOGIC_X, KIRIMASPICE_LOGIC_Z
 } kirimaspice_logic;

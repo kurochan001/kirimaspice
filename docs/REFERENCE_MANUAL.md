@@ -3499,6 +3499,7 @@ points after `advance`, and a failed step.
 
 | Function | Allowed in | What it does |
 | --- | --- | --- |
+| `kirimaspice_set_log` | while no other thread is in the library | Chooses the messages from a level on, and where they go: to a callback, or to standard error. Holds for all sessions |
 | `kirimaspice_transient_begin` | — | Parses netlist text, solves the operating point at time 0 and returns a session at that committed point |
 | `kirimaspice_transient_begin_file` | — | The same for a file; `.INCLUDE` is resolved relative to it |
 | `kirimaspice_transient_begin_with_inputs`, `…_begin_file_with_inputs` | — | Also take the values of D/A inputs for the operating point; an input not given starts at X |
@@ -3521,10 +3522,15 @@ breakpoint does ([Transient analysis](TRANSIENT_ANALYSIS.md#integration-methods)
 The functions that take a `kirimaspice_error*` write a message into it
 when they fail and clear it when they succeed; it may be NULL.
 
+Besides the results the library has messages, such as the warning about a
+directive that it does not know. It writes none of them to standard output.
+Unless `kirimaspice_set_log` says otherwise, those of the levels
+`KIRIMASPICE_LOG_WARNING` and `KIRIMASPICE_LOG_ERROR` go to standard error.
+
 | Status | Returned when |
 | --- | --- |
 | `KIRIMASPICE_OK` | The call did what it says |
-| `KIRIMASPICE_INVALID_ARGUMENT` | A NULL handle or pointer; an unknown D/A input; a source that is not a constant independent voltage source, or a voltage that is not finite; an `advance` limit outside the rest of the run; a reader that returns nonzero; a netlist the session cannot run, which needs one `.TRAN` with fixed steps (no `.OPTIONS ADAPTIVE_STEP=1`, no `.STEP`, at most one `.TEMP` value) |
+| `KIRIMASPICE_INVALID_ARGUMENT` | A NULL handle or pointer; an unknown log level; an unknown D/A input; a source that is not a constant independent voltage source, or a voltage that is not finite; an `advance` limit outside the rest of the run; a reader that returns nonzero; a netlist the session cannot run, which needs one `.TRAN` with fixed steps (no `.OPTIONS ADAPTIVE_STEP=1`, no `.STEP`, at most one `.TEMP` value) |
 | `KIRIMASPICE_INPUT_ERROR` | `begin…`: the netlist cannot be read or parsed, or its circuit cannot be built |
 | `KIRIMASPICE_SOLVE_FAILED` | `begin…`: the operating point at time 0 failed; `advance`: the step failed. A `B` expression that fails during either counts. After a failed step `advance` returns it again until `rollback` |
 | `KIRIMASPICE_INVALID_STATE` | `commit` after a failed step; `drive` or `drive_voltage` while tentative points exist |
