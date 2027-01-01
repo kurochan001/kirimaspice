@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="606" viewBox="0 0 880 606" role="img" aria-labelledby="title desc">
+  <title id="title">1950 年代から 2019 年までの回路シミュレーション</title>
+  <desc id="desc">1950～2020 年の時間軸に六つの段がある。SPICE 以前：1950 年代初めにリレー式計算機で線形回路を解き、1960 年代にECAP、SCEPTRE、BIAS が登場。Berkeley の SPICE：CANCER 1969～1970 年、SPICE 1971～1973 年、SPICE2 1975～1983 年、SPICE3 1983～1989 年。Spectre：Berkeley Spectre は 1986 年の論文と 1989 年の博士研究、Cadence Spectre は Kundert が 1989～2005 年に開発を率いた。SpectreRF 1996 年、Spectre X 2019 年。数値解法：1952 年に BDF の先行研究、1970 年に 2 次の Gear 法を回路シミュレータへ、1975 年に MNA の論文、1995 年にKrylov 部分空間法による定常解析、2010 年に KLU の論文。商用化と標準化：1980 年代に HSPICE と PSpice、1996 年に BSIM3v3 を標準に採用、1999 年に HSIM、2007 年に Discovery AMS。公開ソフトウェア：1999 年から Xyce。ngspice は年を示していない。</desc>
+  <rect width="880" height="606" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <rect x="12" y="40" width="856" height="74" rx="6" fill="#f3f6f8"/>
+    <rect x="12" y="40" width="4" height="74" rx="2" fill="#6b7780"/>
+    <text x="24" y="82" fill="#6b7780" font-weight="bold">SPICE 以前</text>
+    <rect x="12" y="120" width="856" height="92" rx="6" fill="#eff6fa"/>
+    <rect x="12" y="120" width="4" height="92" rx="2" fill="#1b64be"/>
+    <text x="24" y="162.5" fill="#1b64be" font-weight="bold">Berkeley の</text>
+    <text x="24" y="179.5" fill="#1b64be" font-weight="bold">SPICE</text>
+    <rect x="12" y="218" width="856" height="92" rx="6" fill="#f3effb"/>
+    <rect x="12" y="218" width="4" height="92" rx="2" fill="#7a4fd0"/>
+    <text x="24" y="269" fill="#7a4fd0" font-weight="bold">Spectre</text>
+    <rect x="12" y="316" width="856" height="78" rx="6" fill="#fbf2ec"/>
+    <rect x="12" y="316" width="4" height="78" rx="2" fill="#a44919"/>
+    <text x="24" y="360" fill="#a44919" font-weight="bold">数値解法</text>
+    <rect x="12" y="400" width="856" height="100" rx="6" fill="#fbf8ef"/>
+    <rect x="12" y="400" width="4" height="100" rx="2" fill="#915328"/>
+    <text x="24" y="446.5" fill="#915328" font-weight="bold">商用化と</text>
+    <text x="24" y="463.5" fill="#915328" font-weight="bold">標準化</text>
+    <rect x="12" y="506" width="856" height="62" rx="6" fill="#eef6f3"/>
+    <rect x="12" y="506" width="4" height="62" rx="2" fill="#00856f"/>
+    <text x="24" y="533.5" fill="#00856f" font-weight="bold">公開</text>
+    <text x="24" y="550.5" fill="#00856f" font-weight="bold">ソフトウェア</text>
+    <line x1="138" y1="34" x2="138" y2="568" stroke="#dde4e8" stroke-width="1"/>
+    <text x="138" y="27" font-size="12" text-anchor="middle" fill="#52616c">1950</text>
+    <line x1="239.69" y1="34" x2="239.69" y2="568" stroke="#dde4e8" stroke-width="1"/>
+    <text x="239.69" y="27" font-size="12" text-anchor="middle" fill="#52616c">1960</text>
+    <line x1="341.38" y1="34" x2="341.38" y2="568" stroke="#dde4e8" stroke-width="1"/>
+    <text x="341.38" y="27" font-size="12" text-anchor="middle" fill="#52616c">1970</text>
+    <line x1="443.07" y1="34" x2="443.07" y2="568" stroke="#dde4e8" stroke-width="1"/>
+    <text x="443.07" y="27" font-size="12" text-anchor="middle" fill="#52616c">1980</text>
+    <line x1="544.76" y1="34" x2="544.76" y2="568" stroke="#dde4e8" stroke-width="1"/>
+    <text x="544.76" y="27" font-size="12" text-anchor="middle" fill="#52616c">1990</text>
+    <line x1="646.45" y1="34" x2="646.45" y2="568" stroke="#dde4e8" stroke-width="1"/>
+    <text x="646.45" y="27" font-size="12" text-anchor="middle" fill="#52616c">2000</text>
+    <line x1="748.14" y1="34" x2="748.14" y2="568" stroke="#dde4e8" stroke-width="1"/>
+    <text x="748.14" y="27" font-size="12" text-anchor="middle" fill="#52616c">2010</text>
+    <line x1="849.83" y1="34" x2="849.83" y2="568" stroke="#dde4e8" stroke-width="1"/>
+    <text x="849.83" y="27" font-size="12" text-anchor="middle" fill="#52616c">2020</text>
+    <rect x="138" y="50" width="30.51" height="22" rx="3" fill="#6b7780"/>
+    <text x="176.51" y="65.5" font-size="12.5">1950 年代初め：リレー式計算機で線形回路を解く</text>
+    <rect x="239.69" y="82" width="101.69" height="22" rx="3" fill="#6b7780"/>
+    <text x="290.54" y="97.5" font-size="12.5" text-anchor="middle" fill="#fff" font-weight="bold">1960 年代</text>
+    <text x="349.38" y="97.5" font-size="12.5">ECAP、SCEPTRE：回路を入力して解析。BIAS：直流バイアス</text>
+    <rect x="338.33" y="150" width="11.69" height="22" rx="3" fill="#1b64be"/>
+    <text x="330.33" y="165.5" font-size="12.5" text-anchor="end" font-weight="bold">1969 CANCER</text>
+    <rect x="352.06" y="150" width="22.88" height="22" rx="3" fill="#1b64be"/>
+    <text x="363.75" y="143" font-size="12.5" text-anchor="middle" font-weight="bold">1971 SPICE</text>
+    <rect x="396.29" y="150" width="82.37" height="22" rx="3" fill="#1b64be"/>
+    <text x="437.48" y="165.5" font-size="12.5" text-anchor="middle" fill="#fff" font-weight="bold">SPICE2</text>
+    <rect x="483.24" y="150" width="54.4" height="22" rx="3" fill="#1b64be"/>
+    <text x="510.44" y="165.5" font-size="12.5" text-anchor="middle" fill="#fff" font-weight="bold">SPICE3</text>
+    <text x="352.57" y="194" font-size="12.5">1971 限定配布 → 1972 一般公開 → 1973 初の学会発表</text>
+    <rect x="504.08" y="232" width="30.51" height="22" rx="3" fill="#7a4fd0"/>
+    <text x="496.08" y="247.5" font-size="12.5" text-anchor="end">Berkeley Spectre：1986 論文、1989 博士研究</text>
+    <rect x="536.63" y="232" width="160.67" height="22" rx="3" fill="#7a4fd0"/>
+    <text x="616.96" y="247.5" font-size="12.5" text-anchor="middle" fill="#fff" font-weight="bold">Cadence Spectre</text>
+    <circle cx="605.77" cy="283" r="5.5" fill="#7a4fd0" stroke="#fff" stroke-width="2"/>
+    <text x="615.77" y="287.5" font-size="12.5"><tspan font-weight="bold">1996</tspan> SpectreRF</text>
+    <circle cx="839.66" cy="283" r="5.5" fill="#7a4fd0" stroke="#fff" stroke-width="2"/>
+    <text x="829.66" y="287.5" font-size="12.5" text-anchor="end"><tspan font-weight="bold">2019</tspan> Spectre X</text>
+    <circle cx="158.34" cy="340" r="5.5" fill="#a44919" stroke="#fff" stroke-width="2"/>
+    <text x="168.34" y="344.5" font-size="12.5"><tspan font-weight="bold">1952</tspan> BDF の先行研究</text>
+    <circle cx="341.38" cy="372" r="5.5" fill="#a44919" stroke="#fff" stroke-width="2"/>
+    <text x="331.38" y="376.5" font-size="12.5" text-anchor="end"><tspan font-weight="bold">1970</tspan> 2 次の Gear 法を回路へ</text>
+    <circle cx="392.23" cy="340" r="5.5" fill="#a44919" stroke="#fff" stroke-width="2"/>
+    <text x="402.23" y="344.5" font-size="12.5"><tspan font-weight="bold">1975</tspan> MNA の論文</text>
+    <circle cx="595.61" cy="372" r="5.5" fill="#a44919" stroke="#fff" stroke-width="2"/>
+    <text x="605.61" y="376.5" font-size="12.5"><tspan font-weight="bold">1995</tspan> Krylov 法で定常解析</text>
+    <circle cx="748.14" cy="340" r="5.5" fill="#a44919" stroke="#fff" stroke-width="2"/>
+    <text x="758.14" y="344.5" font-size="12.5"><tspan font-weight="bold">2010</tspan> KLU の論文</text>
+    <rect x="443.07" y="410" width="101.69" height="22" rx="3" fill="#915328"/>
+    <text x="493.92" y="425.5" font-size="12.5" text-anchor="middle" fill="#fff" font-weight="bold">1980 年代</text>
+    <text x="435.07" y="425.5" font-size="12.5" text-anchor="end">HSPICE、パソコン向けの PSpice</text>
+    <circle cx="605.77" cy="421" r="5.5" fill="#915328" stroke="#fff" stroke-width="2"/>
+    <text x="615.77" y="425.5" font-size="12.5"><tspan font-weight="bold">1996</tspan> BSIM3v3 を業界標準に</text>
+    <circle cx="636.28" cy="451" r="5.5" fill="#915328" stroke="#fff" stroke-width="2"/>
+    <text x="646.28" y="455.5" font-size="12.5"><tspan font-weight="bold">1999</tspan> HSIM（大規模回路）</text>
+    <circle cx="717.63" cy="481" r="5.5" fill="#915328" stroke="#fff" stroke-width="2"/>
+    <text x="727.63" y="485.5" font-size="12.5"><tspan font-weight="bold">2007</tspan> Discovery AMS</text>
+    <path d="M636.282 516 H851 L860 527 L851 538 H636.282 Z" fill="#00856f"/>
+    <text x="748.14" y="531.5" font-size="12.5" text-anchor="middle" fill="#fff" font-weight="bold">1999～ Xyce</text>
+    <text x="628.28" y="531.5" font-size="12.5" text-anchor="end">大規模並列計算向けに独自開発</text>
+    <text x="158.34" y="557" font-size="12.5">ngspice：Spice3f5、XSPICE、CIDER を基に発展（年は示していない）</text>
+    <text x="20" y="591" font-size="12.5" fill="#52616c">帯は期間、点は出来事の年。Cadence Spectre の帯は、Ken Kundert が開発を率いた 1989～2005 年を示す。</text>
+  </g>
+</svg>

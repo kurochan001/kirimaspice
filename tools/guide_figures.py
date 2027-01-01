@@ -12,7 +12,8 @@ Each figure is written twice, with English and with Japanese text:
 
   diagrams         overview, netlist-anatomy, params-subckt, op-fallback,
                    documents-map, transistor-layout, substrate-network,
-                   local-ci
+                   local-ci, history-overview, history-berkeley,
+                   history-methods, history-lineage
   from runs        rc-step-response, diode-iv, source-waveforms, random-sources,
                    four-analyses, cmos-inverter, rlc-step, rc-step-param, periodic-rc,
                    square-fourier, rc-noise, tline-reflection, measure-anatomy,
@@ -33,7 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from device_figures import Program, at  # noqa: E402
-from solver_figures import (ACCENT, AXIS, C_BE, C_REF, C_TRAP, C_TRB, GRID, MUTED, ROOT, RULE, TEXT, Plot, Svg,  # noqa: E402
+from solver_figures import (ACCENT, AXIS, C_BE, C_GEAR, C_REF, C_TRAP, C_TRB, GRID, MUTED, ROOT, RULE, TEXT, Plot, Svg,  # noqa: E402
                             arrow, esc, linspace, marker, minus)
 
 BLUE_FILL, GREEN_FILL, GREY_FILL, SAND_FILL = "#eff6fa", "#eef6f3", "#f3f6f8", "#fbf8ef"
@@ -471,6 +472,253 @@ def local_ci(out, ja):
     s.text(20, 348, t("Logs are in build/local-ci/. Attach the summary that the script prints when you report a change.",
                       "ログは build/local-ci/ にある。変更を報告するときは、最後に出る要約を添える。"), size=12.5, fill=MUTED)
     save(s, out, "local-ci", ja)
+
+
+# ---------------------------------------------------------------------- history of circuit simulation
+
+# Lane colours of the history figures: the series colours of tools/solver_figures.py with light fills.
+SPICE, SPECTRE, METHOD, OPEN = C_BE, C_GEAR, C_TRAP, C_TRB
+TINT = {SPICE: BLUE_FILL, SPECTRE: "#f3effb", METHOD: "#fbf2ec", OPEN: GREEN_FILL, C_REF: GREY_FILL, WARN: SAND_FILL}
+
+
+class Years:
+    """A time axis to scale. Fractions of a year place the months that the document gives."""
+
+    def __init__(self, s, x0, x1, first, last):
+        self.s, self.x0, self.x1, self.first, self.last = s, x0, x1, first, last
+
+    def X(self, year):
+        return self.x0 + (self.x1 - self.x0) * (year - self.first) / (self.last - self.first)
+
+    def grid(self, years, y0, y1):
+        for year in years:
+            self.s.line(self.X(year), y0, self.X(year), y1, stroke=GRID)
+            self.s.text(self.X(year), y0 - 7, str(year), size=12, anchor="middle", fill=MUTED)
+
+    def lane(self, y, h, name, color):
+        """A tinted band over the whole width with the name of the lane, one or two lines, at its left."""
+        self.s.rect(12, y, self.x1 - 4, h, fill=TINT[color], rx=6)
+        self.s.rect(12, y, 4, h, fill=color, rx=2)
+        for i, line in enumerate(name):
+            self.s.text(24, y + h / 2 + 5 + 17 * (i - (len(name) - 1) / 2), line, size=13, weight="bold", fill=color)
+
+    def span(self, a, b, y, color, label="", h=22, more=False):
+        """A period; more = True ends it with an arrow head at the right edge of the axis."""
+        xa, xb = self.X(a), self.X(b)
+        if more:
+            self.s.add(f'<path d="M{xa:g} {y:g} H{xb - 9:g} L{xb:g} {y + h / 2:g} L{xb - 9:g} {y + h:g} H{xa:g} Z" fill="{color}"/>')
+        else:
+            self.s.rect(xa, y, xb - xa, h, fill=color, rx=3)
+        if label:
+            self.s.text((xa + xb) / 2, y + h / 2 + 4.5, label, size=12.5, anchor="middle", weight="bold", fill="#fff")
+
+    def event(self, year, y, color, label, left=False, shown=None):
+        """A dot and, beside it, the year in bold and the label."""
+        x = self.X(year)
+        self.s.dot(x, y, color, r=5.5)
+        when = esc(shown or str(int(year)))
+        self.s.text(x - 10 if left else x + 10, y + 4.5, f'<tspan font-weight="bold">{when}</tspan> {esc(label)}',
+                    size=12.5, anchor="end" if left else "start", raw=True)
+
+
+def history_overview(out, ja):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(880, 606, t("Circuit simulation from the 1950s to 2019", "1950 年代から 2019 年までの回路シミュレーション"),
+            t("A time axis from 1950 to 2020 with six lanes. Before SPICE: a relay computer solves linear networks in the "
+              "early 1950s; ECAP, SCEPTRE and BIAS appear in the 1960s. Berkeley SPICE: CANCER 1969 to 1970, SPICE 1971 to "
+              "1973, SPICE2 1975 to 1983, SPICE3 1983 to 1989. Spectre: Berkeley Spectre, paper of 1986 and thesis of 1989; "
+              "Cadence Spectre, whose development Kundert led from 1989 to 2005; SpectreRF 1996; Spectre X 2019. Numerical "
+              "methods: early BDF work 1952, Gear's second-order method in a circuit simulator 1970, MNA paper 1975, Krylov "
+              "methods for steady state 1995, KLU paper 2010. Industry: HSPICE and PSpice in the 1980s, BSIM3v3 as a "
+              "standard 1996, HSIM 1999, Discovery AMS 2007. Open source: Xyce from 1999; ngspice, without a date.",
+              "1950～2020 年の時間軸に六つの段がある。SPICE 以前：1950 年代初めにリレー式計算機で線形回路を解き、1960 年代に"
+              "ECAP、SCEPTRE、BIAS が登場。Berkeley の SPICE：CANCER 1969～1970 年、SPICE 1971～1973 年、SPICE2 "
+              "1975～1983 年、SPICE3 1983～1989 年。Spectre：Berkeley Spectre は 1986 年の論文と 1989 年の博士研究、"
+              "Cadence Spectre は Kundert が 1989～2005 年に開発を率いた。SpectreRF 1996 年、Spectre X 2019 年。数値解法："
+              "1952 年に BDF の先行研究、1970 年に 2 次の Gear 法を回路シミュレータへ、1975 年に MNA の論文、1995 年に"
+              "Krylov 部分空間法による定常解析、2010 年に KLU の論文。商用化と標準化：1980 年代に HSPICE と PSpice、"
+              "1996 年に BSIM3v3 を標準に採用、1999 年に HSIM、2007 年に Discovery AMS。公開ソフトウェア：1999 年から Xyce。"
+              "ngspice は年を示していない。"))
+    a = Years(s, 138, 860, 1950, 2021)
+    lanes = [(40, 74, t(["Before", "SPICE"], ["SPICE 以前"]), C_REF),
+             (120, 92, t(["Berkeley", "SPICE"], ["Berkeley の", "SPICE"]), SPICE),
+             (218, 92, ["Spectre"], SPECTRE),
+             (316, 78, t(["Numerical", "methods"], ["数値解法"]), METHOD),
+             (400, 100, t(["Industry and", "standards"], ["商用化と", "標準化"]), WARN),
+             (506, 62, t(["Open source"], ["公開", "ソフトウェア"]), OPEN)]
+    for lane in lanes:
+        a.lane(*lane)
+    a.grid(range(1950, 2021, 10), 34, 568)
+    a.span(1950, 1953, 50, C_REF)
+    s.text(a.X(1953) + 8, 65.5, t("early 1950s: a relay computer solves linear networks", "1950 年代初め：リレー式計算機で線形回路を解く"), size=12.5)
+    a.span(1960, 1970, 82, C_REF, t("1960s", "1960 年代"))
+    s.text(a.X(1970) + 8, 97.5, t("ECAP, SCEPTRE: enter a circuit and analyze it. BIAS: DC bias", "ECAP、SCEPTRE：回路を入力して解析。BIAS：直流バイアス"), size=12.5)
+    a.span(1969.7, 1970.85, 150, SPICE)
+    s.text(a.X(1969.7) - 8, 165.5, "1969 CANCER", size=12.5, anchor="end", weight="bold")
+    a.span(1971.05, 1973.3, 150, SPICE)
+    s.text(a.X(1972.2), 143, "1971 SPICE", size=12.5, anchor="middle", weight="bold")
+    a.span(1975.4, 1983.5, 150, SPICE, "SPICE2")
+    a.span(1983.95, 1989.3, 150, SPICE, "SPICE3")
+    s.text(a.X(1971.1), 194, t("1971 limited distribution → 1972 public release → 1973 first conference talk",
+                               "1971 限定配布 → 1972 一般公開 → 1973 初の学会発表"), size=12.5)
+    a.span(1986, 1989, 232, SPECTRE)
+    s.text(a.X(1986) - 8, 247.5, t("Berkeley Spectre: 1986 paper, 1989 thesis", "Berkeley Spectre：1986 論文、1989 博士研究"), size=12.5, anchor="end")
+    a.span(1989.2, 2005, 232, SPECTRE, "Cadence Spectre")
+    a.event(1996, 283, SPECTRE, "SpectreRF")
+    a.event(2019, 283, SPECTRE, "Spectre X", left=True)
+    a.event(1952, 340, METHOD, t("early work on BDFs", "BDF の先行研究"))
+    a.event(1970, 372, METHOD, t("Gear 2 in a circuit simulator", "2 次の Gear 法を回路へ"), left=True)
+    a.event(1975, 340, METHOD, t("MNA paper", "MNA の論文"))
+    a.event(1995, 372, METHOD, t("Krylov methods, steady state", "Krylov 法で定常解析"))
+    a.event(2010, 340, METHOD, t("KLU paper", "KLU の論文"))
+    a.span(1980, 1990, 410, WARN, t("1980s", "1980 年代"))
+    s.text(a.X(1980) - 8, 425.5, t("HSPICE; PSpice on personal computers", "HSPICE、パソコン向けの PSpice"), size=12.5, anchor="end")
+    a.event(1996, 421, WARN, t("BSIM3v3 as a standard", "BSIM3v3 を業界標準に"))
+    a.event(1999, 451, WARN, t("HSIM", "HSIM（大規模回路）"))
+    a.event(2007, 481, WARN, "Discovery AMS")
+    a.span(1999, 2021, 516, OPEN, t("1999– Xyce", "1999～ Xyce"), more=True)
+    s.text(a.X(1999) - 8, 531.5, t("built for large parallel computers", "大規模並列計算向けに独自開発"), size=12.5, anchor="end")
+    s.text(a.X(1952), 557, t("ngspice: grown from Spice3f5, XSPICE and CIDER (no date given here)",
+                             "ngspice：Spice3f5、XSPICE、CIDER を基に発展（年は示していない）"), size=12.5)
+    s.text(20, 591, t("Bars are periods, dots are years. The bar of Cadence Spectre is 1989–2005, when Ken Kundert led its development.",
+                      "帯は期間、点は出来事の年。Cadence Spectre の帯は、Ken Kundert が開発を率いた 1989～2005 年を示す。"), size=12.5, fill=MUTED)
+    save(s, out, "history-overview", ja)
+
+
+def history_berkeley(out, ja):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(880, 478, t("From CANCER to SPICE3 at Berkeley", "Berkeley での CANCER から SPICE3 まで"),
+            t("Three separate events: distribution to a small group in autumn 1971, public release in May 1972, first "
+              "conference presentation in April 1973. Below, on an axis from 1969 to 1990: CANCER in the academic year "
+              "1969 to 1970, with nonlinear transient analysis by autumn 1970; SPICE from 1971 to April 1973; SPICE2 from "
+              "report M520 in May 1975 and release 2A.1 in July 1975 through 2F and 2G.0 to 2G.6 in 1983, the last public "
+              "FORTRAN release; SPICE3 from a RATFOR prototype in December 1983 to 3a1 in March 1985 and 3c1 in April 1989, in C.",
+              "三つの別々の出来事：1971 年秋の限定配布、1972 年 5 月の一般公開、1973 年 4 月の初の学会発表。その下の 1969～1990 年の"
+              "時間軸に、四つのプログラムの期間を示す。CANCER は 1969～1970 年度で、1970 年秋までに非線形過渡解析を追加。SPICE は 1971 年から 1973 年 4 月。"
+              "SPICE2 は 1975 年 5 月の報告書 M520 と 7 月の 2A.1 から、2F、2G.0 を経て、1983 年の FORTRAN 版最後の公開版 2G.6 まで。"
+              "SPICE3 は 1983 年 12 月の RATFOR の試作から、C 言語の 1985 年 3 月の 3a1、1989 年 4 月の 3c1 まで。"))
+    a = Years(s, 30, 850, 1969, 1990)
+    s.text(20, 28, t("When did SPICE begin? Three different events", "SPICE が生まれた年：三つの別々の出来事"), size=15, weight="bold")
+    cards = [(1971.8, t("Autumn 1971", "1971 年秋"), t("distributed to a small group", "限られた利用者に配布")),
+             (1972.4, t("May 1972", "1972 年 5 月"), t("first public release", "初の一般公開")),
+             (1973.3, t("April 1973", "1973 年 4 月"), t("first conference talk, report M382", "初の学会発表、報告書 M382"))]
+    for i, (year, when, what) in enumerate(cards):
+        x, bend = 20 + 286 * i, (None, 118, 130)[i]
+        s.rect(x, 42, 268, 60, fill=BLUE_FILL, stroke=SPICE, width=1.5, rx=8)
+        s.text(x + 134, 66, when, size=15, anchor="middle", weight="bold", fill=SPICE)
+        s.text(x + 134, 88, what, size=13, anchor="middle")
+        foot = a.X(year) if bend is None else x + 134
+        s.path([(foot, 102)] + ([] if bend is None else [(foot, bend), (a.X(year), bend)]) + [(a.X(year), 254)], SPICE, width=1.3, dash="4 3")
+    a.grid(range(1970, 1991, 5), 166, 444)
+    s.line(a.x0, 166, a.x1, 166, stroke=AXIS)
+    for year in range(1969, 1991):
+        s.line(a.X(year), 166, a.X(year), 171, stroke=AXIS)
+    a.span(1969.7, 1970.85, 190, SPICE, h=26)
+    s.text(a.X(1974), 201, "CANCER", size=14, weight="bold")
+    s.text(a.X(1974), 219, t("Rohrer's class; Nagel added nonlinear transient analysis by autumn 1970",
+                             "Rohrer の授業で開発。1970 年秋までに Nagel が非線形過渡解析を追加"), size=12.5)
+    a.span(1971.05, 1973.3, 254, SPICE, h=26)
+    for year in (1971.8, 1972.4, 1973.3):
+        s.dot(a.X(year), 267, SPICE, r=5.5, hollow=True)
+    s.text(a.X(1974), 265, "SPICE", size=14, weight="bold")
+    s.text(a.X(1974), 283, t("Nagel, supervised by Pederson; models for diodes, BJTs, JFETs and MOSFETs",
+                             "Nagel が Pederson の指導で開発。ダイオード、BJT、JFET、MOSFET のモデル"), size=12.5)
+    a.span(1975.4, 1983.5, 318, SPICE, h=26)
+    for x, label, anchor in ((a.X(1975.4) + 8, t("1975 M520, 2A.1", "1975 M520、2A.1"), "start"), (a.X(1981), t("2F, 2G.0", "2F、2G.0"), "middle"),
+                             (a.X(1983.5) - 8, "2G.6", "end")):
+        s.text(x, 335.5, label, size=12.5, anchor=anchor, weight="bold", fill="#fff")
+    s.text(a.X(1983.8), 329, "SPICE2", size=14, weight="bold")
+    s.text(a.X(1983.8), 347, t("2G.6 (1983): last in FORTRAN", "FORTRAN。1983 年の 2G.6 が最後"), size=12.5)
+    a.span(1983.95, 1989.3, 382, SPICE, h=26)
+    for year, label in ((1985.2, "3a1"), (1989.27, "3c1")):
+        s.dot(a.X(year), 395, SPICE, r=5.5, hollow=True)
+        s.text(a.X(year) - 9, 399.5, label, size=12.5, anchor="end", weight="bold", fill="#fff")
+    s.text(a.X(1983.7), 393, "SPICE3", size=14, anchor="end", weight="bold")
+    s.text(a.X(1983.7), 411, t("RATFOR prototype in December 1983, then a modular design in C",
+                               "1983 年 12 月に RATFOR で試作、その後 C 言語で構造を整理"), size=12.5, anchor="end")
+    s.text(a.X(1983.7), 429, t("Quarles: the core. Christopher: Nutmeg", "中核は Quarles、対話処理と後処理の Nutmeg は Christopher"),
+           size=12.5, anchor="end")
+    s.text(20, 466, t("3a1: March 1985. 3c1: April 1989. 2F, 2G.0 and 2G.6 date from 1980–83; their places in the bar are approximate.",
+                      "3a1 は 1985 年 3 月、3c1 は 1989 年 4 月。2F、2G.0、2G.6 は 1980～1983 年で、帯の中の位置はおおよそ。"), size=12.5, fill=MUTED)
+    save(s, out, "history-berkeley", ja)
+
+
+def history_methods(out, ja):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(880, 432, t("Integration methods, circuit equations and SPICE, 1950 to 1977", "時間積分、回路方程式と SPICE の年表（1950～1977 年）"),
+            t("Time integration: Curtiss and Hirschfelder 1952, Gear on multistep methods 1967, Shichman's use of the "
+              "second-order Gear method in a circuit simulator 1970, Gear's papers on automatic integration and DAEs and his "
+              "book 1971. Circuit equations: sparse tableau by Hachtel, Brayton and Gustavson 1971, ASTAP 1973, modified "
+              "nodal analysis by Ho, Ruehli and Brennan 1975. Berkeley programs: CANCER 1969 to 1970, SPICE 1971 to 1973, "
+              "SPICE2 from 1975. Most of the events fall between 1967 and 1975.",
+              "時間積分：1952 年 Curtiss と Hirschfelder、1967 年 Gear の多段法、1970 年 Shichman が 2 次の Gear 法を回路シミュレータに適用、"
+              "1971 年 Gear の自動積分と DAE の論文、専門書。回路方程式：1971 年 Hachtel、Brayton、Gustavson の疎タブロー法、1973 年 ASTAP、"
+              "1975 年 Ho、Ruehli、Brennan の修正節点解析。Berkeley のプログラム：CANCER 1969～1970 年、SPICE 1971～1973 年、"
+              "SPICE2 1975 年から。出来事の多くは 1967～1975 年に集まる。"))
+    a = Years(s, 138, 860, 1950, 1978)
+    s.text(20, 28, t("Research on methods beside the Berkeley programs", "解法の研究と Berkeley のプログラム：時期の重なり"), size=15, weight="bold")
+    a.lane(66, 142, t(["Time", "integration"], ["時間積分"]), METHOD)
+    a.lane(214, 112, t(["Circuit", "equations"], ["回路方程式"]), OPEN)
+    a.lane(332, 62, t(["Programs at", "Berkeley"], ["Berkeley の", "プログラム"]), SPICE)
+    a.grid(range(1950, 1976, 5), 60, 394)
+    a.event(1952, 86, METHOD, t("Curtiss and Hirschfelder: early work on BDFs", "Curtiss、Hirschfelder：後退差分公式（BDF）の先行研究"))
+    a.event(1967, 118, METHOD, t("Gear: multistep methods", "Gear：多段法の論文"), left=True)
+    a.event(1970, 150, METHOD, t("Shichman: Gear's second-order method in a circuit simulator", "Shichman：2 次の Gear 法を回路シミュレータに適用"), left=True)
+    a.event(1971, 182, METHOD, t("Gear: automatic integration, DAEs and the book", "Gear：自動積分と DAE の論文、初期値問題の専門書"), left=True)
+    a.event(1971, 236, OPEN, t("Hachtel, Brayton, Gustavson: sparse tableau", "Hachtel、Brayton、Gustavson：疎タブロー法"), left=True)
+    a.event(1973, 270, OPEN, t("IBM ASTAP", "IBM の ASTAP"), left=True)
+    a.event(1975, 304, OPEN, t("Ho, Ruehli, Brennan: modified nodal analysis (MNA)", "Ho、Ruehli、Brennan：修正節点解析（MNA）"), left=True)
+    a.span(1969.7, 1970.85, 352, SPICE)
+    s.text(a.X(1969.7) - 8, 367.5, "CANCER", size=12.5, anchor="end", weight="bold")
+    a.span(1971.05, 1973.3, 352, SPICE, "SPICE")
+    a.span(1975.4, 1978, 352, SPICE, "SPICE2", more=True)
+    s.text(20, 418, t("The figure shows dates only, not who influenced whom. Nagel's SPICE2 report M520 (1975) covers both: section 3.7 and chapter 6.",
+                      "図は時期だけを並べ、影響関係は示さない。1975 年の SPICE2 報告書 M520 は、回路方程式（3.7 節）と時間積分（第 6 章）の両方を扱う。"),
+           size=12.5, fill=MUTED)
+    save(s, out, "history-methods", ja)
+
+
+def history_lineage(out, ja):
+    t = (lambda en, jp: jp) if ja else (lambda en, jp: en)
+    s = Svg(880, 424, t("How SPICE and Spectre are related", "SPICE と Spectre のつながり"),
+            t("Solid arrows: CANCER to Berkeley SPICE to SPICE2 to SPICE3 to ngspice; Berkeley Spectre, which uses harmonic "
+              "balance, to HP MNS and to Cadence Spectre; Cadence Spectre to SpectreRF. A dashed arrow from SPICE2 to Cadence "
+              "Spectre stands for the numerical methods of SPICE, implemented afresh.",
+              "実線の矢印：CANCER から Berkeley SPICE、SPICE2、SPICE3、ngspice へ。高調波バランス法の Berkeley Spectre から HP MNS と"
+              "Cadence Spectre へ。Cadence Spectre から SpectreRF へ。SPICE2 から Cadence Spectre への破線の矢印は、"
+              "新たに実装した SPICE 系の数値解法を表す。"))
+    marker(s, "arrow", AXIS)
+    marker(s, "method", METHOD)
+    purple = "#c3b3e6"
+
+    def node(x, y, w, title, lines, fill, line):
+        card(s, x, y, w, 70 if len(lines) > 1 else 54, title, lines, fill=fill, stroke=line, size=12, lead=16)
+
+    s.text(20, 28, t("General IC analysis", "汎用の IC 解析"), size=15, weight="bold", fill=SPICE)
+    row = [("CANCER", ["1969–70"]), ("Berkeley SPICE", ["1971–73"]), ("SPICE2", ["1975–83"]), ("SPICE3", ["1983–89"]),
+           ("ngspice", [t("+ XSPICE, CIDER", "＋XSPICE、CIDER")])]
+    for i, (title, lines) in enumerate(row):
+        node(20 + 176 * i, 44, 136, title, lines, GREEN_FILL if i == 4 else BLUE_FILL, GREEN_LINE if i == 4 else BLUE_LINE)
+        if i:
+            arrow(s, [(20 + 176 * i - 38, 71), (20 + 176 * i - 3, 71)])
+    s.text(20, 184, t("Steady state of microwave circuits", "マイクロ波回路の定常応答"), size=15, weight="bold", fill=SPECTRE)
+    node(20, 200, 224, "Berkeley Spectre", [t("harmonic balance", "高調波バランス法"), t("1986 paper, 1989 thesis", "1986 論文、1989 博士研究")],
+         TINT[SPECTRE], purple)
+    node(334, 200, 212, "Cadence Spectre", [t("mainly transient analysis", "過渡解析が中心"), t("led by Kundert, 1989–2005", "Kundert が 1989～2005 年に主導")],
+         TINT[SPECTRE], purple)
+    node(636, 200, 224, "SpectreRF", [t("steady state and RF", "定常解析と RF"), "1996"], TINT[SPECTRE], purple)
+    node(334, 310, 212, "HP MNS", ["Microwave Nonlinear", "Simulator"], TINT[SPECTRE], purple)
+    arrow(s, [(246, 235), (330, 235)])
+    arrow(s, [(548, 235), (632, 235)])
+    arrow(s, [(292, 235), (292, 345), (330, 345)])
+    s.add(f'<path d="M440 100 L440 196" fill="none" stroke="{METHOD}" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#method)"/>')
+    s.text(452, 138, t("numerical methods of SPICE,", "SPICE 系の数値解法"), size=12.5, fill=METHOD, weight="bold")
+    s.text(452, 156, t("implemented afresh", "（新たに実装）"), size=12.5, fill=METHOD, weight="bold")
+    s.line(20, 407, 50, 407, stroke=AXIS, width=1.5)
+    s.text(58, 411.5, t("program or research develops into the next", "プログラムや研究の発展"), size=12.5, fill=MUTED)
+    s.line(344, 407, 374, 407, stroke=METHOD, width=2, dash="6 4")
+    s.text(382, 411.5, t("methods carried over; no claim about shared source code", "解法の継承。ソースコードの共有は示さない"), size=12.5, fill=MUTED)
+    save(s, out, "history-lineage", ja)
 
 
 # ---------------------------------------------------------------------- figures from runs
@@ -1343,7 +1591,7 @@ def main() -> int:
     args.out.mkdir(parents=True, exist_ok=True)
     facts = []
     diagrams = [overview, netlist_anatomy, params_subckt, op_fallback, documents_map, transistor_layout, substrate_network,
-                local_ci]
+                local_ci, history_overview, history_berkeley, history_methods, history_lineage]
     plots = [] if args.skip_runs else [rc_step_response, diode_iv, source_waveforms, random_sources]
     examples = [] if args.skip_runs else [four_analyses, cmos_inverter, rlc_step, rc_step_param, periodic_rc,
                                           square_fourier, rc_noise, tline_reflection, measure_anatomy, monte_carlo,

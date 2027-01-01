@@ -12,6 +12,10 @@ The research program Spectre tackled steady state in microwave circuits. Cadence
 line of work and also drew on numerical methods from SPICE, implemented afresh.
 [Ken Kundert’s account in Chapter 1, section 1.1][chapter] explains where the two histories meet.
 
+This timeline shows the main events covered here. Each section gives the sources.
+
+![A timeline from 1950 to 2020 in six lanes: before SPICE, Berkeley SPICE, Spectre, numerical methods, industry and standards, and open source. At Berkeley, CANCER, SPICE, SPICE2 and SPICE3 follow one another from 1969 to 1989. The Spectre lane runs from the 1986 paper to Spectre X in 2019.](figures/history-overview.svg)
+
 [Before SPICE](#early) · [Berkeley timeline](#berkeley) · [Circuit equations and Gear methods](#gear) ·
 [The Spectre family](#spectre) · [Commercial development](#industry) · [Books and papers](#reading)
 
@@ -44,6 +48,10 @@ combining built-in models, sparse linear algebra and implicit time integration.
 The distinction comes from [Nagel’s recollections][nagel], his [50th anniversary talk abstract][fifty]
 and T. M. Kelessoglou’s [UCB/ERL M90/112, Appendix A, printed pages 103–104][history].
 
+![Limited distribution in autumn 1971, public release in May 1972 and the first conference presentation in April 1973, marked on an axis from 1969 to 1990. Below it the periods of CANCER, SPICE, SPICE2 and SPICE3 form a staircase.](figures/history-berkeley.svg)
+
+The table gives the details and the sources.
+
 | Date | Development and distribution |
 | --- | --- |
 | Academic year 1969–70 | Students in Ronald A. Rohrer’s class developed CANCER. DC and AC analysis came first. By autumn 1970 Nagel had added nonlinear transient analysis. [Nagel and Rohrer’s 1971 paper][cancer] |
@@ -61,6 +69,10 @@ and the analysis conditions agree. See [Moving from ngspice](PORTING.md) for exa
 <a id="gear"></a>
 
 ## Choosing the equations and advancing time
+
+Much of the research on circuit equations and time integration dates from the years in which Berkeley developed CANCER and SPICE.
+
+![A timeline from 1950 to 1977. Time integration: early work on BDFs in 1952, Gear in 1967 and 1971, Shichman in 1970. Circuit equations: the sparse tableau in 1971, ASTAP in 1973 and modified nodal analysis in 1975. The lowest lane shows the periods of CANCER, SPICE and SPICE2.](figures/history-methods.svg)
 
 ### Why add a voltage source’s current to the unknowns?
 
@@ -138,17 +150,7 @@ See [Stiffness and numerical stability](SOLVER_ALGORITHMS.md#stiffness-and-numer
 Solid arrows show the development of programs and research projects. The dashed arrow indicates the influence of
 numerical methods. The diagram makes no claims about how much code is shared or which input files are compatible.
 
-```mermaid
-flowchart LR
-    C["CANCER"] --> S["Berkeley SPICE"]
-    S --> S2["SPICE2"]
-    S2 --> S3["SPICE3"]
-    S3 --> NG["ngspice"]
-    HB["Berkeley Spectre<br/>Harmonic balance"] --> HP["HP MNS"]
-    HB --> CS["Cadence Spectre"]
-    S2 -.->|SPICE numerical methods| CS
-    CS --> RF["SpectreRF"]
-```
+![Solid arrows lead from CANCER to Berkeley SPICE, SPICE2, SPICE3 and ngspice, from Berkeley Spectre, which uses harmonic balance, to HP MNS and Cadence Spectre, and from Cadence Spectre to SpectreRF. A dashed arrow from SPICE2 to Cadence Spectre stands for the numerical methods of SPICE, implemented afresh.](figures/history-lineage.svg)
 
 ### Two questions at the same university
 

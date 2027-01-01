@@ -11,6 +11,10 @@
 Cadence の Spectre には、後者からつながる開発の経緯と、SPICE の数値解法を新たに実装した経緯の両方があります。
 [開発者 Ken Kundert の回想（第 1 章 1.1 節）][chapter]が両者の接点を説明しています。
 
+次の年表で、この文書で扱う主な出来事を見渡せます。出典は各節にあります。
+
+![1950～2020 年の年表。SPICE 以前、Berkeley の SPICE、Spectre、数値解法、商用化と標準化、公開ソフトウェアの六つの段に分かれる。Berkeley では CANCER、SPICE、SPICE2、SPICE3 が 1969～1989 年に続き、Spectre は 1986 年の論文から 2019 年の Spectre X まで続く。](figures/history-overview.ja.svg)
+
 [SPICE 以前](#early) · [Berkeley の年表](#berkeley) · [回路方程式と Gear 法](#gear) ·
 [Spectre の系譜](#spectre) · [商用化とその後](#industry) · [参考図書と論文](#reading)
 
@@ -41,6 +45,10 @@ Berkeley ではトランジスタの直流バイアスを求める BIAS など�
 この区別は [Nagel の回想][nagel]、[2023 年の 50 周年講演の要旨][fifty]、
 T. M. Kelessoglou の [UCB/ERL M90/112 付録 A（本文 103～104 ページ）][history]を照合すると分かります。
 
+![1971 年秋の限定配布、1972 年 5 月の一般公開、1973 年 4 月の初の学会発表を、1969～1990 年の時間軸の上で示す。その下に CANCER、SPICE、SPICE2、SPICE3 の期間が階段状に並ぶ。](figures/history-berkeley.ja.svg)
+
+それぞれの経緯と出典は次のとおりです。
+
 | 時期 | 開発と公開の経緯 |
 | --- | --- |
 | 1969～1970 年度 | Ronald A. Rohrer の授業で学生たちが CANCER を開発。直流・交流解析に続き、1970 年秋までに Nagel が非線形過渡解析を加えた。[Nagel と Rohrer の論文（1971 年）][cancer] |
@@ -58,6 +66,10 @@ SPICE が各地に広まると、同じ基本記法から派生した入力で�
 <a id="gear"></a>
 
 ## 行列の作り方と時間の進め方
+
+回路方程式の立て方と時間積分の研究には、Berkeley で CANCER や SPICE が開発された時期と重なるものが多くあります。
+
+![1950～1977 年の年表。時間積分は 1952 年の BDF の先行研究、1967 年と 1971 年の Gear の研究、1970 年の Shichman の論文。回路方程式は 1971 年の疎タブロー法、1973 年の ASTAP、1975 年の修正節点解析。下の段に CANCER、SPICE、SPICE2 の期間がある。](figures/history-methods.ja.svg)
 
 ### 電圧源の電流を未知数に加える理由
 
@@ -124,17 +136,7 @@ Gear 2 ではこの速い成分が強く減衰します。これが硬い問題�
 次の図では、実線がプログラムや研究の発展、破線が解法の継承を表します。
 ソースコードの共有範囲や入力ファイルの互換性は、この図の対象外です。
 
-```mermaid
-flowchart LR
-    C["CANCER"] --> S["Berkeley SPICE"]
-    S --> S2["SPICE2"]
-    S2 --> S3["SPICE3"]
-    S3 --> NG["ngspice"]
-    HB["Berkeley Spectre<br/>高調波バランス法"] --> HP["HP MNS"]
-    HB --> CS["Cadence Spectre"]
-    S2 -.->|SPICE 系の数値解法| CS
-    CS --> RF["SpectreRF"]
-```
+![CANCER、Berkeley SPICE、SPICE2、SPICE3、ngspice が実線の矢印で順につながる。高調波バランス法の Berkeley Spectre からは HP MNS と Cadence Spectre へ、Cadence Spectre からは SpectreRF へ実線が延びる。SPICE2 から Cadence Spectre への破線は、新たに実装した SPICE 系の数値解法を表す。](figures/history-lineage.ja.svg)
 
 ### 同じ大学で生まれた二つの問い
 

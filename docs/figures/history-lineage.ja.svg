@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="424" viewBox="0 0 880 424" role="img" aria-labelledby="title desc">
+  <title id="title">SPICE と Spectre のつながり</title>
+  <desc id="desc">実線の矢印：CANCER から Berkeley SPICE、SPICE2、SPICE3、ngspice へ。高調波バランス法の Berkeley Spectre から HP MNS とCadence Spectre へ。Cadence Spectre から SpectreRF へ。SPICE2 から Cadence Spectre への破線の矢印は、新たに実装した SPICE 系の数値解法を表す。</desc>
+  <rect width="880" height="424" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <defs><marker id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#233848"/></marker></defs>
+    <defs><marker id="method" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 8 4 0 8Z" fill="#a44919"/></marker></defs>
+    <text x="20" y="28" font-size="15" fill="#1b64be" font-weight="bold">汎用の IC 解析</text>
+    <rect x="20" y="44" width="136" height="54" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="88" y="67" font-size="14" text-anchor="middle" font-weight="bold">CANCER</text>
+    <text x="88" y="87" font-size="12" text-anchor="middle">1969–70</text>
+    <rect x="196" y="44" width="136" height="54" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="264" y="67" font-size="14" text-anchor="middle" font-weight="bold">Berkeley SPICE</text>
+    <text x="264" y="87" font-size="12" text-anchor="middle">1971–73</text>
+    <path d="M158 71 L193 71" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="372" y="44" width="136" height="54" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="440" y="67" font-size="14" text-anchor="middle" font-weight="bold">SPICE2</text>
+    <text x="440" y="87" font-size="12" text-anchor="middle">1975–83</text>
+    <path d="M334 71 L369 71" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="548" y="44" width="136" height="54" rx="8" fill="#eff6fa" stroke="#a7bdc9" stroke-width="1.5"/>
+    <text x="616" y="67" font-size="14" text-anchor="middle" font-weight="bold">SPICE3</text>
+    <text x="616" y="87" font-size="12" text-anchor="middle">1983–89</text>
+    <path d="M510 71 L545 71" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <rect x="724" y="44" width="136" height="54" rx="8" fill="#eef6f3" stroke="#abc9c0" stroke-width="1.5"/>
+    <text x="792" y="67" font-size="14" text-anchor="middle" font-weight="bold">ngspice</text>
+    <text x="792" y="87" font-size="12" text-anchor="middle">＋XSPICE、CIDER</text>
+    <path d="M686 71 L721 71" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <text x="20" y="184" font-size="15" fill="#7a4fd0" font-weight="bold">マイクロ波回路の定常応答</text>
+    <rect x="20" y="200" width="224" height="70" rx="8" fill="#f3effb" stroke="#c3b3e6" stroke-width="1.5"/>
+    <text x="132" y="223" font-size="14" text-anchor="middle" font-weight="bold">Berkeley Spectre</text>
+    <text x="132" y="243" font-size="12" text-anchor="middle">高調波バランス法</text>
+    <text x="132" y="259" font-size="12" text-anchor="middle">1986 論文、1989 博士研究</text>
+    <rect x="334" y="200" width="212" height="70" rx="8" fill="#f3effb" stroke="#c3b3e6" stroke-width="1.5"/>
+    <text x="440" y="223" font-size="14" text-anchor="middle" font-weight="bold">Cadence Spectre</text>
+    <text x="440" y="243" font-size="12" text-anchor="middle">過渡解析が中心</text>
+    <text x="440" y="259" font-size="12" text-anchor="middle">Kundert が 1989～2005 年に主導</text>
+    <rect x="636" y="200" width="224" height="70" rx="8" fill="#f3effb" stroke="#c3b3e6" stroke-width="1.5"/>
+    <text x="748" y="223" font-size="14" text-anchor="middle" font-weight="bold">SpectreRF</text>
+    <text x="748" y="243" font-size="12" text-anchor="middle">定常解析と RF</text>
+    <text x="748" y="259" font-size="12" text-anchor="middle">1996</text>
+    <rect x="334" y="310" width="212" height="70" rx="8" fill="#f3effb" stroke="#c3b3e6" stroke-width="1.5"/>
+    <text x="440" y="333" font-size="14" text-anchor="middle" font-weight="bold">HP MNS</text>
+    <text x="440" y="353" font-size="12" text-anchor="middle">Microwave Nonlinear</text>
+    <text x="440" y="369" font-size="12" text-anchor="middle">Simulator</text>
+    <path d="M246 235 L330 235" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <path d="M548 235 L632 235" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <path d="M292 235 L292 345 L330 345" fill="none" stroke="#233848" stroke-width="1.5" stroke-linejoin="round" marker-end="url(#arrow)"/>
+    <path d="M440 100 L440 196" fill="none" stroke="#a44919" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#method)"/>
+    <text x="452" y="138" font-size="12.5" fill="#a44919" font-weight="bold">SPICE 系の数値解法</text>
+    <text x="452" y="156" font-size="12.5" fill="#a44919" font-weight="bold">（新たに実装）</text>
+    <line x1="20" y1="407" x2="50" y2="407" stroke="#233848" stroke-width="1.5"/>
+    <text x="58" y="411.5" font-size="12.5" fill="#52616c">プログラムや研究の発展</text>
+    <line x1="344" y1="407" x2="374" y2="407" stroke="#a44919" stroke-width="2" stroke-dasharray="6 4"/>
+    <text x="382" y="411.5" font-size="12.5" fill="#52616c">解法の継承。ソースコードの共有は示さない</text>
+  </g>
+</svg>

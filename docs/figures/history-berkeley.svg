@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="478" viewBox="0 0 880 478" role="img" aria-labelledby="title desc">
+  <title id="title">From CANCER to SPICE3 at Berkeley</title>
+  <desc id="desc">Three separate events: distribution to a small group in autumn 1971, public release in May 1972, first conference presentation in April 1973. Below, on an axis from 1969 to 1990: CANCER in the academic year 1969 to 1970, with nonlinear transient analysis by autumn 1970; SPICE from 1971 to April 1973; SPICE2 from report M520 in May 1975 and release 2A.1 in July 1975 through 2F and 2G.0 to 2G.6 in 1983, the last public FORTRAN release; SPICE3 from a RATFOR prototype in December 1983 to 3a1 in March 1985 and 3c1 in April 1989, in C.</desc>
+  <rect width="880" height="478" rx="8" fill="#fff"/>
+  <g font-family="sans-serif" font-size="13" fill="#192d3b">
+    <text x="20" y="28" font-size="15" font-weight="bold">When did SPICE begin? Three different events</text>
+    <rect x="20" y="42" width="268" height="60" rx="8" fill="#eff6fa" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="154" y="66" font-size="15" text-anchor="middle" fill="#1b64be" font-weight="bold">Autumn 1971</text>
+    <text x="154" y="88" text-anchor="middle">distributed to a small group</text>
+    <path d="M139.33 102 L139.33 254" fill="none" stroke="#1b64be" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 3"/>
+    <rect x="306" y="42" width="268" height="60" rx="8" fill="#eff6fa" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="440" y="66" font-size="15" text-anchor="middle" fill="#1b64be" font-weight="bold">May 1972</text>
+    <text x="440" y="88" text-anchor="middle">first public release</text>
+    <path d="M440 102 L440 118 L162.76 118 L162.76 254" fill="none" stroke="#1b64be" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 3"/>
+    <rect x="592" y="42" width="268" height="60" rx="8" fill="#eff6fa" stroke="#1b64be" stroke-width="1.5"/>
+    <text x="726" y="66" font-size="15" text-anchor="middle" fill="#1b64be" font-weight="bold">April 1973</text>
+    <text x="726" y="88" text-anchor="middle">first conference talk, report M382</text>
+    <path d="M726 102 L726 130 L197.9 130 L197.9 254" fill="none" stroke="#1b64be" stroke-width="1.3" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4 3"/>
+    <line x1="69.05" y1="166" x2="69.05" y2="444" stroke="#dde4e8" stroke-width="1"/>
+    <text x="69.05" y="159" font-size="12" text-anchor="middle" fill="#52616c">1970</text>
+    <line x1="264.29" y1="166" x2="264.29" y2="444" stroke="#dde4e8" stroke-width="1"/>
+    <text x="264.29" y="159" font-size="12" text-anchor="middle" fill="#52616c">1975</text>
+    <line x1="459.52" y1="166" x2="459.52" y2="444" stroke="#dde4e8" stroke-width="1"/>
+    <text x="459.52" y="159" font-size="12" text-anchor="middle" fill="#52616c">1980</text>
+    <line x1="654.76" y1="166" x2="654.76" y2="444" stroke="#dde4e8" stroke-width="1"/>
+    <text x="654.76" y="159" font-size="12" text-anchor="middle" fill="#52616c">1985</text>
+    <line x1="850" y1="166" x2="850" y2="444" stroke="#dde4e8" stroke-width="1"/>
+    <text x="850" y="159" font-size="12" text-anchor="middle" fill="#52616c">1990</text>
+    <line x1="30" y1="166" x2="850" y2="166" stroke="#233848" stroke-width="1"/>
+    <line x1="30" y1="166" x2="30" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="69.05" y1="166" x2="69.05" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="108.1" y1="166" x2="108.1" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="147.14" y1="166" x2="147.14" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="186.19" y1="166" x2="186.19" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="225.24" y1="166" x2="225.24" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="264.29" y1="166" x2="264.29" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="303.33" y1="166" x2="303.33" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="342.38" y1="166" x2="342.38" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="381.43" y1="166" x2="381.43" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="420.48" y1="166" x2="420.48" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="459.52" y1="166" x2="459.52" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="498.57" y1="166" x2="498.57" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="537.62" y1="166" x2="537.62" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="576.67" y1="166" x2="576.67" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="615.71" y1="166" x2="615.71" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="654.76" y1="166" x2="654.76" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="693.81" y1="166" x2="693.81" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="732.86" y1="166" x2="732.86" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="771.9" y1="166" x2="771.9" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="810.95" y1="166" x2="810.95" y2="171" stroke="#233848" stroke-width="1"/>
+    <line x1="850" y1="166" x2="850" y2="171" stroke="#233848" stroke-width="1"/>
+    <rect x="57.33" y="190" width="44.9" height="26" rx="3" fill="#1b64be"/>
+    <text x="225.24" y="201" font-size="14" font-weight="bold">CANCER</text>
+    <text x="225.24" y="219" font-size="12.5">Rohrer's class; Nagel added nonlinear transient analysis by autumn 1970</text>
+    <rect x="110.05" y="254" width="87.86" height="26" rx="3" fill="#1b64be"/>
+    <circle cx="139.33" cy="267" r="5.5" fill="#fff" stroke="#1b64be" stroke-width="2"/>
+    <circle cx="162.76" cy="267" r="5.5" fill="#fff" stroke="#1b64be" stroke-width="2"/>
+    <circle cx="197.9" cy="267" r="5.5" fill="#fff" stroke="#1b64be" stroke-width="2"/>
+    <text x="225.24" y="265" font-size="14" font-weight="bold">SPICE</text>
+    <text x="225.24" y="283" font-size="12.5">Nagel, supervised by Pederson; models for diodes, BJTs, JFETs and MOSFETs</text>
+    <rect x="279.9" y="318" width="316.29" height="26" rx="3" fill="#1b64be"/>
+    <text x="287.9" y="335.5" font-size="12.5" fill="#fff" font-weight="bold">1975 M520, 2A.1</text>
+    <text x="498.57" y="335.5" font-size="12.5" text-anchor="middle" fill="#fff" font-weight="bold">2F, 2G.0</text>
+    <text x="588.19" y="335.5" font-size="12.5" text-anchor="end" fill="#fff" font-weight="bold">2G.6</text>
+    <text x="607.9" y="329" font-size="14" font-weight="bold">SPICE2</text>
+    <text x="607.9" y="347" font-size="12.5">2G.6 (1983): last in FORTRAN</text>
+    <rect x="613.76" y="382" width="208.9" height="26" rx="3" fill="#1b64be"/>
+    <circle cx="662.57" cy="395" r="5.5" fill="#fff" stroke="#1b64be" stroke-width="2"/>
+    <text x="653.57" y="399.5" font-size="12.5" text-anchor="end" fill="#fff" font-weight="bold">3a1</text>
+    <circle cx="821.5" cy="395" r="5.5" fill="#fff" stroke="#1b64be" stroke-width="2"/>
+    <text x="812.5" y="399.5" font-size="12.5" text-anchor="end" fill="#fff" font-weight="bold">3c1</text>
+    <text x="604" y="393" font-size="14" text-anchor="end" font-weight="bold">SPICE3</text>
+    <text x="604" y="411" font-size="12.5" text-anchor="end">RATFOR prototype in December 1983, then a modular design in C</text>
+    <text x="604" y="429" font-size="12.5" text-anchor="end">Quarles: the core. Christopher: Nutmeg</text>
+    <text x="20" y="466" font-size="12.5" fill="#52616c">3a1: March 1985. 3c1: April 1989. 2F, 2G.0 and 2G.6 date from 1980–83; their places in the bar are approximate.</text>
+  </g>
+</svg>
