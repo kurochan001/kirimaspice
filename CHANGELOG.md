@@ -16,6 +16,9 @@
 - The C interface now reads netlists correctly when the host program uses a locale with a decimal comma.
 - [#13](https://github.com/kurochan001/kirimaspice/issues/13) A node name with a comma is now [an input error](docs/spec/NETLIST_CONVENTIONS.md#8-names-of-nodes) with its line number.
   AC raw files wrote V(a) − V(b) for a node named `a,b`, or the program stopped with an internal error.
+- [#17](https://github.com/kurochan001/kirimaspice/issues/17) AC, noise, `.TF`, `.SENS`, `.DISTO` and pole-zero results now include how the base resistance of a bipolar transistor
+  changes with the bias, when `RBM` differs from `RB`. The gain at low frequency is now the slope of the DC curve,
+  and [differs from ngspice-47](KNOWN_ISSUES.md), which leaves this part out.
 
 ## v0.0.6 — 2026-12-31
 

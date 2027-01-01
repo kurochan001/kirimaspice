@@ -92,6 +92,10 @@ public:
     friend Dual log(const Dual& x) { return x.map(std::log(x.value), 1.0 / x.value); }
     friend Dual log1p(const Dual& x) { return x.map(std::log1p(x.value), 1.0 / (1.0 + x.value)); }
     friend Dual expm1(const Dual& x) { return x.map(std::expm1(x.value), std::exp(x.value)); }
+    friend Dual tan(const Dual& x) {
+        const Real t = std::tan(x.value);
+        return x.map(t, 1.0 + t * t);
+    }
     friend Dual tanh(const Dual& x) {
         const Real t = std::tanh(x.value);
         return x.map(t, (1.0 - t) * (1.0 + t));

@@ -1481,6 +1481,7 @@ differs by up to 0.7 %. These cases differ by more:
 | --- | --- | --- |
 | `AREA` on a card without `IBC` | `IS`·`AREA` in both junctions | `IS`·`AREA`·`AREAB` in the base–collector junction (`AREAC` in a lateral one): four times the current for `AREA=2` |
 | `ISS(T)` on a card with `IBE` and `IBC` | × e<sup>f</sup> | × e<sup>f/NR</sup> |
+| AC, noise, `.TF` and poles with an `RBM` other than `RB` | the slope of the DC current, which has that of the base resistance | without the slope of the base resistance, against the slope of its own DC current ([example](../KNOWN_ISSUES.md)) |
 | `RCO` and `QCO` with `AREA` | `RCO`/`AREA`, as in its manual, and `QCO`·`AREA`, as in PSpice | the values of the card for every area |
 | the layer of `RCO` with a current towards the collector terminal | the same equation as in the other direction, as PSpice's | `RCO` alone, without a charge; the charge jumps where the current changes its sign |
 | AC with `RCO` | the slope of the DC current | another one: 14 % more at 85 °C in one case, against the slope of its own DC current |

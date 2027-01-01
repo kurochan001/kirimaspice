@@ -53,6 +53,8 @@ TEST(Dual, Functions) {
     expect_dual(exp(x), std::exp(1.6), 2.0 * std::exp(1.6), 0.0);
     expect_dual(log(x), std::log(1.6), 2.0 / 1.6, 0.0);
     expect_dual(log1p(x), std::log1p(1.6), 2.0 / 2.6, 0.0);
+    EXPECT_DOUBLE_EQ(tan(x).value, std::tan(1.6));
+    EXPECT_NEAR(tan(x).slope[0], 2.0 / (std::cos(1.6) * std::cos(1.6)), 1e-9);
     const Real t = std::tanh(1.6);
     EXPECT_DOUBLE_EQ(tanh(x).value, t);
     EXPECT_NEAR(tanh(x).slope[0], 2.0 / (std::cosh(1.6) * std::cosh(1.6)), 1e-15);

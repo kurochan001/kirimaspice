@@ -16,6 +16,8 @@
 - 小数点にカンマを使うロケールをホストプログラムが設定していても、C インターフェースがネットリストを正しく読むようになりました。
 - [#13](https://github.com/kurochan001/kirimaspice/issues/13)　カンマを含むノード名を、行番号付きの[入力エラー](docs/spec/NETLIST_CONVENTIONS.ja.md#8-ノードの名前)にしました。
   これまでは、AC の raw ファイルでノード `a,b` の列に V(a) − V(b) が入るか、内部エラーで停止していました。
+- [#17](https://github.com/kurochan001/kirimaspice/issues/17)　`RBM` が `RB` と異なるバイポーラトランジスタで、ベース抵抗がバイアスで変わる効果を、AC、雑音、`.TF`、`.SENS`、`.DISTO`、
+  極と零点の計算に入れました。低い周波数の利得が DC 特性の傾きと一致します。この効果を入れない ngspice-47 とは[値が変わります](KNOWN_ISSUES.ja.md)。
 
 ## v0.0.6 — 2026-12-31
 

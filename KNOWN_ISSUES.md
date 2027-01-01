@@ -201,6 +201,13 @@ document also lists differences not decided there.
   the quasi-saturation are in the reference manual,
   [Bipolar cards](docs/REFERENCE_MANUAL.md#bipolar-cards). VBIC, HICUM, and
   `XCJC2` and `XCJS` of PSpice are not implemented.
+- **In AC, a bipolar transistor whose base resistance changes with the bias
+  (`RBM` other than `RB`) differs from ngspice-47.** That program leaves the
+  slope of the resistance out of AC, noise, `.TF` and the poles. For
+  `IS=1e-15 BF=150 VAF=80 IKF=10m RB=200 RBM=20 RC=2 RE=0.5`, V<sub>B</sub> =
+  0.8 V behind 10 Ω and 200 Ω from the collector to 5 V, the gain is −26.861 in
+  its AC. The slope of its own DC curve is −29.069, the value here (run
+  2027-01-02). The DC currents agree.
 - **The defaults of `VDMOS` cards are ngspice's, not LTspice's**
   ([Power MOSFET cards](docs/REFERENCE_MANUAL.md#power-mosfets-in-ngspice-and-ltspice)).
 - **Only diodes and `VDMOS` cards heat themselves (`THERMAL`),** and of several operating

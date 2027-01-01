@@ -149,6 +149,11 @@ ngspice について書いていることは、それぞれのマニュアルに
   温度の法則、面積、準飽和は、リファレンスマニュアルの
   [バイポーラトランジスタのカード](docs/REFERENCE_MANUAL.ja.md#バイポーラトランジスタのカード)にあります。VBIC、HICUM と、
   PSpice の `XCJC2`、`XCJS` には対応していません。
+- **AC 解析で、ベース抵抗がバイアスで変わるバイポーラトランジスタ（`RBM` が `RB` と違うもの）が、ngspice-47 と違います。**
+  ngspice-47 は、AC、雑音、`.TF`、極の計算で、この抵抗の変化の傾きを入れません。
+  `IS=1e-15 BF=150 VAF=80 IKF=10m RB=200 RBM=20 RC=2 RE=0.5` のトランジスタで、V<sub>B</sub> = 0.8 V を 10 Ω を通して加え、
+  コレクタを 200 Ω で 5 V につなぐと、ngspice-47 の AC の利得は −26.861 です。同じ ngspice-47 の DC 特性の傾きは −29.069 で、
+  kirimaspice はこの値になります（2027-01-02 に実行）。DC の電流は一致します。
 - **`VDMOS` 型のカードの既定値は、LTspice ではなく ngspice と同じです**
   （[パワー MOSFET のカード](docs/REFERENCE_MANUAL.ja.md#ngspice-と-ltspice-のパワー-mosfet)）。
 - **自己発熱（`THERMAL`）を計算するのは、ダイオードと `VDMOS` 型のカードだけです。** 動作点がいくつもある回路では、素子が

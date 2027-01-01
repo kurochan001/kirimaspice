@@ -11,6 +11,7 @@
 #include <array>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace kirimaspice::devices {
@@ -77,6 +78,7 @@ public:
         const auto [vbe, vbc] = junction_voltages(bias, false);
         const auto point = evaluate(vbe, vbc);
         stamp_jacobian(matrix, point);
+        stamp_base_resistance_slopes(matrix, point, bias);
         const auto charge = junction_storage(vbe, vbc, point);
         const auto& caps = charge.caps;
         stamp_c(base(), emitter(), caps.cbe);
@@ -201,6 +203,7 @@ private:
     Evaluation evaluate(Real vbe, Real vbc) const;
     Real base_resistance(const Currents& currents) const;
     Real base_contact_conductance(const Currents& currents) const;
+    std::array<Real, 2> base_contact_slopes(const Evaluation& point, Real v) const;
 
     template<class Matrix>
     void stamp_jacobian(Matrix& matrix, const Evaluation& point) const {
@@ -228,6 +231,25 @@ private:
             add(nb, contact, -gx);
             add(contact, nb, -gx);
             add(contact, contact, gx);
+        }
+    }
+
+    /// The current through the base resistance changes with the junction
+    /// voltages too, where RBM is not RB: the resistance follows the bias. The
+    /// Newton iterations go without these slopes, which changes their number
+    /// and not their result.
+    template<class Matrix>
+    void stamp_base_resistance_slopes(Matrix& matrix, const Evaluation& point, const DenseVector& bias) const {
+        if (!base_contact_ || p_.rb == p_.rbm) return;
+        const auto contact = *base_contact_;
+        const auto slopes = base_contact_slopes(point, branch_voltage(bias, false, contact, base()));
+        // From the contact to the base, by Vbe and by Vbc
+        for (const auto& [other, slope] : {std::pair{emitter(), slopes[0]}, std::pair{collector(), slopes[1]}}) {
+            for (const auto& [row, sign] : {std::pair{contact, 1.0}, std::pair{base(), -1.0}}) {
+                if (row == NODE_GND) continue;
+                if (base() != NODE_GND) matrix.add_entry(row - 1, base() - 1, sign * slope);
+                if (other != NODE_GND) matrix.add_entry(row - 1, other - 1, -sign * slope);
+            }
         }
     }
 

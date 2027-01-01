@@ -489,6 +489,10 @@ add_executable(test_bjt_base_resistance unit/test_bjt_base_resistance.cpp)
 target_link_libraries(test_bjt_base_resistance PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bjt_base_resistance PROPERTIES TIMEOUT 1200)
 
+add_executable(test_bjt_small_signal unit/test_bjt_small_signal.cpp)
+target_link_libraries(test_bjt_small_signal PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_bjt_small_signal PROPERTIES TIMEOUT 1200)
+
 add_executable(test_bjt_nonideal_current unit/test_bjt_nonideal_current.cpp)
 target_link_libraries(test_bjt_nonideal_current PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_bjt_nonideal_current PROPERTIES TIMEOUT 1200)

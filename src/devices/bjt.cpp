@@ -5,6 +5,7 @@
 
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/core/dual.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -42,6 +43,29 @@ void stamp_admittance(Matrix& matrix, NodeId p, NodeId n, NodeId cp, NodeId cn, 
     if (p != NODE_GND && cn != NODE_GND) matrix.add_entry(p - 1, cn - 1, -y);
     if (n != NODE_GND && cp != NODE_GND) matrix.add_entry(n - 1, cp - 1, -y);
     if (n != NODE_GND && cn != NODE_GND) matrix.add_entry(n - 1, cn - 1, y);
+}
+
+// SPICE's base resistance from the normalized base charge and the base
+// current; with T = core::Dual, its slopes too
+template <class T>
+T modulated_base_resistance(const BJTParams& p, const T& qb, const T& ib) {
+    using std::max, std::sqrt, std::tan;
+    if (p.irb <= 0.0) {
+        return p.rbm + (p.rb - p.rbm) / qb;
+    }
+    // Crowding follows forward base current. At reverse bias ngspice-47
+    // gives the zero-current resistance even when |Ib| is comparable to IRB.
+    const T ratio = max(ib, T(0.0)) / p.irb;
+    // Rationalize sqrt(1 + a) - 1: it loses all digits as Ib approaches 0.
+    const T divisor = 1.0 + sqrt(1.0 + 144.0 / (M_PI * M_PI) * ratio);
+    const T z = 6.0 * sqrt(ratio) / divisor;
+    if (z < T(1e-4)) {
+        // 3 (tan z - z) / (z tan^2 z) = 1 - 4 z^2 / 15 + O(z^4), where z^2
+        // has a slope at Ib = 0 and z has none.
+        return p.rbm + (p.rb - p.rbm) * (1.0 - 4.0 / 15.0 * 36.0 * ratio / (divisor * divisor));
+    }
+    const T tz = tan(z);
+    return p.rbm + 3.0 * (p.rb - p.rbm) * (tz - z) / (z * tz * tz);
 }
 
 int index_of(NodeId n) { return (n == NODE_GND) ? -1 : static_cast<int>(n - 1); }
@@ -196,27 +220,23 @@ Real BJT<Pol>::base_resistance(const Currents& c) const {
         return 0.0;
     }
     if (p_.rb == p_.rbm) return p_.rb;
-    if (p_.irb <= 0.0) {
-        return p_.rbm + (p_.rb - p_.rbm) / c.qb;
-    }
-    // Crowding follows forward base current. At reverse bias ngspice-47
-    // gives the zero-current resistance even when |Ib| is comparable to IRB.
-    const Real ratio = std::max(c.ib, 0.0) / p_.irb;
-    // Rationalize sqrt(1 + a) - 1: it loses all digits as Ib approaches 0.
-    const Real z = 6.0 * std::sqrt(ratio) / (1.0 + std::sqrt(1.0 + 144.0 / (M_PI * M_PI) * ratio));
-    if (z < 1e-4) {
-        // 3 (tan z - z) / (z tan^2 z) = 1 - 4 z^2 / 15 + O(z^4).
-        return p_.rbm + (p_.rb - p_.rbm) * (1.0 - 4.0 * z * z / 15.0);
-    }
-    const Real tz = std::tan(z);
-    return p_.rbm + 3.0 * (p_.rb - p_.rbm) * (tz - z) / (z * tz * tz);
+    return modulated_base_resistance(p_, c.qb, c.ib);
 }
 
 template <BJTPolarity Pol>
 Real BJT<Pol>::base_contact_conductance(const Currents& c) const {
-    // ngspice-47 uses the resistance at the intrinsic junction bias for
-    // both the contact's DC drop and the small-signal conductance gx.
+    // The resistance at the intrinsic junction bias
     return 1.0 / base_resistance(c);
+}
+
+// The slopes by vbe and vbc of the current v / r that flows from the contact
+// to the base of the NPN-like device, r being base_resistance: -v / r^2 dr
+template <BJTPolarity Pol>
+std::array<Real, 2> BJT<Pol>::base_contact_slopes(const Evaluation& point, Real v) const {
+    core::Dual<2> qb(point.currents.qb), ib(point.currents.ib);
+    qb.slope = {point.dqb_dvbe, point.dqb_dvbc};
+    ib.slope = {point.derivatives.dib_dvbe, point.derivatives.dib_dvbc};
+    return (v / modulated_base_resistance(p_, qb, ib)).slope;
 }
 
 template <BJTPolarity Pol>
