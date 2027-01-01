@@ -417,6 +417,18 @@ add_executable(test_transient_c unit/test_transient_c.c)
 target_link_libraries(test_transient_c PRIVATE kirimaspice_c)
 add_test(NAME transient_c_api COMMAND test_transient_c)
 
+add_executable(test_transient_c_locale unit/test_transient_c_locale.c)
+target_link_libraries(test_transient_c_locale PRIVATE kirimaspice_c)
+add_executable(test_units_locale unit/test_units_locale.cpp)
+target_link_libraries(test_units_locale PRIVATE kirimaspice_lib)
+foreach(name transient_c_locale units_locale)
+    add_test(NAME ${name}
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_host_locale.py
+            $<TARGET_FILE:test_${name}>
+    )
+    set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+
 add_executable(test_periodic_solver unit/test_periodic_solver.cpp)
 target_link_libraries(test_periodic_solver PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_periodic_solver PROPERTIES TIMEOUT 1200)

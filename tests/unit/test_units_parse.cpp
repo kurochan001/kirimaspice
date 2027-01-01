@@ -34,6 +34,17 @@ TEST(UnitsParse, DecimalScalePreservesExponentErrors) {
     }
 }
 
+// A number is a sign, digits with a point and an exponent, within the range of a double.
+TEST(UnitsParse, SignsAndRangeOfANumber) {
+    EXPECT_EQ(parse_value_with_unit("+.5"), 0.5);
+    EXPECT_EQ(parse_value_with_unit("-5.e-1"), -0.5);
+    EXPECT_EQ(parse_value_with_unit("1.7976931348623157e308"), std::numeric_limits<Real>::max());
+    EXPECT_EQ(parse_value_with_unit("2.2250738585072014e-308"), std::numeric_limits<Real>::min());
+    for (const char* text : {"+-5", "-+5", "+", ".", "e5", "1e400", "-1e400", "1e-400", "1e300t"}) {
+        EXPECT_THROW(parse_value_with_unit(text), std::runtime_error) << text;
+    }
+}
+
 TEST(UnitsParse, MilliAmpAndMicroFarad) {
     // 10mA -> 0.01 A
     EXPECT_NEAR(parse_value_with_unit("10mA"), 0.01, 1e-9);

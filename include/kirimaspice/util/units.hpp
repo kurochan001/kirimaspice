@@ -6,10 +6,8 @@
 #include "kirimaspice/core/types.hpp"
 #include <algorithm>
 #include <cctype>
-#include <cerrno>
 #include <charconv>
-#include <cstdio>
-#include <cstdlib>
+#include <cstddef>
 #include <iterator>
 #include <map>
 #include <optional>
@@ -17,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <stdexcept>
+#include <system_error>
 #include <vector>
 
 namespace kirimaspice::util {
@@ -25,6 +24,33 @@ inline std::string upper_letters(std::string_view part) {
     std::string out(part);
     std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
     return out;
+}
+
+// The decimal number at the start of a text. All numbers of a netlist are read
+// here and written by write_number, whatever locale a host program sets with
+// setlocale. strtod and printf follow it: with a decimal comma 1.5 ends at the
+// point, and max(x, 1500u) is given three arguments, max(x, 0,0015).
+struct LeadingNumber {
+    Real value = 0.0;
+    std::size_t length = 0;  // characters read, 0 if the text starts with no number
+    bool in_range = true;    // false for 1e400 and 1e-400
+};
+inline LeadingNumber read_leading_number(std::string_view text) {
+    // from_chars takes a minus sign but not a leading plus.
+    const std::size_t plus = text.starts_with('+') && !text.starts_with("+-") ? 1 : 0;
+    LeadingNumber number;
+    const char* first = text.data() + plus;
+    const auto [end, error] = std::from_chars(first, text.data() + text.size(), number.value);
+    if (end != first) number.length = static_cast<std::size_t>(end - text.data());
+    number.in_range = error != std::errc::result_out_of_range;
+    return number;
+}
+
+// A value with a number of significant digits, as %.*g writes it in the C locale
+inline std::string write_number(Real value, int digits) {
+    char buffer[40];
+    const auto written = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::general, digits);
+    return {buffer, written.ptr};
 }
 
 // The scale factors, and the units that may follow a number and its scale factor
@@ -77,9 +103,7 @@ inline std::map<Real, std::string> distinct_labels(const std::vector<Real>& valu
     for (int digits = 6; digits <= 17; ++digits) {
         std::set<std::string> different;
         for (auto& [value, label] : labels) {
-            char buffer[40];
-            std::snprintf(buffer, sizeof buffer, "%.*g", digits, value);
-            label = buffer;
+            label = write_number(value, digits);
             different.insert(label);
         }
         if (different.size() == labels.size()) break;
@@ -91,12 +115,10 @@ inline std::map<Real, std::string> distinct_labels(const std::vector<Real>& valu
 // scale factor and one of the units, 500mV, 1e-3, 2megohm and 4k7, but not 2nd or 3x
 inline bool is_number_with_unit(std::string_view text) {
     if (with_decimal_point(text)) return true;
-    const std::string number(text);
-    if (number.find_first_of("0123456789") == std::string::npos || number.find_first_of("xX") != std::string::npos) return false;
-    char* end = nullptr;
-    std::strtod(number.c_str(), &end);
-    const std::string letters = upper_letters(end);
-    if (end == number.c_str()) return false;
+    if (text.find_first_of("0123456789") == std::string_view::npos || text.find_first_of("xX") != std::string_view::npos) return false;
+    const std::size_t length = read_leading_number(text).length;
+    if (length == 0) return false;
+    const std::string letters = upper_letters(text.substr(length));
     if (letters.empty() || is_unit(letters)) return true;
     return std::any_of(std::begin(kScaleFactors), std::end(kScaleFactors), [&](std::string_view factor) {
         return letters.starts_with(factor) && (letters.size() == factor.size() || is_unit(std::string_view(letters).substr(factor.size())));
@@ -186,7 +208,7 @@ inline Real parse_value_with_unit(std::string_view str) {
         }
     }
     if (power != 0) {
-        // strtod leaves trailing E's as letters, not part of the exponent.
+        // Trailing E's are letters, not part of the exponent.
         while (num_part.ends_with('e') || num_part.ends_with('E')) num_part.pop_back();
         int exponent = 0;
         if (const auto e = num_part.find_first_of("eE"); e != std::string::npos) {
@@ -204,22 +226,18 @@ inline Real parse_value_with_unit(std::string_view str) {
         num_part += std::to_string(static_cast<long long>(exponent) + power);
     }
 
-    // Add strtod error checking for overflow/underflow
-    errno = 0;  // Clear previous error
-    char* endptr = nullptr;
-    Real value = std::strtod(num_part.c_str(), &endptr);
-
-    if (errno == ERANGE) {
+    const auto [value, length, in_range] = read_leading_number(num_part);
+    if (!in_range) {
         throw std::runtime_error("Number overflow/underflow: " + num_part);
     }
-    if (endptr == num_part.c_str()) {
+    if (length == 0) {
         throw std::runtime_error("Invalid number format: " + num_part);
     }
 
-    // What strtod leaves of the numeric part ("1.5.3" leaves ".3"; "1e"
+    // What is left of the numeric part ("1.5.3" leaves ".3"; "1e"
     // leaves "e") belongs with the suffix, and only letters may follow the
     // number: a scale factor and a unit
-    const std::string rest = std::string(endptr) + suffix;
+    const std::string rest = num_part.substr(length) + suffix;
     if (!std::all_of(rest.begin(), rest.end(),
                      [](unsigned char c) { return std::isalpha(c) != 0; })) {
         if (const auto decimal = with_decimal_point(s)) {
@@ -294,9 +312,7 @@ inline std::string expand_scale_factors(std::string_view expression) {
         if (j < expression.size() && is_alpha(expression[j])) {
             while (j < expression.size() && (is_alpha(expression[j]) || is_digit(expression[j]) ||
                                              expression[j] == '_' || expression[j] == '.')) ++j;
-            char buffer[32];
-            std::snprintf(buffer, sizeof buffer, "%.17g", parse_value_with_unit(expression.substr(i, j - i)));
-            out += buffer;
+            out += write_number(parse_value_with_unit(expression.substr(i, j - i)), 17);
         } else {
             out.append(expression.substr(i, j - i));
         }
