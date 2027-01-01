@@ -5,14 +5,16 @@
 #include "kirimaspice/circuit/subcircuit.hpp"
 #include "kirimaspice/circuit/behavioral_lines.hpp"
 #include "kirimaspice/core/constants.hpp"
+#include "kirimaspice/util/ascii.hpp"
+#include "kirimaspice/util/ascii_regex.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
+#include "kirimaspice/util/thread_locale.hpp"
 #include "kirimaspice/util/units.hpp"
 #include <algorithm>
 #include <optional>
-#include <cctype>
 #include <charconv>
 #include <stdexcept>
 #include <string_view>
@@ -52,8 +54,7 @@ InstanceLineParts split_instance_line(const std::vector<std::string>& tokens) {
         }
         const auto eq = tokens[i].find('=');
         std::string name = tokens[i].substr(0, eq);
-        std::transform(name.begin(), name.end(), name.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        std::transform(name.begin(), name.end(), name.begin(), util::to_upper);
         parts.assignments.emplace_back(std::move(name), tokens[i].substr(eq + 1));
     }
     return parts;
@@ -66,7 +67,7 @@ InstanceLineParts split_instance_line(const std::vector<std::string>& tokens) {
 void SubcircuitRegistry::register_subcircuit(const SubcircuitDefinition& def) {
     // Convert name to upper case for case-insensitive lookup
     std::string name_upper = def.name;
-    std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), ::toupper);
+    std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), util::to_upper);
 
     // Check for duplicate definition
     if (definitions_.find(name_upper) != definitions_.end()) {
@@ -80,13 +81,13 @@ void SubcircuitRegistry::register_subcircuit(const SubcircuitDefinition& def) {
 
 bool SubcircuitRegistry::has_subcircuit(const std::string& name) const {
     std::string name_upper = name;
-    std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), ::toupper);
+    std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), util::to_upper);
     return definitions_.find(name_upper) != definitions_.end();
 }
 
 const SubcircuitDefinition& SubcircuitRegistry::get_subcircuit(const std::string& name) const {
     std::string name_upper = name;
-    std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), ::toupper);
+    std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), util::to_upper);
 
     auto it = definitions_.find(name_upper);
     if (it == definitions_.end()) {
@@ -135,12 +136,11 @@ std::vector<std::string> SubcircuitRegistry::check_circular_references() const {
         for (std::size_t i = 0; i < def.internal_netlist_lines.size(); ++i) {
             const auto& line = def.internal_netlist_lines[i];
             const auto first = line.find_first_not_of(" \t");
-            if (first == std::string::npos || std::toupper(static_cast<unsigned char>(line[first])) != 'X') {
+            if (first == std::string::npos || util::to_upper(line[first]) != 'X') {
                 continue;
             }
             std::string type = split_instance_line(util::split_netlist_line(line)).type;
-            std::transform(type.begin(), type.end(), type.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            std::transform(type.begin(), type.end(), type.begin(), util::to_upper);
             if (has_subcircuit(type)) {
                 dependencies[name].emplace_back(
                     type, i < def.internal_line_numbers.size() ? def.internal_line_numbers[i] : def.definition_line);
@@ -243,12 +243,12 @@ bool is_directive(const std::string& line, std::string_view directive) {
     return first != std::string::npos && line.size() - first >= directive.size() &&
            util::equals_icase(line.substr(first, directive.size()), directive) &&
            (line.size() == first + directive.size() ||
-            std::isspace(static_cast<unsigned char>(line[first + directive.size()])));
+            util::is_space(line[first + directive.size()]));
 }
 
 // NAME=value or NAME={expression}, as on a global .PARAM line
 const std::regex& parameter_assignment() {
-    static const std::regex assignment(R"(([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\{[^}]*\}|[^\s{}=]+))");
+    static const std::regex assignment = util::ascii_regex(R"(([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(\{[^}]*\}|[^\s{}=]+))");
     return assignment;
 }
 
@@ -282,8 +282,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     // Names are not case-sensitive, as in ExprTk, so each is kept in upper
     // case: RV and rv are one parameter.
     const auto upper = [](std::string param_name) {
-        std::transform(param_name.begin(), param_name.end(), param_name.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        std::transform(param_name.begin(), param_name.end(), param_name.begin(), util::to_upper);
         return param_name;
     };
     // The parameters as far as they are known: in the end, those that the
@@ -294,6 +293,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     // first as there; the functions' bodies see this instance's parameters
     util::ExpressionFunctions netlist_functions(functions, {}, &random);
     auto evaluate = [&](const std::string& expression) -> Real {
+        const util::ThreadLocale plain;  // ExprTk folds names in the locale of the thread
         netlist_functions.set_parameters(scope);
         exprtk::symbol_table<Real> symbol_table;
         for (const auto& constant : util::kExpressionConstants) {
@@ -451,7 +451,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
 
     // `line` with each {expression} replaced by its value
     const auto with_values = [&](const std::string& line, std::size_t line_number) {
-        static const std::regex braces(R"(\{([^}]+)\})");
+        static const std::regex braces = util::ascii_regex(R"(\{([^}]+)\})");
         std::string replaced_line;
         std::size_t last_pos = 0;
         for (auto it = std::sregex_iterator(line.begin(), line.end(), braces); it != std::sregex_iterator(); ++it) {

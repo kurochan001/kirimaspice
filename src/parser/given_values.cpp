@@ -5,6 +5,7 @@
 #include "kirimaspice/parser/given_values.hpp"
 
 #include "kirimaspice/parser/transient_options.hpp"
+#include "kirimaspice/util/ascii_regex.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 
@@ -86,7 +87,8 @@ void GivenValues::add(const std::string& text) {
 
 void GivenValues::probe(const std::string& signal) {
     // One word of a line, without what would begin a comment, a text or an expression
-    static const std::regex kSignal(R"((v|i[a-z]?)\([^\s(){}'";]+\)|@[^\s@()\[\]{}'";,]+\[[a-z]+\]|alli)", std::regex::icase);
+    static const std::regex kSignal = util::ascii_regex(
+        R"(([Vv]|[Ii][A-Za-z]?)\([^\s(){}'";]+\)|@[^\s@()\[\]{}'";,]+\[[A-Za-z]+\]|[Aa][Ll][Ll][Ii])");
     if (!std::regex_match(signal, kSignal)) {
         throw std::invalid_argument(fmt::format("--probe takes v(<node>), i(<element>), @<element>[<value>] or ALLI, not '{}'", signal));
     }

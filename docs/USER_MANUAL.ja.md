@@ -89,6 +89,9 @@ cmake --install build --prefix "$PWD/install" --component transient-api
 
 ![begin の後は時刻 0 の確定点にある。advance で仮の点が増え、commit で最後の点が確定し、rollback で確定点に戻る。失敗したステップは rollback するまで残り、駆動の変更は確定点でだけ受け付ける。](figures/transient-session-states.ja.svg)
 
+C と C++ のどちらからでも、ホストが設定したロケールによらず、ネットリストを同じように読みます。
+小数点は常にピリオドで、大文字と小文字の対応は ASCII のものです。
+
 すべての関数と、それを呼べる状態、返す状態コードは、[リファレンスマニュアルの C のインターフェース](REFERENCE_MANUAL.ja.md#c-のインターフェース)にあります。
 
 ホストは独立電圧源の初期 DC 電圧を指定でき、各確定時刻で電圧を更新できます。

@@ -15,6 +15,7 @@
 #include "kirimaspice/devices/ccvs.hpp"
 #include "kirimaspice/devices/mutual_inductance.hpp"
 #include "kirimaspice/devices/behavioral_source.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <fmt/format.h>
@@ -22,7 +23,6 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <cctype>
 #include <functional>
 #include <limits>
 #include <map>
@@ -68,7 +68,7 @@ void CircuitGraph::set_simulation_config(const SimulationConfig* config) {
 std::string fold_node_name(const std::string& name) {
     std::string folded = name;
     for (char& c : folded) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        c = util::to_lower(c);
     }
     return folded;
 }

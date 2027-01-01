@@ -421,13 +421,25 @@ add_executable(test_transient_c_locale unit/test_transient_c_locale.c)
 target_link_libraries(test_transient_c_locale PRIVATE kirimaspice_c)
 add_executable(test_units_locale unit/test_units_locale.cpp)
 target_link_libraries(test_units_locale PRIVATE kirimaspice_lib)
-foreach(name transient_c_locale units_locale)
+add_executable(test_netlist_locale unit/test_netlist_locale.cpp)
+target_link_libraries(test_netlist_locale PRIVATE kirimaspice_lib)
+foreach(name transient_c_locale units_locale netlist_locale)
     add_test(NAME ${name}
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_host_locale.py
             $<TARGET_FILE:test_${name}>
     )
     set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
+
+# By itself, so that a system without this locale shows a skipped test
+add_test(NAME netlist_locale_turkish
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_host_locale.py
+        $<TARGET_FILE:test_netlist_locale> tr_TR)
+set_tests_properties(netlist_locale_turkish PROPERTIES SKIP_RETURN_CODE 77)
+
+add_test(NAME ascii_characters
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_ascii_characters.py ${CMAKE_SOURCE_DIR}
+)
 
 add_executable(test_periodic_solver unit/test_periodic_solver.cpp)
 target_link_libraries(test_periodic_solver PRIVATE kirimaspice_lib GTest::gtest_main)

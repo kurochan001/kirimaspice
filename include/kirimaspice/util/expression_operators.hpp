@@ -3,11 +3,11 @@
 
 #pragma once
 
-#include <cctype>
 #include <cstddef>
 #include <string>
 #include <string_view>
 
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 
 namespace kirimaspice::util {
@@ -36,13 +36,13 @@ private:
 
     char peek(std::size_t ahead = 0) const { return at_ + ahead < text_.size() ? text_[at_ + ahead] : '\0'; }
     bool next_is(std::string_view operation) const { return text_.substr(at_).starts_with(operation); }
-    static bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; }
+    static bool is_word(char c) { return util::is_alnum(c) || c == '_' || c == '.'; }
     static bool opens(char c) { return c == '(' || c == '[' || c == '{'; }
     static bool closes(char c) { return c == ')' || c == ']' || c == '}'; }
 
     std::string blanks() {
         const std::size_t first = at_;
-        while (std::isspace(static_cast<unsigned char>(peek()))) ++at_;
+        while (util::is_space(peek())) ++at_;
         return std::string(text_.substr(first, at_ - first));
     }
 
@@ -100,10 +100,10 @@ private:
     /// A number, a name, a call or a bracket with what it holds
     std::string operand() {
         const std::size_t first = at_;
-        if (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '.') {
+        if (util::is_digit(peek()) || peek() == '.') {
             while (is_word(peek()) ||
-                   ((peek() == '+' || peek() == '-') && at_ > first && std::tolower(text_[at_ - 1]) == 'e' &&
-                    std::isdigit(static_cast<unsigned char>(peek(1))) && only_digits(first, at_ - 1))) {
+                   ((peek() == '+' || peek() == '-') && at_ > first && util::to_lower(text_[at_ - 1]) == 'e' &&
+                    util::is_digit(peek(1)) && only_digits(first, at_ - 1))) {
                 ++at_;
             }
             return std::string(text_.substr(first, at_ - first));
@@ -126,7 +126,7 @@ private:
     /// Whether text_[first, last) is the mantissa of a number
     bool only_digits(std::size_t first, std::size_t last) const {
         for (std::size_t k = first; k < last; ++k) {
-            if (!std::isdigit(static_cast<unsigned char>(text_[k])) && text_[k] != '.') return false;
+            if (!util::is_digit(text_[k]) && text_[k] != '.') return false;
         }
         return last > first;
     }
@@ -156,13 +156,13 @@ private:
     explicit PowersFromTheRight(std::string_view text) : text_(text) {}
 
     char peek() const { return at_ < text_.size() ? text_[at_] : '\0'; }
-    static bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; }
+    static bool is_word(char c) { return util::is_alnum(c) || c == '_' || c == '.'; }
     static bool opens(char c) { return c == '(' || c == '[' || c == '{'; }
     static bool closes(char c) { return c == ')' || c == ']' || c == '}'; }
 
     std::string blanks() {
         const auto first = at_;
-        while (std::isspace(static_cast<unsigned char>(peek()))) ++at_;
+        while (util::is_space(peek())) ++at_;
         return std::string(text_.substr(first, at_ - first));
     }
 
@@ -208,7 +208,7 @@ private:
     /// it holds, and the number of a point behind it
     std::string operand() {
         const auto first = at_;
-        if (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '.') {
+        if (util::is_digit(peek()) || peek() == '.') {
             while (is_word(peek()) || ((peek() == '+' || peek() == '-') && is_exponent(first))) ++at_;
             return std::string(text_.substr(first, at_ - first));
         }
@@ -255,8 +255,8 @@ private:
     /// Whether the sign here belongs to the number that begins at `first`: 1.5e-3
     bool is_exponent(std::size_t first) const {
         const auto mantissa = text_.substr(first, at_ - first - 1);
-        return at_ > first + 1 && std::tolower(static_cast<unsigned char>(text_[at_ - 1])) == 'e' && at_ + 1 < text_.size() &&
-               std::isdigit(static_cast<unsigned char>(text_[at_ + 1])) &&
+        return at_ > first + 1 && util::to_lower(text_[at_ - 1]) == 'e' && at_ + 1 < text_.size() &&
+               util::is_digit(text_[at_ + 1]) &&
                mantissa.find_first_not_of("0123456789.") == std::string_view::npos;
     }
 

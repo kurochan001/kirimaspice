@@ -6,8 +6,9 @@
 // Efficient string utility functions using string_view
 // to reduce unnecessary string copies in parsing operations.
 
+#include "kirimaspice/util/ascii.hpp"
+
 #include <algorithm>
-#include <cctype>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -18,8 +19,8 @@ namespace kirimaspice::util {
 /// @param sv Input string view
 /// @return Trimmed string view (references same memory)
 inline std::string_view ltrim_view(std::string_view sv) noexcept {
-    auto it = std::find_if(sv.begin(), sv.end(), [](unsigned char ch) {
-        return !std::isspace(ch);
+    auto it = std::find_if(sv.begin(), sv.end(), [](char ch) {
+        return !is_space(ch);
     });
     return sv.substr(static_cast<size_t>(it - sv.begin()));
 }
@@ -28,8 +29,8 @@ inline std::string_view ltrim_view(std::string_view sv) noexcept {
 /// @param sv Input string view
 /// @return Trimmed string view (references same memory)
 inline std::string_view rtrim_view(std::string_view sv) noexcept {
-    auto it = std::find_if(sv.rbegin(), sv.rend(), [](unsigned char ch) {
-        return !std::isspace(ch);
+    auto it = std::find_if(sv.rbegin(), sv.rend(), [](char ch) {
+        return !is_space(ch);
     });
     return sv.substr(0, static_cast<size_t>(sv.rend() - it));
 }
@@ -53,14 +54,14 @@ inline std::string trim_copy(std::string_view sv) {
 /// @param s String to trim
 inline void trim_inplace(std::string& s) {
     // Trim trailing first to avoid moving characters unnecessarily
-    auto r_it = std::find_if(s.rbegin(), s.rend(), [](unsigned char ch) {
-        return !std::isspace(ch);
+    auto r_it = std::find_if(s.rbegin(), s.rend(), [](char ch) {
+        return !is_space(ch);
     });
     s.erase(r_it.base(), s.end());
 
     // Trim leading
-    auto l_it = std::find_if(s.begin(), s.end(), [](unsigned char ch) {
-        return !std::isspace(ch);
+    auto l_it = std::find_if(s.begin(), s.end(), [](char ch) {
+        return !is_space(ch);
     });
     s.erase(s.begin(), l_it);
 }
@@ -72,10 +73,7 @@ inline void trim_inplace(std::string& s) {
 inline bool starts_with_icase(std::string_view str, std::string_view prefix) noexcept {
     if (str.size() < prefix.size()) return false;
     for (size_t i = 0; i < prefix.size(); ++i) {
-        if (std::toupper(static_cast<unsigned char>(str[i])) !=
-            std::toupper(static_cast<unsigned char>(prefix[i]))) {
-            return false;
-        }
+        if (to_upper(str[i]) != to_upper(prefix[i])) return false;
     }
     return true;
 }
@@ -90,8 +88,9 @@ inline bool equals_icase(std::string_view a, std::string_view b) noexcept {
 struct LessIcase {
     using is_transparent = void;
     bool operator()(std::string_view a, std::string_view b) const noexcept {
-        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](unsigned char x, unsigned char y) {
-            return std::tolower(x) < std::tolower(y);
+        return std::lexicographical_compare(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) {
+            // Letters beyond ASCII behind those of ASCII, whether char has a sign or not
+            return static_cast<unsigned char>(to_lower(x)) < static_cast<unsigned char>(to_lower(y));
         });
     }
 };
@@ -99,8 +98,7 @@ struct LessIcase {
 /// Convert string to uppercase in-place
 /// @param s String to convert
 inline void to_upper_inplace(std::string& s) {
-    std::transform(s.begin(), s.end(), s.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::transform(s.begin(), s.end(), s.begin(), to_upper);
 }
 
 /// Convert string to uppercase, returns a new string
@@ -115,8 +113,7 @@ inline std::string to_upper_copy(std::string_view sv) {
 /// Convert string to lowercase, returns a new string
 inline std::string to_lower_copy(std::string_view sv) {
     std::string result(sv);
-    std::transform(result.begin(), result.end(), result.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::transform(result.begin(), result.end(), result.begin(), to_lower);
     return result;
 }
 
@@ -145,7 +142,7 @@ inline std::vector<std::string> split_netlist_tokens(std::string_view str) {
                 current.clear();
                 in_expression = false;
             }
-        } else if (std::isspace(static_cast<unsigned char>(c)) && !in_expression) {
+        } else if (is_space(c) && !in_expression) {
             if (!current.empty()) {
                 tokens.push_back(current);
                 current.clear();

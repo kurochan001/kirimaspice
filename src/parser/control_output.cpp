@@ -11,6 +11,7 @@
 #include "kirimaspice/solvers/fourier_analyzer.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/solvers/spectrum.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
@@ -18,7 +19,6 @@
 #include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <numeric>
@@ -36,7 +36,7 @@ static std::optional<std::pair<ControlBindings::Plot, std::string>> signal_of_pl
     const auto* plot = bindings.plot_named(signal.substr(0, dot));
     if (!plot) return std::nullopt;
     const auto own = signal.substr(dot + 1);
-    const bool word = std::ranges::all_of(own, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+    const bool word = std::ranges::all_of(own, [](char c) { return util::is_alnum(c) || c == '_'; });
     if (own.empty() || (!word && !names_of_expression(own).one_signal)) return std::nullopt;
     return std::pair{*plot, own};
 }
@@ -497,7 +497,7 @@ std::optional<std::vector<std::string>> measured_waveforms(ControlBindings& bind
     bindings.current = plot;
     std::string complex, own;
     const auto names_node = [&](const std::string& word) {
-        return !word.empty() && !std::isdigit(static_cast<unsigned char>(word.front())) &&
+        return !word.empty() && !util::is_digit(word.front()) &&
                word.find_first_of("()[]{}'\"+-*/^") == std::string::npos && bindings.has_node(plot, word);
     };
     // f(v(b)) of define, and vp(b) in degrees: the measure takes the values from here
@@ -566,7 +566,7 @@ static std::vector<std::string> words_with_quotes(const std::string& command) {
             quote = quote ? '\0' : c;
             if (!inside) words.emplace_back();
             inside = true;
-        } else if (!quote && std::isspace(static_cast<unsigned char>(c))) {
+        } else if (!quote && util::is_space(c)) {
             inside = false;
         } else {
             if (!inside) words.emplace_back();

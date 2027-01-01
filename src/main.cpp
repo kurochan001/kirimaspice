@@ -42,6 +42,7 @@
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/core/types.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/util/units.hpp"
 
@@ -180,7 +181,7 @@ static output::RawPlotKind raw_dc_plot(const DCSweepConfig& sweep) {
     };
     if (sweep.parameter) return plot(sweep.source_name, "notype");
     if (util::equals_icase(sweep.source_name, "TEMP")) return plot("temp-sweep", "temp-sweep");
-    switch (std::toupper(static_cast<unsigned char>(sweep.source_name.front()))) {
+    switch (util::to_upper(sweep.source_name.front())) {
         case 'I': return plot("i(i-sweep)", "current");
         case 'R': return plot("res-sweep", "res-sweep");
         default: return plot("v(v-sweep)", "voltage");

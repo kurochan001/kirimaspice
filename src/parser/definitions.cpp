@@ -9,6 +9,7 @@
 #include "kirimaspice/devices/mosfet_bsim3_params.hpp"
 #include "kirimaspice/devices/mosfet_bsim4_params.hpp"
 #include "kirimaspice/devices/mosfet_level3_params.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -20,7 +21,6 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <map>
 #include <set>
@@ -95,7 +95,7 @@ bool keep_card_for_instances(const std::vector<std::string>& tokens, const std::
 // ratings too.
 static bool is_told_to_the_reader(DeviceType type, const std::string& key, const std::string& value) {
     if (key == "mfg") return true;
-    if (key == "type") return !value.empty() && (std::isalpha(static_cast<unsigned char>(value[0])) || value[0] == '"');
+    if (key == "type") return !value.empty() && (util::is_alpha(value[0]) || value[0] == '"');
     switch (type) {
         case DeviceType::DIODE:
             return key == "vpk" || key == "ipk" || key == "iave" || key == "irms" || key == "diss";
@@ -118,8 +118,7 @@ DeviceType model_card_type(const std::vector<std::string>& tokens, std::size_t l
     if (paren_pos != std::string::npos) {
         device_type_str = device_type_str.substr(0, paren_pos);
     }
-    std::transform(device_type_str.begin(), device_type_str.end(),
-                 device_type_str.begin(), ::toupper);
+    std::transform(device_type_str.begin(), device_type_str.end(), device_type_str.begin(), util::to_upper);
 
     // The words after the type, with or without parentheses around them
     const auto has_word = [&](std::string_view word) {
@@ -240,7 +239,7 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
             }
 
             // Convert key to lowercase
-            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+            std::transform(key.begin(), key.end(), key.begin(), util::to_lower);
 
             if (is_told_to_the_reader(device_type, key, value_str)) continue;
 
@@ -448,7 +447,7 @@ void parse_subckt_directive(const std::vector<std::string>& tokens, ParseState& 
             std::string param_value_str = token.substr(eq_pos + 1);
 
             // Convert param name to upper case (SPICE convention)
-            std::transform(param_name.begin(), param_name.end(), param_name.begin(), ::toupper);
+            std::transform(param_name.begin(), param_name.end(), param_name.begin(), util::to_upper);
 
             // An expression may use the other parameters, so that its value
             // belongs to an instance (SubcircuitDefinition::substitute_parameters).

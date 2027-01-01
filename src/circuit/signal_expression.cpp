@@ -2,16 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include "kirimaspice/circuit/signal_expression.hpp"
+#include "kirimaspice/util/ascii.hpp"
 
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/string_utils.hpp"
+#include "kirimaspice/util/thread_locale.hpp"
 
 #include <exprtk.hpp>
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <cctype>
 #include <iterator>
 #include <stdexcept>
 
@@ -88,7 +89,7 @@ static std::string rewrite_node_voltages(const std::string& expression,
     while (i < expression.size()) {
         const char c = expression[i];
         const bool starts_name = i == 0 ||
-            !(std::isalnum(static_cast<unsigned char>(expression[i - 1])) || expression[i - 1] == '_');
+            !(util::is_alnum(expression[i - 1]) || expression[i - 1] == '_');
         if ((c == 'I' || c == 'i') && starts_name && i + 1 < expression.size() &&
             expression[i + 1] == '(') {
             const std::size_t close = expression.find(')', i + 2);
@@ -167,6 +168,7 @@ SignalExpression::SignalExpression(const std::string& expression,
                                    const std::map<std::string, std::string>& functions,
                                    const std::map<std::string, Real>& parameters)
     : impl_(std::make_unique<Impl>()) {
+    const util::ThreadLocale plain;  // ExprTk folds names in the locale of the thread
     const auto processed_expr = rewrite_node_voltages(expression, nodes_, sources_);
     voltages_.resize(nodes_.size());
     currents_.resize(sources_.size());

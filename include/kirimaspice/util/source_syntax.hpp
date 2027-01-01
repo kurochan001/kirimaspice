@@ -4,10 +4,10 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <optional>
 #include <string>
@@ -21,7 +21,7 @@ namespace kirimaspice::util {
 inline bool is_value_token(const std::string& token) {
     if (token.empty()) return false;
     const unsigned char c = static_cast<unsigned char>(token.front());
-    return std::isdigit(c) || c == '.' || c == '+' || c == '-' || c == '{';
+    return util::is_digit(c) || c == '.' || c == '+' || c == '-' || c == '{';
 }
 
 /// The AC input of an independent source (docs/spec/NETLIST_CONVENTIONS.md,

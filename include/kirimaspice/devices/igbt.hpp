@@ -5,8 +5,8 @@
 #pragma once
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <optional>
 #include <spdlog/spdlog.h>
@@ -356,7 +356,7 @@ public:
     // Parameter access for sensitivity analysis
     std::optional<Real> get_parameter(const std::string& param_name) const override {
         std::string param_lower = param_name;
-        std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), ::tolower);
+        std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), util::to_lower);
 
         if (param_lower == "vge_th" || param_lower == "vth" || param_lower == "veg_th") {
             return vge_th_;
@@ -382,7 +382,7 @@ public:
 
     bool set_parameter(const std::string& param_name, Real value) override {
         std::string param_lower = param_name;
-        std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), ::tolower);
+        std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), util::to_lower);
 
         if (param_lower == "vge_th" || param_lower == "vth" || param_lower == "veg_th") {
             if (value <= 0.0) {

@@ -5,10 +5,10 @@
 
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "temperature_text.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
@@ -23,7 +23,7 @@ constexpr Real kBoltzmann = 1.380649e-23;  // [J/K]
 int index_of(NodeId node) { return node == NODE_GND ? -1 : static_cast<int>(node - 1); }
 
 std::string small_letters(std::string name) {
-    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(name, name.begin(), util::to_lower);
     return name;
 }
 

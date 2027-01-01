@@ -3,11 +3,12 @@
 
 // src/solvers/output_signal.cpp
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/util/ascii.hpp"
+#include "kirimaspice/util/ascii_regex.hpp"
 
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <cctype>
 #include <charconv>
 #include <regex>
 #include <stdexcept>
@@ -28,7 +29,7 @@ std::optional<std::string> ac_part_of(const std::string& kind) {
     }
     std::string part = kind.substr(1);
     for (char& ch : part) {
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        ch = util::to_lower(ch);
     }
     if (part.empty() || part == "r" || part == "i" || part == "m" || part == "p" || part == "db") {
         return part;
@@ -139,7 +140,7 @@ std::shared_ptr<const ComputedWaveform> computed_waveform(const ComputedWaveform
 /// expression reads it as it reads the voltage of a node
 static std::string with_device_values(const std::string& text) {
     // v( and ) are taken together or not at all: in abs(@d1[gd]) the bracket is that of abs
-    static const std::regex value(R"(\b[vViI]\(\s*(@[^@\[\]\s(),]+\[[A-Za-z]+\])\s*\)|(@[^@\[\]\s(),]+\[[A-Za-z]+\]))");
+    static const std::regex value = util::ascii_regex(R"(\b[vViI]\(\s*(@[^@\[\]\s(),]+\[[A-Za-z]+\])\s*\)|(@[^@\[\]\s(),]+\[[A-Za-z]+\]))");
     return std::regex_replace(text, value, "v($1$2)");
 }
 

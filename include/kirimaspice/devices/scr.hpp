@@ -5,6 +5,7 @@
 // Unified SCR (N/P) template class
 #pragma once
 #include "kirimaspice/devices/thyristor.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <algorithm>
@@ -93,7 +94,7 @@ public:
     // Parameter access
     std::optional<Real> get_parameter(const std::string& param_name) const override {
         std::string lower_name = param_name;
-        std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), ::tolower);
+        std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), util::to_lower);
 
         if (lower_name == "vbf") return breakover_;
         if (lower_name == "igt") return igt_;
@@ -110,7 +111,7 @@ public:
 
     bool set_parameter(const std::string& param_name, Real value) override {
         std::string lower_name = param_name;
-        std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), ::tolower);
+        std::transform(lower_name.begin(), lower_name.end(), lower_name.begin(), util::to_lower);
 
         auto log_name = []() {
             if constexpr (Pol == SCRPolarity::N) return "SCR_N";

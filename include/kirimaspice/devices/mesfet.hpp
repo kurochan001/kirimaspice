@@ -9,6 +9,7 @@
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/mesfet_defaults.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include <spdlog/spdlog.h>
 #include <array>
 #include <cmath>
@@ -320,7 +321,7 @@ public:
 
     std::optional<Real> get_parameter(const std::string& param_name) const override {
         std::string name_upper = param_name;
-        std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), ::toupper);
+        std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), util::to_upper);
 
         if (name_upper == "BETA") return beta_;
         if (name_upper == "VTO") return vto_;
@@ -342,7 +343,7 @@ public:
 
     bool set_parameter(const std::string& param_name, Real value) override {
         std::string name_upper = param_name;
-        std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), ::toupper);
+        std::transform(name_upper.begin(), name_upper.end(), name_upper.begin(), util::to_upper);
 
         if (name_upper == "BETA") {
             if (value <= 0.0) {

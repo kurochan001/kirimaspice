@@ -9,6 +9,7 @@
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/expression_operators.hpp"
 #include "kirimaspice/util/quiet_log.hpp"
@@ -19,7 +20,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <iterator>
 #include <limits>
@@ -61,8 +61,8 @@ std::string without_outer_parentheses(std::string text) {
     return text;
 }
 
-bool begins_name(char c) { return std::isalpha(static_cast<unsigned char>(c)) || c == '_'; }
-bool in_name(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.' || c == '#'; }
+bool begins_name(char c) { return util::is_alpha(c) || c == '_'; }
+bool in_name(char c) { return util::is_alnum(c) || c == '_' || c == '.' || c == '#'; }
 
 /// Whether a word is an operator, as in x gt (y), and no function or value
 bool is_operator(const std::string& name) {
@@ -125,7 +125,7 @@ std::vector<Part> parts_of(const std::string& text) {
                 parts.push_back({FUNCTION, name, text.substr(open + 1, close - open - 1)});
             }
             i = close + 1;
-        } else if (std::isdigit(static_cast<unsigned char>(c)) || c == '.') {
+        } else if (util::is_digit(c) || c == '.') {
             while (end < text.size() && (in_name(text[end]) || (std::string_view("+-").contains(text[end]) &&
                                                                 std::string_view("eE").contains(text[end - 1])))) ++end;
             parts.push_back({NUMBER, text.substr(i, end - i), ""});
@@ -999,13 +999,13 @@ std::string control_comparisons(const std::string& expression) {
     static const std::map<std::string, std::string_view> kComparisons = {
         {"GT", ">"}, {"LT", "<"}, {"GE", ">="}, {"LE", "<="}, {"EQ", "=="}, {"NE", "!="}};
     const auto in_word = [](char c) {
-        return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.';
+        return util::is_alnum(c) || c == '_' || c == '.';
     };
     std::string out;
     char before = '\0';  // the last character that is not a blank
     for (std::size_t i = 0; i < expression.size();) {
         if (!in_word(expression[i])) {
-            if (!std::isspace(static_cast<unsigned char>(expression[i]))) before = expression[i];
+            if (!util::is_space(expression[i])) before = expression[i];
             out += expression[i++];
             continue;
         }

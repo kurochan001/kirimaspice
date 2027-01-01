@@ -8,13 +8,13 @@
 #include "kirimaspice/util/expression_operators.hpp"
 #include "kirimaspice/util/spice_functions.hpp"
 #include "kirimaspice/util/string_utils.hpp"
+#include "kirimaspice/util/thread_locale.hpp"
 #include "kirimaspice/util/units.hpp"
 #include <exprtk.hpp>
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <map>
@@ -244,6 +244,7 @@ private:
     /// `expression`, which reads the arguments from `values`
     void compile(std::vector<Real>& values, exprtk::symbol_table<Real>& table,
                  exprtk::expression<Real>& expression) {
+        const ThreadLocale plain;  // ExprTk folds names in the locale of the thread
         // A name already in the table is not added again: the arguments come
         // first, so they hide parameters of their names.
         for (std::size_t i = 0; i < names_.size(); ++i) {
@@ -353,6 +354,7 @@ public:
     /// functions. An error, which starts with `what`, for one that cannot be
     /// compiled or has no value, as the root of a negative number.
     Real evaluate(const std::string& expression, exprtk::symbol_table<Real>& table, const std::string& what) const {
+        const ThreadLocale plain;  // ExprTk folds names in the locale of the thread
         exprtk::expression<Real> compiled;
         compiled.register_symbol_table(table);
         exprtk::parser<Real> parser;

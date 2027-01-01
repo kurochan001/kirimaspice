@@ -4,10 +4,10 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include <fmt/format.h>
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <functional>
 #include <map>
@@ -62,30 +62,30 @@ inline std::string replace_names(
     const std::string& expression,
     const std::function<std::string(const std::string&)>& function_of,
     const std::function<std::optional<std::string>(const std::string&)>& text_of) {
-    auto is_ident = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    auto is_ident = [](char c) { return util::is_alnum(c) || c == '_'; };
     std::string out;
     std::size_t i = 0;
     while (i < expression.size()) {
         const char c = expression[i];
-        if (std::isdigit(static_cast<unsigned char>(c)) || (c == '.' && i + 1 < expression.size() &&
-                                                            std::isdigit(static_cast<unsigned char>(expression[i + 1])))) {
+        if (util::is_digit(c) || (c == '.' && i + 1 < expression.size() &&
+                                                            util::is_digit(expression[i + 1]))) {
             // A number, its exponent and its scale factor or unit
             std::size_t j = i;
             while (j < expression.size() &&
-                   (std::isdigit(static_cast<unsigned char>(expression[j])) || expression[j] == '.')) ++j;
+                   (util::is_digit(expression[j]) || expression[j] == '.')) ++j;
             if (j < expression.size() && (expression[j] == 'e' || expression[j] == 'E') && j + 1 < expression.size() &&
-                (std::isdigit(static_cast<unsigned char>(expression[j + 1])) ||
+                (util::is_digit(expression[j + 1]) ||
                  ((expression[j + 1] == '+' || expression[j + 1] == '-') && j + 2 < expression.size() &&
-                  std::isdigit(static_cast<unsigned char>(expression[j + 2]))))) {
+                  util::is_digit(expression[j + 2])))) {
                 j += 2;
-                while (j < expression.size() && std::isdigit(static_cast<unsigned char>(expression[j]))) ++j;
+                while (j < expression.size() && util::is_digit(expression[j])) ++j;
             }
-            while (j < expression.size() && std::isalpha(static_cast<unsigned char>(expression[j]))) ++j;
+            while (j < expression.size() && util::is_alpha(expression[j])) ++j;
             out.append(expression, i, j - i);
             i = j;
             continue;
         }
-        if (!std::isalpha(static_cast<unsigned char>(c)) && c != '_') {
+        if (!util::is_alpha(c) && c != '_') {
             out += c;
             ++i;
             continue;
@@ -94,7 +94,7 @@ inline std::string replace_names(
         while (j < expression.size() && is_ident(expression[j])) ++j;
         const std::string name = expression.substr(i, j - i);
         std::size_t k = j;
-        while (k < expression.size() && std::isspace(static_cast<unsigned char>(expression[k]))) ++k;
+        while (k < expression.size() && util::is_space(expression[k])) ++k;
         if (k < expression.size() && expression[k] == '(') {
             if (util::equals_icase(name, "V") || util::equals_icase(name, "I")) {
                 // V(node[, node]) or I(source): its arguments as written
@@ -160,7 +160,7 @@ inline std::string substitute_parameter_names(const std::string& expression,
 /// Whether the text of a netlist line reads the value of `name`: it has the
 /// name, in any case, as a whole word that is not the left side of NAME=value
 inline bool reads_name(std::string_view text, std::string_view name) {
-    const auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    const auto word = [](char c) { return util::is_alnum(c) || c == '_'; };
     for (std::size_t i = 0; i + name.size() <= text.size(); ++i) {
         const std::size_t end = i + name.size();
         if ((i > 0 && word(text[i - 1])) || (end < text.size() && word(text[end])) ||
@@ -187,7 +187,7 @@ struct FunctionCall {
 /// as a whole word followed by an opening parenthesis
 inline std::optional<FunctionCall> find_function_call(const std::string& text, std::string_view name,
                                                       std::size_t from = 0) {
-    auto word = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+    auto word = [](char c) { return util::is_alnum(c) || c == '_'; };
     for (std::size_t i = from; i + name.size() <= text.size(); ++i) {
         if ((i > 0 && word(text[i - 1])) || !equals_icase(std::string_view(text).substr(i, name.size()), name)) {
             continue;

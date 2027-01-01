@@ -7,10 +7,10 @@
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/solvers/requested_analysis.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -24,14 +24,14 @@ namespace kirimaspice::solvers {
 
 /// A name as it is compared: in lower case, without blanks
 static std::string plain(std::string name) {
-    std::erase_if(name, [](unsigned char c) { return std::isspace(c); });
+    std::erase_if(name, [](char c) { return util::is_space(c); });
     return util::to_lower_copy(name);
 }
 
 /// x1.r1 for r.x1.r1, the name of ngspice for an element of a subcircuit, or the same name
 static std::string without_letter_of_element(const std::string& name) {
     const auto dot = name.find(".x");
-    const bool letter = dot != std::string::npos && dot > 0 && std::isalpha(static_cast<unsigned char>(name[dot - 1])) &&
+    const bool letter = dot != std::string::npos && dot > 0 && util::is_alpha(name[dot - 1]) &&
                         (dot == 1 || name[dot - 2] == '_');
     return letter ? name.substr(0, dot - 1) + name.substr(dot + 1) : name;
 }

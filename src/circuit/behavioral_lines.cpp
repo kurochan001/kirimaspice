@@ -5,6 +5,7 @@
 #include "kirimaspice/circuit/behavioral_lines.hpp"
 
 #include "kirimaspice/circuit/rational_function.hpp"
+#include "kirimaspice/util/ascii.hpp"
 
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
@@ -15,7 +16,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -48,8 +48,8 @@ private:
     std::vector<std::string> without_end_;  ///< Those that call themselves
 };
 
-bool is_blank(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
-bool is_word(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+bool is_blank(char c) { return util::is_space(c); }
+bool is_word(char c) { return util::is_alnum(c) || c == '_'; }
 
 /// Reads a line from the left
 class LineReader {
@@ -328,7 +328,7 @@ bool names(const std::string& expression, std::string_view wanted) {
 bool reads_solution(const std::string& expression) {
     bool found = names(expression, "time") || names(expression, "hertz");
     for (std::size_t k = 0; k + 1 < expression.size() && !found; ++k) {
-        const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(expression[k])));
+        const char c = util::to_upper(expression[k]);
         if ((c != 'V' && c != 'I') || (k > 0 && is_word(expression[k - 1]))) continue;
         found = expression[k + 1] == '(';
     }
@@ -427,7 +427,7 @@ std::string SolutionFunctions::written_out(std::string expression) const {
 
 std::string behavioral_line(const std::string& line, const SolutionFunctions& functions) {
     LineReader reader(line);
-    const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(reader.next())));
+    const char letter = util::to_upper(reader.next());
     if (std::string_view("BEGRCL").find(letter) == std::string_view::npos) return line;
     const std::string name = reader.word();
     const NodePair output = read_nodes(reader);
@@ -534,7 +534,7 @@ bool values_read_temperature(const std::string& netlist) {
         const std::size_t first = line.find_first_not_of(" \t");
         if (first == std::string::npos || line[first] == '*' || !names(line, "temper")) continue;
         const auto tokens = util::split_netlist_line(line);
-        const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(line[first])));
+        const char letter = util::to_upper(line[first]);
         auto form = behavioral_form(tokens, letter);
         if (!form) return true;
         // A transfer function is one of numbers, and so is a table of FREQ

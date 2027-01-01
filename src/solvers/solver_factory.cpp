@@ -4,6 +4,7 @@
 // src/solvers/solver_factory.cpp
 #include "kirimaspice/solvers/solver_factory.hpp"
 #include "kirimaspice/solvers/klu_solver_adapter.hpp"
+#include "kirimaspice/util/ascii.hpp"
 
 #include <algorithm>
 #include <cstdlib>
@@ -14,7 +15,7 @@
 namespace kirimaspice::solvers {
 
 static std::string to_upper(std::string s) {
-    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::toupper(c); });
+    std::transform(s.begin(), s.end(), s.begin(), util::to_upper);
     return s;
 }
 
@@ -38,7 +39,7 @@ void set_cli_fallback_order(const std::vector<std::string>& order) {
     g_cli_fallback_order.clear();
     g_cli_fallback_order.reserve(order.size());
     for (auto s : order) {
-        std::transform(s.begin(), s.end(), s.begin(), ::tolower);
+        std::transform(s.begin(), s.end(), s.begin(), util::to_lower);
         g_cli_fallback_order.push_back(std::move(s));
     }
 }

@@ -5,6 +5,7 @@
 #include "directives.hpp"
 #include "control_commands.hpp"
 #include "kirimaspice/measure/analysis_measures.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
@@ -12,7 +13,6 @@
 #include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -43,7 +43,7 @@ void parse_print_directive(const std::vector<std::string>& tokens, ParseState& s
     }
 
     std::string analysis_type = tokens[1];
-    std::transform(analysis_type.begin(), analysis_type.end(), analysis_type.begin(), ::tolower);
+    std::transform(analysis_type.begin(), analysis_type.end(), analysis_type.begin(), util::to_lower);
 
     // Validate analysis type
     if (analysis_type != "op" && analysis_type != "dc" && analysis_type != "tran" && analysis_type != "ac" &&
@@ -196,9 +196,9 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
         if (ch == '\'') {
             quoted = !quoted;
         }
-        if (std::isspace(static_cast<unsigned char>(ch))) {
+        if (util::is_space(ch)) {
             std::size_t next = i;
-            while (next < text.size() && std::isspace(static_cast<unsigned char>(text[next])))
+            while (next < text.size() && util::is_space(text[next]))
                 ++next;
             const bool by_equals = (!packed.empty() && packed.back() == '=') ||
                                    (next < text.size() && text[next] == '=');
@@ -252,7 +252,7 @@ void parse_measure_directive(const std::vector<std::string>& tokens, ParseState&
         }
         return kind.size() == 1 ||
                (with_parts && std::all_of(kind.begin() + 1, kind.end(),
-                                          [](unsigned char ch) { return std::isalpha(ch) != 0; }));
+                                          [](char ch) { return util::is_alpha(ch); }));
     };
     // A value: a number with an optional scale factor, or a parameter or an
     // expression of parameters, bare, in braces or in quotes, as ngspice-45.2

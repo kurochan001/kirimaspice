@@ -10,6 +10,7 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -21,7 +22,6 @@
 #include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <numbers>
@@ -713,7 +713,7 @@ bool ControlBindings::names_phase(const std::string& expression) {
     const auto text = util::to_lower_copy(expression);
     for (std::size_t at = 0; (at = text.find("p(", at)) != std::string::npos; ++at) {
         const bool letter = at > 0 && (text[at - 1] == 'v' || text[at - 1] == 'i');
-        if (letter && (at == 1 || !std::isalnum(static_cast<unsigned char>(text[at - 2])))) return true;
+        if (letter && (at == 1 || !util::is_alnum(text[at - 2]))) return true;
     }
     return false;
 }

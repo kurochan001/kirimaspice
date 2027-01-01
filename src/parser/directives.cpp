@@ -7,6 +7,7 @@
 #include "kirimaspice/circuit/behavioral_lines.hpp"
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -17,7 +18,6 @@
 #include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
-#include <cctype>
 #include <charconv>
 #include <cmath>
 #include <cstring>
@@ -80,7 +80,7 @@ static void read_transient_times(const std::vector<std::string>& values, const S
 static SimulationConfig::AC read_ac_sweep(const std::vector<std::string>& tokens, std::size_t first,
                                           SimulationConfig::AC sweep, ParseState& state) {
     std::string sweep_type_str = tokens[first];
-    std::transform(sweep_type_str.begin(), sweep_type_str.end(), sweep_type_str.begin(), ::toupper);
+    std::transform(sweep_type_str.begin(), sweep_type_str.end(), sweep_type_str.begin(), util::to_upper);
 
     if (sweep_type_str == "DEC") {
         sweep.sweep_type = SimulationConfig::AC::SweepType::DEC;
@@ -251,7 +251,7 @@ static DCSweepConfig read_dc_sweep(const std::vector<std::string>& tokens, std::
     if (sweep.sweep_type == StepType::LIN && keyword("LIST")) {
         sweep.sweep_type = StepType::LIST;
         const auto is_number = [](const std::string& word) {
-            return std::isdigit(static_cast<unsigned char>(word.front())) || std::strchr("+-.", word.front());
+            return util::is_digit(word.front()) || std::strchr("+-.", word.front());
         };
         do {
             sweep.list_values.push_back(parse_value_with_unit(next()));
@@ -344,7 +344,7 @@ bool parse_tran_directive(const std::vector<std::string>& tokens, ParseState& st
     // Helper to check if a token is the UIC flag
     auto is_uic = [](const std::string& s) {
         std::string upper = s;
-        std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+        std::transform(upper.begin(), upper.end(), upper.begin(), util::to_upper);
         return upper == "UIC";
     };
 
@@ -500,7 +500,7 @@ StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t 
 
     // Check for sweep type (dec/oct)
     std::string first_arg = tokens[1];
-    std::transform(first_arg.begin(), first_arg.end(), first_arg.begin(), ::tolower);
+    std::transform(first_arg.begin(), first_arg.end(), first_arg.begin(), util::to_lower);
 
     if (first_arg == "dec") {
         step_config.sweep_type = StepType::DEC;
@@ -520,7 +520,7 @@ StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t 
     }
 
     std::string keyword = tokens[param_idx];
-    std::transform(keyword.begin(), keyword.end(), keyword.begin(), ::tolower);
+    std::transform(keyword.begin(), keyword.end(), keyword.begin(), util::to_lower);
     if (keyword != "param") {
         throw ParseError(fmt::format("Invalid .STEP syntax: expected 'param', got '{}'", keyword),
                         line_number);
@@ -538,7 +538,7 @@ StepConfig read_step_config(const std::vector<std::string>& tokens, std::size_t 
     bool is_list_sweep = false;
     if (param_idx < tokens.size()) {
         std::string next_token = tokens[param_idx];
-        std::transform(next_token.begin(), next_token.end(), next_token.begin(), ::tolower);
+        std::transform(next_token.begin(), next_token.end(), next_token.begin(), util::to_lower);
         if (next_token == "list") {
             is_list_sweep = true;
             step_config.sweep_type = StepType::LIST;
@@ -646,7 +646,7 @@ void parse_sens_directive(const std::vector<std::string>& tokens, ParseState& st
     }
     for (auto it = tokens.begin() + 1; it != end; ++it) {
         const auto& signal = *it;
-        const auto kind = signal.empty() ? 0 : std::tolower(static_cast<unsigned char>(signal.front()));
+        const auto kind = signal.empty() ? 0 : util::to_lower(signal.front());
         if (signal.size() < 4 || (kind != 'v' && kind != 'i') || signal[1] != '(' ||
             signal.back() != ')') {
             throw ParseError(fmt::format("Invalid .SENS output: {} (expected v(node), v(node,node) or i(element))",
@@ -759,7 +759,7 @@ void parse_tf_directive(const std::vector<std::string>& tokens, ParseState& stat
     bool valid_output = false;
     if (output_signal.size() >= 4) {
         const char kind =
-            static_cast<char>(std::tolower(static_cast<unsigned char>(output_signal[0])));
+            util::to_lower(output_signal[0]);
         if ((kind == 'v' || kind == 'i') && output_signal[1] == '(' &&
             output_signal.back() == ')') {
             valid_output = true;
@@ -813,7 +813,7 @@ void parse_four_directive(const std::vector<std::string>& tokens, ParseState& st
     for (const auto& signal : signals) {
         bool valid_signal = util::par_expression(signal).has_value() || (signal[0] == '@' && signal.back() == ']');
         if (signal.size() >= 4) {
-            const char kind = static_cast<char>(std::tolower(static_cast<unsigned char>(signal[0])));
+            const char kind = util::to_lower(signal[0]);
             if ((kind == 'v' || kind == 'i') && signal[1] == '(' && signal.back() == ')') {
                 valid_signal = true;
             }

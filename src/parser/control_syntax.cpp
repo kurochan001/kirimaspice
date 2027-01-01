@@ -5,6 +5,7 @@
 #include "control_syntax.hpp"
 #include "control_words.hpp"
 #include "parse_state.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
@@ -12,7 +13,6 @@
 #include <fmt/ranges.h>
 #include <spdlog/spdlog.h>
 #include <algorithm>
-#include <cctype>
 #include <iterator>
 #include <sstream>
 #include <tuple>
@@ -73,7 +73,7 @@ static std::vector<std::string> data_file_arguments(const std::string& line) {
         arguments.push_back(line.substr(begin + 1, end - begin - 1));
         end = std::min(end + 1, line.size());
     } else {
-        for (int depth = 0; end < line.size() && (depth > 0 || !std::isspace(static_cast<unsigned char>(line[end]))); ++end) {
+        for (int depth = 0; end < line.size() && (depth > 0 || !util::is_space(line[end])); ++end) {
             depth += line[end] == '{' ? 1 : line[end] == '}' ? -1 : 0;
         }
         arguments.push_back(line.substr(begin, end - begin));
@@ -138,7 +138,7 @@ static ControlCommand parse_control_command(const std::string& line) {
 
     // Get command keyword (case-insensitive)
     std::string keyword = tokens[0];
-    std::transform(keyword.begin(), keyword.end(), keyword.begin(), ::toupper);
+    std::transform(keyword.begin(), keyword.end(), keyword.begin(), util::to_upper);
 
     // Recognize command type
     if (keyword == "DC") {
@@ -337,7 +337,7 @@ std::string preprocess_control_blocks(
 
         // Check for .CONTROL/.ENDC directives
         std::string directive_upper = trimmed;
-        std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), ::toupper);
+        std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), util::to_upper);
 
         if (directive_upper == ".CONTROL") {
             // .CONTROL directive

@@ -4,8 +4,8 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include <algorithm>
-#include <cctype>
 #include <charconv>
 #include <cstddef>
 #include <iterator>
@@ -22,7 +22,7 @@ namespace kirimaspice::util {
 
 inline std::string upper_letters(std::string_view part) {
     std::string out(part);
-    std::transform(out.begin(), out.end(), out.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::transform(out.begin(), out.end(), out.begin(), util::to_upper);
     return out;
 }
 
@@ -72,8 +72,8 @@ inline std::optional<std::string> with_decimal_point(std::string_view text) {
         while (i < text.size() && kind(static_cast<unsigned char>(text[i])) != 0) ++i;
         return i;
     };
-    const auto digit = [](unsigned char c) { return std::isdigit(c); };
-    const auto letter = [](unsigned char c) { return std::isalpha(c); };
+    const auto digit = [](char c) { return util::is_digit(c); };
+    const auto letter = [](char c) { return util::is_alpha(c); };
 
     const std::size_t first = !text.empty() && (text[0] == '+' || text[0] == '-') ? 1 : 0;
     const std::size_t point = end_of(first, digit);
@@ -161,7 +161,7 @@ inline Real parse_value_with_unit(std::string_view str) {
     auto it = s.begin();
     for (; it != s.end(); ++it) {
         char c = *it;
-        if (std::isdigit(static_cast<unsigned char>(c)) || c == '.') {
+        if (util::is_digit(c) || c == '.') {
             at_start = false;
             continue;
         }
@@ -239,7 +239,7 @@ inline Real parse_value_with_unit(std::string_view str) {
     // number: a scale factor and a unit
     const std::string rest = num_part.substr(length) + suffix;
     if (!std::all_of(rest.begin(), rest.end(),
-                     [](unsigned char c) { return std::isalpha(c) != 0; })) {
+                     [](char c) { return util::is_alpha(c); })) {
         if (const auto decimal = with_decimal_point(s)) {
             return parse_value_with_unit(*decimal);
         }
@@ -283,8 +283,6 @@ Real read_parameter_value(const std::string& text, Evaluate&& evaluate) {
 inline std::string expand_scale_factors(std::string_view expression) {
     std::string out;
     out.reserve(expression.size());
-    auto is_digit = [](char c) { return std::isdigit(static_cast<unsigned char>(c)) != 0; };
-    auto is_alpha = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; };
     std::size_t i = 0;
     while (i < expression.size()) {
         const char c = expression[i];

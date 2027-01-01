@@ -6,8 +6,8 @@
 #include "kirimaspice/devices/mosfet_sic.hpp"
 
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include <algorithm>
-#include <cctype>
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <stdexcept>
@@ -520,8 +520,7 @@ bool MOSFET_SiC<P>::set_parameter(const std::string& param_name, Real value) {
 
 template<Polarity P>
 std::string MOSFET_SiC<P>::lower_case(std::string text) {
-    std::transform(text.begin(), text.end(), text.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::transform(text.begin(), text.end(), text.begin(), util::to_lower);
     return text;
 }
 

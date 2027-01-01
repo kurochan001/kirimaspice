@@ -5,6 +5,7 @@
 // Unified FinFET template implementation
 #include "kirimaspice/devices/finfet.hpp"
 #include "kirimaspice/core/dual.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
 #include <cmath>
@@ -232,7 +233,7 @@ void FinFET<P>::accept_solution(const DenseVector& node_voltages) {
 template<Polarity P>
 std::optional<Real> FinFET<P>::get_parameter(const std::string& param_name) const {
     std::string param_lower = param_name;
-    std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), ::tolower);
+    std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), util::to_lower);
 
     if (param_lower == "nfin") return static_cast<Real>(nfin_);
     if (param_lower == "hfin") return hfin_;
@@ -258,7 +259,7 @@ std::optional<Real> FinFET<P>::get_parameter(const std::string& param_name) cons
 template<Polarity P>
 bool FinFET<P>::set_parameter(const std::string& param_name, Real value) {
     std::string param_lower = param_name;
-    std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), ::tolower);
+    std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), util::to_lower);
 
     if (param_lower == "nfin") {
         if (value >= 1) {

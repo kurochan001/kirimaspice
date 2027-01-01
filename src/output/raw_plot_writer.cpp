@@ -5,10 +5,10 @@
 #include "kirimaspice/output/output_error.hpp"
 #include "kirimaspice/output/point_rows.hpp"
 #include "kirimaspice/output/signal_names.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <chrono>
 #include <ctime>
 #include <fmt/format.h>
@@ -36,7 +36,7 @@ std::string raw_file_date() {
 // at which readers of the file would part it
 static std::string raw_name(const std::string& title) {
     std::string name = lower_case(title);
-    std::erase_if(name, [](unsigned char c) { return std::isspace(c); });
+    std::erase_if(name, [](char c) { return util::is_space(c); });
     return name;
 }
 

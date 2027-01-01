@@ -5,6 +5,8 @@
 #pragma once
 
 #include "types.hpp"
+#include "kirimaspice/util/ascii.hpp"
+
 #include <bit>
 #include <algorithm>
 #include <array>
@@ -713,8 +715,7 @@ private:
     /// Convert string to uppercase for case-insensitive lookup
     static std::string to_upper(const std::string& s) {
         std::string result = s;
-        std::transform(result.begin(), result.end(), result.begin(),
-                      [](unsigned char c) { return std::toupper(c); });
+        std::transform(result.begin(), result.end(), result.begin(), util::to_upper);
         return result;
     }
 

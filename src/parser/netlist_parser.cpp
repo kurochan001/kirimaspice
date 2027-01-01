@@ -27,12 +27,14 @@
 #include "kirimaspice/parser/control_alterations.hpp"
 #include "kirimaspice/parser/given_values.hpp"
 #include "kirimaspice/solvers/element_value.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/util/sha256.hpp"
 #include "kirimaspice/util/string_utils.hpp"
+#include "kirimaspice/util/thread_locale.hpp"
 #include "kirimaspice/util/units.hpp"
 
 #include <exprtk.hpp>
@@ -41,7 +43,6 @@
 #include <tao/pegtl.hpp>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -86,6 +87,7 @@ static Real evaluate_param_value(const std::string& value_str, const std::map<st
                                  const SimulationConfig& config) {
     // The constants of every expression, the parameters known so far and
     // the .FUNC functions
+    const util::ThreadLocale plain;  // ExprTk folds names in the locale of the thread
     exprtk::symbol_table<Real> symbol_table;
     for (const auto& constant : util::kExpressionConstants) {
         symbol_table.add_constant(constant.name, constant.value);
@@ -473,7 +475,7 @@ void process_line(const std::string& raw_line, ParseState& state) {
         }
     }
 
-    const char dev_type = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
+    const char dev_type = util::to_upper(tokens[0][0]);
     // Those of the outputs need the model, so a line deferred for it comes
     // back without them
     const auto top = state.config->current_probes.find("");
@@ -593,7 +595,7 @@ public:
         const auto output_probes = apply_output_probes(tokens, instance_name + "." + tokens[0], probed, config);
         auto read_tokens = [&](std::vector<std::string> body_tokens) {
             const char type =
-                static_cast<char>(std::toupper(static_cast<unsigned char>(body_tokens[0][0])));
+                util::to_upper(body_tokens[0][0]);
             body_tokens = rename_body_line(std::move(body_tokens), instance_name, map_node, config,
                                            line_number);
             ParseState state;
@@ -1346,6 +1348,7 @@ public:
         // This causes variable name conflicts (e.g., "sum", "min", "max" are built-in functions)
         // Only add explicitly needed constants
         // Check ExprTk return values
+        const util::ThreadLocale plain;  // ExprTk folds names in the locale of the thread
         for (const auto& constant : util::kExpressionConstants) {
             if (!symbol_table_.add_constant(constant.name, constant.value)) {
                 spdlog::warn("ExpressionEvaluator: Failed to add constant '{}'", constant.name);
@@ -1358,6 +1361,7 @@ public:
         // stable for every spelling of a registered name.
         const auto key = util::to_upper_copy(name);
         const auto [it, inserted] = variables_.insert_or_assign(key, value);
+        const util::ThreadLocale plain;
         if (inserted && !symbol_table_.add_variable(key, it->second)) {
             variables_.erase(it);
             spdlog::warn("ExpressionEvaluator: Failed to add variable '{}'", name);
@@ -1367,6 +1371,7 @@ public:
     void remove_variable(const std::string& name) {
         const auto it = variables_.find(util::to_upper_copy(name));
         if (it == variables_.end()) return;
+        const util::ThreadLocale plain;
         symbol_table_.remove_variable(it->first);
         variables_.erase(it);
     }
@@ -1374,6 +1379,7 @@ public:
     // The .FUNC functions, in place of those set before
     void set_functions(const std::map<std::string, std::string>& global_funcs,
                        const std::map<std::string, Real>& parameters, const RandomNumbers* random) {
+        const util::ThreadLocale plain;
         functions_.remove_from(symbol_table_);
         functions_ = util::ExpressionFunctions(global_funcs, parameters, random);
         functions_.add_to(symbol_table_);

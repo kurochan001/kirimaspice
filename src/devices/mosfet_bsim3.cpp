@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include "kirimaspice/devices/mosfet_bsim3.hpp"
+#include "kirimaspice/util/ascii.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <stdexcept>
 #include <tuple>
@@ -18,7 +18,7 @@ const BSIM3Params& checked(const BSIM3Params& params, const std::string& name) {
 }
 
 std::string lower(std::string name) {
-    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(name, name.begin(), util::to_lower);
     return name;
 }
 

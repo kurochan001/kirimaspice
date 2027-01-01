@@ -8,11 +8,11 @@
 #include "kirimaspice/core/dual.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <numbers>
 #include <stdexcept>
 #include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "kirimaspice/util/ascii.hpp"
 
 namespace kirimaspice::devices {
 
@@ -574,7 +574,7 @@ namespace {
 /// A parameter of the transistor itself. RB, RE, RC, XCJC, SUBS, TNOM and those
 /// of the quasi-saturation shape the elements around it.
 Real BJTParams::* own_parameter(std::string name) {
-    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(name, name.begin(), util::to_lower);
     const auto parameter = bjt_parameter(name);
     for (const auto other : {&BJTParams::rb, &BJTParams::re, &BJTParams::rc, &BJTParams::tre1, &BJTParams::tre2,
                              &BJTParams::trc1, &BJTParams::trc2, &BJTParams::xcjc, &BJTParams::subs,

@@ -3,11 +3,11 @@
 
 // src/devices/random_waveform.cpp
 #include "kirimaspice/devices/random_waveform.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/random_sequence.hpp"
 
 #include <algorithm>
 #include <bit>
-#include <cctype>
 #include <cmath>
 #include <complex>
 #include <limits>
@@ -174,7 +174,7 @@ std::uint64_t source_seed(std::uint64_t netlist_seed, const std::string& source)
     // FNV-1a over the name, then the finalizer of SplitMix64 mixes the seed in
     std::uint64_t hash = 0xcbf29ce484222325u;
     for (const char c : source) {
-        hash = (hash ^ static_cast<std::uint64_t>(std::toupper(static_cast<unsigned char>(c)))) * 0x100000001b3u;
+        hash = (hash ^ static_cast<unsigned char>(util::to_upper(c))) * 0x100000001b3u;
     }
     std::uint64_t z = hash + 0x9e3779b97f4a7c15u * (netlist_seed + 1);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9u;

@@ -4,13 +4,14 @@
 // src/parser/netlist_text.cpp
 #include "netlist_text.hpp"
 
+#include "kirimaspice/util/ascii.hpp"
+#include "kirimaspice/util/ascii_regex.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -46,7 +47,7 @@ std::string_view statement_of(std::string_view line) {
     // A semicolon ends even a quoted expression. The other markers must
     // start a word outside quotes and braces, and '$' must stand alone
     // so that the control language can still expand $name and $&name.
-    const auto space = [](unsigned char c) { return std::isspace(c); };
+    const auto space = [](char c) { return util::is_space(c); };
     char quote = 0;
     std::size_t braces = 0;
     for (std::size_t i = 0; i < line.size(); ++i) {
@@ -85,7 +86,7 @@ std::string with_letter_for_micro(std::string_view line) {
         // The digits before it, and what stands before them
         const std::size_t digits = out.size() - std::min(out.find_last_not_of("0123456789.") + 1, out.size());
         const unsigned char before = digits < out.size() ? static_cast<unsigned char>(out[out.size() - digits - 1]) : ' ';
-        if (size == 0 || digits == 0 || std::isalnum(before) || before == '_' || before == '#' || before >= 0x80) {
+        if (size == 0 || digits == 0 || util::is_alnum(before) || before == '_' || before == '#' || before >= 0x80) {
             out += line[i];
             continue;
         }
@@ -150,8 +151,8 @@ static std::string waveform_file_points(const std::filesystem::path& path, std::
 // read them. A relative path starts at `dir`, the directory of the netlist or
 // of the included file that has the line, as that of .INCLUDE does.
 static std::string with_waveform_files(const std::string& content, const std::filesystem::path& dir, SourceLines& source) {
-    static const std::regex form(R"re((\bPWL)\s*(\()?\s*FILE(?:\s*=\s*|\s+)("[^"]*"|'[^']*'|[^\s()"']+)\s*(\))?)re",
-                                 std::regex::icase);
+    static const std::regex form =
+        util::ascii_regex(R"re((\b[Pp][Ww][Ll])\s*(\()?\s*[Ff][Ii][Ll][Ee](?:\s*=\s*|\s+)("[^"]*"|'[^']*'|[^\s()"']+)\s*(\))?)re");
     std::istringstream input(content);
     std::string out, line;
     out.reserve(content.size());
@@ -272,19 +273,19 @@ std::string preprocess_continuations(const std::string& content) {
         }
 
         std::string trimmed = line;
-        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
-            return !std::isspace(ch);
+        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](char ch) {
+            return !util::is_space(ch);
         }));
-        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](unsigned char ch) {
-            return !std::isspace(ch);
+        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](char ch) {
+            return !util::is_space(ch);
         }).base(), trimmed.end());
 
         // Check if this is a continuation line (starts with '+')
         if (!trimmed.empty() && trimmed[0] == '+') {
             // Remove leading '+' and trim again
             std::string continuation = trimmed.substr(1);
-            continuation.erase(continuation.begin(), std::find_if(continuation.begin(), continuation.end(), [](unsigned char ch) {
-                return !std::isspace(ch);
+            continuation.erase(continuation.begin(), std::find_if(continuation.begin(), continuation.end(), [](char ch) {
+                return !util::is_space(ch);
             }));
 
             // Append to accumulated line with space separator
@@ -406,7 +407,7 @@ std::size_t behind_braces(const std::string& line, std::size_t open) {
     return line.size();
 }
 
-bool in_name(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; }
+bool in_name(char c) { return util::is_alnum(c) || c == '_'; }
 
 // The names between two places of a line that stand for themselves, between
 // blanks, commas and parentheses. What is in braces is an expression, and a
@@ -428,7 +429,7 @@ std::vector<Word> single_names(const std::string& line, std::size_t begin, bool 
             continue;
         }
         const std::size_t end = std::min(line.find_first_of(" \t=(),{", i), line.size());
-        const bool is_name = !std::isdigit(static_cast<unsigned char>(line[i])) &&
+        const bool is_name = !util::is_digit(line[i]) &&
             std::all_of(line.begin() + static_cast<std::ptrdiff_t>(i), line.begin() + static_cast<std::ptrdiff_t>(end), in_name);
         const std::size_t follows = next(end);
         const char after = follows < line.size() ? line[follows] : ' ';
@@ -496,8 +497,8 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
         if (directive == ".ENDC") inside_control = false;
         if (directive == ".ENDS" && !open.empty()) open.pop_back();
         if (directive == ".SUBCKT") open.push_back(i);
-        const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(line[first])));
-        if (inside_control || (letter == '.' ? directive != ".SUBCKT" && directive != ".MODEL" : !std::isalpha(letter)) ||
+        const char letter = util::to_upper(line[first]);
+        if (inside_control || (letter == '.' ? directive != ".SUBCKT" && directive != ".MODEL" : !util::is_alpha(letter)) ||
             letter == 'B') {
             continue;
         }
@@ -565,7 +566,8 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
 // that name AC outputs, as the signals vdb(out), vm(out), vp(out), vr(out) and
 // vi(out), which are the same in ngspice-47 (run 2026-12-25). db(v(out)[2]) is vdb(out)[2].
 std::string ac_parts_written_out(const std::string& content) {
-    static const std::regex form(R"re(\b(db|mag|ph|real|imag)\(\s*([vi])\(([^()]*)\)\s*(\[[^\[\]()]*\])?\s*\))re", std::regex::icase);
+    static const std::regex form = util::ascii_regex(
+        R"re(\b([Dd][Bb]|[Mm][Aa][Gg]|[Pp][Hh]|[Rr][Ee][Aa][Ll]|[Ii][Mm][Aa][Gg])\(\s*([VvIi])\(([^()]*)\)\s*(\[[^\[\]()]*\])?\s*\))re");
     static const std::set<std::string> kCommands = {".PRINT", "PRINT", "WRDATA", "WRITE", "LET", "IF", "WHILE", "DOWHILE", "ALTER"};
     static const std::map<std::string, std::string> kLetters = {
         {"DB", "db"}, {"MAG", "m"}, {"PH", "p"}, {"REAL", "r"}, {"IMAG", "i"}};
@@ -712,7 +714,7 @@ static std::string anchor_library_paths(const std::string& content,
         const std::size_t start = line.find_first_not_of(" \t");
         if (start != std::string::npos && line.size() >= start + 5) {
             std::string keyword = line.substr(start, 4);
-            std::transform(keyword.begin(), keyword.end(), keyword.begin(), ::toupper);
+            std::transform(keyword.begin(), keyword.end(), keyword.begin(), util::to_upper);
             const char after = line[start + 4];
             if (keyword == ".LIB" && (after == ' ' || after == '\t')) {
                 const auto library = read_library_reference(line.substr(start + 4));
@@ -761,28 +763,27 @@ static std::string preprocess_includes(
         source.at = lines_of_content.at(static_cast<std::size_t>(line_number) - 1);
 
         std::string trimmed = line;
-        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
-            return !std::isspace(ch);
+        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](char ch) {
+            return !util::is_space(ch);
         }));
-        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](unsigned char ch) {
-            return !std::isspace(ch);
+        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](char ch) {
+            return !util::is_space(ch);
         }).base(), trimmed.end());
 
         // Check for .INCLUDE directive, or its short form .INC (as in ngspice)
         std::string directive_upper = trimmed.substr(0, trimmed.find_first_of(" \t"));
-        std::transform(directive_upper.begin(), directive_upper.end(),
-                       directive_upper.begin(), ::toupper);
+        std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), util::to_upper);
         {
             if (directive_upper == ".INCLUDE" || directive_upper == ".INC") {
                 // Extract filepath (everything after the keyword)
                 std::string filepath_str = trimmed.substr(directive_upper.size());
 
                 // Trim leading/trailing whitespace
-                filepath_str.erase(filepath_str.begin(), std::find_if(filepath_str.begin(), filepath_str.end(), [](unsigned char ch) {
-                    return !std::isspace(ch);
+                filepath_str.erase(filepath_str.begin(), std::find_if(filepath_str.begin(), filepath_str.end(), [](char ch) {
+                    return !util::is_space(ch);
                 }));
-                filepath_str.erase(std::find_if(filepath_str.rbegin(), filepath_str.rend(), [](unsigned char ch) {
-                    return !std::isspace(ch);
+                filepath_str.erase(std::find_if(filepath_str.rbegin(), filepath_str.rend(), [](char ch) {
+                    return !util::is_space(ch);
                 }).base(), filepath_str.end());
 
                 // Remove quotes if present
@@ -899,12 +900,11 @@ static std::optional<ConditionalDirective> conditional_directive(const std::stri
         return std::nullopt;
     }
     std::size_t end = 1;
-    while (end < trimmed.size() && std::isalpha(static_cast<unsigned char>(trimmed[end]))) {
+    while (end < trimmed.size() && util::is_alpha(trimmed[end])) {
         ++end;
     }
     std::string name = trimmed.substr(0, end);
-    std::transform(name.begin(), name.end(), name.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    std::transform(name.begin(), name.end(), name.begin(), util::to_upper);
     if (name == ".ELSEIF") {
         name = ".ELIF";
     }
@@ -1247,26 +1247,25 @@ static std::string extract_lib_section(
         // Check for .LIB directive
         if (trimmed.size() >= 4) {
             std::string directive_upper = trimmed.substr(0, std::min<size_t>(5, trimmed.size()));
-            std::transform(directive_upper.begin(), directive_upper.end(),
-                         directive_upper.begin(), ::toupper);
+            std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), util::to_upper);
 
             if (directive_upper == ".LIB " || directive_upper.substr(0, 4) == ".LIB") {
                 // Extract section name
                 std::string lib_section = trimmed.substr(4);
-                lib_section.erase(lib_section.begin(), std::find_if(lib_section.begin(), lib_section.end(), [](unsigned char ch) {
-                    return !std::isspace(ch);
+                lib_section.erase(lib_section.begin(), std::find_if(lib_section.begin(), lib_section.end(), [](char ch) {
+                    return !util::is_space(ch);
                 }));
-                lib_section.erase(std::find_if(lib_section.rbegin(), lib_section.rend(), [](unsigned char ch) {
-                    return !std::isspace(ch);
+                lib_section.erase(std::find_if(lib_section.rbegin(), lib_section.rend(), [](char ch) {
+                    return !util::is_space(ch);
                 }).base(), lib_section.end());
 
                 // Case-insensitive section name comparison
                 std::string lib_section_upper = lib_section;
                 std::string target_section_upper = section_name;
                 std::transform(lib_section_upper.begin(), lib_section_upper.end(),
-                             lib_section_upper.begin(), ::toupper);
+                             lib_section_upper.begin(), util::to_upper);
                 std::transform(target_section_upper.begin(), target_section_upper.end(),
-                             target_section_upper.begin(), ::toupper);
+                             target_section_upper.begin(), util::to_upper);
 
                 if (lib_section_upper == target_section_upper) {
                     inside_section = true;
@@ -1326,27 +1325,26 @@ static std::string preprocess_lib_sections(
         source.at = lines_of_content.at(static_cast<std::size_t>(line_number) - 1);
 
         std::string trimmed = line;
-        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](unsigned char ch) {
-            return !std::isspace(ch);
+        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](char ch) {
+            return !util::is_space(ch);
         }));
-        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](unsigned char ch) {
-            return !std::isspace(ch);
+        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](char ch) {
+            return !util::is_space(ch);
         }).base(), trimmed.end());
 
         // Check for .LIB directive
         if (trimmed.size() >= 4) {
             std::string directive_upper = trimmed.substr(0, 4);
-            std::transform(directive_upper.begin(), directive_upper.end(),
-                         directive_upper.begin(), ::toupper);
+            std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), util::to_upper);
 
             if (directive_upper == ".LIB") {
                 // Extract filepath and optional section
                 std::string args = trimmed.substr(4);
-                args.erase(args.begin(), std::find_if(args.begin(), args.end(), [](unsigned char ch) {
-                    return !std::isspace(ch);
+                args.erase(args.begin(), std::find_if(args.begin(), args.end(), [](char ch) {
+                    return !util::is_space(ch);
                 }));
-                args.erase(std::find_if(args.rbegin(), args.rend(), [](unsigned char ch) {
-                    return !std::isspace(ch);
+                args.erase(std::find_if(args.rbegin(), args.rend(), [](char ch) {
+                    return !util::is_space(ch);
                 }).base(), args.end());
 
                 if (args.empty()) {
@@ -1380,8 +1378,7 @@ static std::string preprocess_lib_sections(
 
                 // Check for circular includes: the same section of the same file
                 std::string section_upper = section_name;
-                std::transform(section_upper.begin(), section_upper.end(), section_upper.begin(),
-                               [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                std::transform(section_upper.begin(), section_upper.end(), section_upper.begin(), util::to_upper);
                 const auto key = std::make_pair(canonical_path, section_upper);
                 if (inserting.count(key)) {
                     throw ParseError(

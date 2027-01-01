@@ -12,13 +12,14 @@
 #include "kirimaspice/circuit/behavioral_lines.hpp"
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
+#include "kirimaspice/util/ascii.hpp"
+#include "kirimaspice/util/ascii_regex.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <fmt/format.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cstdint>
 #include <ranges>
 #include <regex>
@@ -89,7 +90,7 @@ bool has_fourth_terminal(const std::vector<std::string>& tokens) {
     for (const auto& token : tokens) {
         if (util::equals_icase(token, "THERMAL")) return false;
         const auto first = static_cast<unsigned char>(token[0]);
-        const bool number = words > 4 && (std::isdigit(first) || first == '.');
+        const bool number = words > 4 && (util::is_digit(first) || first == '.');
         if (number || token.find('=') != std::string::npos || util::equals_icase(token, "OFF")) break;
         ++words;
     }
@@ -191,13 +192,13 @@ std::optional<Terminal> find_terminal(const Scopes& scopes, const std::string& p
     std::size_t index = 0;
     if (name.empty()) {
         index = 1;
-    } else if (std::ranges::all_of(name, [](unsigned char c) { return std::isdigit(c); }) && name.size() < 6) {
+    } else if (std::ranges::all_of(name, [](char c) { return util::is_digit(c); }) && name.size() < 6) {
         index = std::stoul(name);
     } else if (pins) {
         const auto pin = std::ranges::find_if(*pins, [&](const auto& p) { return util::equals_icase(p, name); });
         index = static_cast<std::size_t>(pin - pins->begin()) + 1;
     } else if (name.size() == 1) {
-        index = letters.find(static_cast<char>(std::tolower(static_cast<unsigned char>(name[0])))) + 1;
+        index = letters.find(util::to_lower(name[0])) + 1;
     }
     if (index < 1 || index > most) return std::nullopt;
     Terminal terminal{util::to_upper_copy(written), index, written, element->own_current && index == 1};
@@ -233,7 +234,7 @@ void for_each_element(const Scopes& scopes, const std::string& scope, const std:
 /// if any. What names no element stays as it is.
 template <class Use, class Value>
 std::string map_currents(const std::string& text, const Scopes& scopes, const Use& use, const Value& value) {
-    static const std::regex current(
+    static const std::regex current = util::ascii_regex(
         R"(([iI])([A-Za-z]{0,2})\(\s*([^(),\s'"{}]+)\s*(?:,\s*([^(),\s'"{}]+)\s*)?\)|@([^@\[\]\s(),]+)\[([A-Za-z]+)\])");
     std::string out;
     auto rest = text.begin();
@@ -243,7 +244,7 @@ std::string map_currents(const std::string& text, const Scopes& scopes, const Us
         const auto follows = [&] {
             if (begin == text.begin()) return false;
             const auto before = static_cast<unsigned char>(*(begin - 1));
-            return std::isalnum(before) || before == '_';
+            return util::is_alnum(before) || before == '_';
         };
         std::string head = "i", element, terminal;
         if (m[5].matched) {
@@ -259,7 +260,7 @@ std::string map_currents(const std::string& text, const Scopes& scopes, const Us
                 continue;
             }
             // The one current of a diode has the name id
-            const char type = static_cast<char>(std::toupper(static_cast<unsigned char>(element[0])));
+            const char type = util::to_upper(element[0]);
             terminal = type == 'D' && parameter == "ID" ? "" : parameter.substr(1);
         } else {
             if (follows()) continue;
@@ -296,7 +297,7 @@ std::string map_currents(const std::string& text, const Scopes& scopes, const Us
 /// Writes v1#branch, ngspice's name of the current of V1, as i(v1), also behind
 /// the name of a plot, tran1.v1#branch. What names no element stays as it is.
 std::string branch_names_as_currents(const std::string& text, const Scopes& scopes) {
-    static const std::regex branch(R"(([A-Za-z_][^\s#()\[\]{},'"=+*/^-]*)#[bB][rR][aA][nN][cC][hH]\b)");
+    static const std::regex branch = util::ascii_regex(R"(([A-Za-z_][^\s#()\[\]{},'"=+*/^-]*)#[bB][rR][aA][nN][cC][hH]\b)");
     std::string out;
     auto rest = text.begin();
     for (std::sregex_iterator match(text.begin(), text.end(), branch), end; match != end; ++match) {
@@ -331,7 +332,7 @@ std::string read_output_probes(const std::string& content, SimulationConfig& con
         if (!terminal.own_current) config.output_probes[terminal.element].try_emplace(terminal.index, terminal.label);
     };
     const auto device_value = [&](const std::string& element, std::string value) -> std::optional<std::string> {
-        std::ranges::transform(value, value.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::ranges::transform(value, value.begin(), util::to_lower);
         const std::string signal = "@" + element + "[" + value + "]";
         auto& values = config.device_values;
         if (!std::ranges::contains(values, signal, &SimulationConfig::DeviceValue::signal)) {
@@ -419,7 +420,7 @@ std::optional<std::vector<std::string>> apply_current_probe(
     if (probes.empty() || tokens.size() < 2) {
         return std::nullopt;
     }
-    const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
+    const char letter = util::to_upper(tokens[0][0]);
     rewrite_behavioral_expression(tokens, letter, [&](const std::string& expression) {
         return map_node_voltages(
             expression, [](const std::string& node) { return node; },
@@ -438,7 +439,7 @@ std::optional<std::vector<std::string>> apply_current_probe(
 
 /// The terminals of an element line that carry a current
 static std::size_t terminals_of_line(const std::vector<std::string>& tokens, const SimulationConfig& config) {
-    const char letter = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
+    const char letter = util::to_upper(tokens[0][0]);
     switch (letter) {
         case 'Q': return tokens.size() < 5 ? 0 : std::min<std::size_t>(bjt_model_index(tokens, config) - 1, 4);
         case 'M': return tokens.size() < 5 ? 0 : std::min<std::size_t>(mosfet_model_index(tokens, config) - 1, 4);
@@ -456,7 +457,7 @@ void add_probe_signals(const circuit::CircuitGraph& circuit, SimulationConfig& c
         const auto open = signal.find('(');
         const std::string name = signal.substr(open + 1, signal.size() - open - 2);
         // A subcircuit's elements are not in the circuit yet
-        const bool found = signal[0] == '@' || std::toupper(static_cast<unsigned char>(signal[0])) == 'V' ||
+        const bool found = signal[0] == '@' || util::to_upper(signal[0]) == 'V' ||
                            circuit.current_branch(name) || name.find('.') != std::string::npos;
         if (!found && !known.contains(util::to_upper_copy(name))) {
             spdlog::warn(".PROBE {}: no such element or terminal; left out", signal);
@@ -472,7 +473,7 @@ std::vector<OutputProbe> apply_output_probes(std::vector<std::string>& tokens, c
     std::vector<OutputProbe> lines;
     const auto wanted = config.output_probes.find(util::to_upper_copy(element));
     if (wanted == config.output_probes.end()) return lines;
-    const auto letters = terminal_letters(static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0]))));
+    const auto letters = terminal_letters(util::to_upper(tokens[0][0]));
     std::size_t terminals = terminals_of_line(tokens, config);
     if (terminals == 4 && is_power_mosfet_line(tokens, config)) {
         // The fourth node is the source again (parse_power_mosfet), or a temperature

@@ -18,6 +18,8 @@
   これまでは、AC の raw ファイルでノード `a,b` の列に V(a) − V(b) が入るか、内部エラーで停止していました。
 - [#17](https://github.com/kurochan001/kirimaspice/issues/17)　`RBM` が `RB` と異なるバイポーラトランジスタで、ベース抵抗がバイアスで変わる効果を、AC、雑音、`.TF`、`.SENS`、`.DISTO`、
   極と零点の計算に入れました。低い周波数の利得が DC 特性の傾きと一致します。この効果を入れない ngspice-47 とは[値が変わります](KNOWN_ISSUES.ja.md)。
+- [#19](https://github.com/kurochan001/kirimaspice/issues/19)　トルコ語のロケールを設定した C++ プログラムからも、ネットリストを読めるようになりました。
+  これまでは、`i` で始まる素子、`.options`、式の中の `MIN` などの関数を認識しませんでした。
 
 ## v0.0.6 — 2026-12-31
 

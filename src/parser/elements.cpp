@@ -23,6 +23,7 @@
 #include "kirimaspice/devices/tline_lossless.hpp"
 #include "kirimaspice/devices/tline_lossy.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -34,7 +35,6 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -374,7 +374,7 @@ static std::optional<Real>* port_parameter(const std::string& token, SourceSpeci
 
 static bool is_waveform_keyword(const std::string& token, std::string& keyword) {
     std::string upper = token.substr(0, token.find('('));
-    std::transform(upper.begin(), upper.end(), upper.begin(), ::toupper);
+    std::transform(upper.begin(), upper.end(), upper.begin(), util::to_upper);
     if (upper == "SINE") upper = "SIN";  // LTspice's name of it, which ngspice-47 takes too
     for (const char* name : {"PULSE", "SIN", "EXP", "PWL", "SFFM", "AM", "TRNOISE", "TRRANDOM"}) {
         if (upper == name) {
@@ -392,7 +392,7 @@ static std::vector<std::string> split_waveform_arguments(const std::string& insi
     std::size_t i = 0;
     while (i < inside.size()) {
         const char c = inside[i];
-        if (std::isspace(static_cast<unsigned char>(c)) || c == ',') {
+        if (util::is_space(c) || c == ',') {
             ++i;
             continue;
         }
@@ -405,7 +405,7 @@ static std::vector<std::string> split_waveform_arguments(const std::string& insi
             }
             ++end;
         } else {
-            while (end < inside.size() && !std::isspace(static_cast<unsigned char>(inside[end])) &&
+            while (end < inside.size() && !util::is_space(inside[end]) &&
                    inside[end] != ',') {
                 ++end;
             }
@@ -834,7 +834,7 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
     if (tokens.size() < 4) throw ParseError(fmt::format("Invalid {} syntax", kind.what), state.line_number);
 
     const auto is_value = [](const std::string& token) {
-        return std::isdigit(static_cast<unsigned char>(token[0])) || std::strchr("+-.{", token[0]) != nullptr;
+        return util::is_digit(token[0]) || std::strchr("+-.{", token[0]) != nullptr;
     };
     const auto not_used = [&](const std::string& token) {
         warn_unused_token(state, dev_name, token);
@@ -1005,7 +1005,7 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
     state.circuit->get_device(dev_name)->set_parallel_copies(state.copies);
     if (card) {
         std::string what = kind.what;
-        what[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(what[0])));
+        what[0] = util::to_upper(what[0]);
         warn_unused_card_names(state, what + " model " + card_name, parameters.unused());
     }
     spdlog::debug("Added {}: {} {} {} {}", kind.what, dev_name, np, nn, *value);
@@ -1158,7 +1158,7 @@ static bool parse_if_poly_form(const std::vector<std::string>& tokens, char lett
 static void refuse_other_forms(const std::vector<std::string>& tokens, std::size_t line_number) {
     if (tokens.size() < 4) return;
     const auto end = std::find_if_not(tokens[3].begin(), tokens[3].end(),
-                                      [](unsigned char c) { return std::isalpha(c) != 0; });
+                                      [](char c) { return util::is_alpha(c); });
     const std::string word = util::to_upper_copy(std::string(tokens[3].begin(), end));
     const bool a_node = end == tokens[3].end() && tokens.size() == 6 && tokens[4].front() != '{';
     if (a_node) return;
@@ -1342,7 +1342,7 @@ static void parse_tline_device(const std::vector<std::string>& tokens, const std
         std::string token = tokens[i];
         // Convert to uppercase for case-insensitive matching
         std::string token_upper = token;
-        std::transform(token_upper.begin(), token_upper.end(), token_upper.begin(), ::toupper);
+        std::transform(token_upper.begin(), token_upper.end(), token_upper.begin(), util::to_upper);
 
         // Find '=' separator
         auto eq_pos = token_upper.find('=');
@@ -1729,7 +1729,7 @@ std::string map_node_voltages(
     while (i < expression.size()) {
         const char c = expression[i];
         const bool starts_name = i == 0 ||
-            !(std::isalnum(static_cast<unsigned char>(expression[i - 1])) || expression[i - 1] == '_');
+            !(util::is_alnum(expression[i - 1]) || expression[i - 1] == '_');
         // I(name) names an element: in a body one of the body, as the
         // controlling source of F and H does (X1.name)
         if ((c == 'I' || c == 'i') && starts_name && i + 1 < expression.size() &&

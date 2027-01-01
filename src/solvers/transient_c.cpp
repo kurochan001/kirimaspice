@@ -3,56 +3,22 @@
 #include "kirimaspice/transient.h"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
 #include "kirimaspice/solvers/transient_session.hpp"
+#include "kirimaspice/util/thread_locale.hpp"
 
 #include <cstdio>
 #include <stdexcept>
 #include <utility>
 
-#ifndef _WIN32
-#include <locale.h>
-#if __has_include(<xlocale.h>)
-#include <xlocale.h>  // macOS
-#endif
-#endif
-
 using kirimaspice::devices::Logic;
 using kirimaspice::parser::NetlistParser;
 using kirimaspice::solvers::TransientSession;
+using kirimaspice::util::ThreadLocale;
 
 struct kirimaspice_transient {
     TransientSession session;
 };
 
 namespace {
-#ifndef _WIN32
-// The locale of the calling thread for as long as this stands. A session works
-// in the C locale, as the program does: in the locale that the host has set
-// with setlocale, i may not be the small letter of I (Turkish). The host's
-// locale is back when a function returns and while its reader is called.
-class ThreadLocale {
-public:
-    explicit ThreadLocale(locale_t locale) : before_(uselocale(locale)) {}
-    ~ThreadLocale() { uselocale(before_); }
-    ThreadLocale(const ThreadLocale&) = delete;
-    ThreadLocale& operator=(const ThreadLocale&) = delete;
-
-    static locale_t present() { return uselocale(locale_t{}); }
-    static locale_t plain() {
-        static const locale_t c = newlocale(LC_ALL_MASK, "C", locale_t{});
-        return c;
-    }
-
-private:
-    locale_t before_;
-};
-#else
-struct ThreadLocale {
-    explicit ThreadLocale(int) {}
-    static int present() { return 0; }
-    static int plain() { return 0; }
-};
-#endif
-
 kirimaspice_status report(kirimaspice_error* error, kirimaspice_status status, const char* message) noexcept {
     if (error) std::snprintf(error->message, sizeof(error->message), "%s", message);
     return status;
@@ -62,7 +28,9 @@ template<class F>
 kirimaspice_status checked(kirimaspice_error* error, F&& action) noexcept {
     try {
         if (error) error->message[0] = '\0';
-        const ThreadLocale working(ThreadLocale::plain());
+        // A session works in the C locale, as the program does. The host's
+        // locale is back when this returns and while its reader is called.
+        const ThreadLocale working;
         return action();
     } catch (const kirimaspice::solvers::TransientInitializationError& e) {
         return report(error, KIRIMASPICE_SOLVE_FAILED, e.what());

@@ -18,6 +18,7 @@
 #include "kirimaspice/devices/bridge.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/sha256.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
@@ -25,7 +26,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -107,7 +107,7 @@ public:
         }
         offset_ = parts_.front().begin;
         const std::string_view first = parts_.front().text;
-        if (offset_ < first.size() && std::toupper(static_cast<unsigned char>(first[offset_])) == 'A') between_ = " \t\r(),[]";
+        if (offset_ < first.size() && util::to_upper(first[offset_]) == 'A') between_ = " \t\r(),[]";
     }
 
     /// The place of the next word that is `wanted`, behind which the reading
@@ -338,7 +338,7 @@ private:
             if (registry_.has_subcircuit(key) && chosen.insert(key).second) waiting.push_back(key);
         };
         const auto choose_type = [&](const std::string& line) {
-            if (std::toupper(static_cast<unsigned char>(line[0])) != 'X') return;
+            if (util::to_upper(line[0]) != 'X') return;
             choose(circuit::split_instance_line(util::split_netlist_line(line)).type);
         };
         for (const auto& [name, definition] : registry_.get_definitions()) {

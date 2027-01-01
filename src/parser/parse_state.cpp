@@ -4,6 +4,7 @@
 // src/parser/parse_state.cpp
 #include "parse_state.hpp"
 
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 
@@ -11,7 +12,6 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 
 namespace kirimaspice::parser {
@@ -86,7 +86,7 @@ std::optional<int> safe_stoi(const std::string& str, const std::string& param_na
 char element_letter(const std::string& name) {
     const auto dot = name.rfind('.');
     const std::size_t first = (dot == std::string::npos) ? 0 : dot + 1;
-    return first < name.size() ? static_cast<char>(std::toupper(static_cast<unsigned char>(name[first]))) : '\0';
+    return first < name.size() ? util::to_upper(name[first]) : '\0';
 }
 
 // The value of a token on an element line: a brace expression, evaluated with

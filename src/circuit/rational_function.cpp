@@ -3,13 +3,13 @@
 
 // src/circuit/rational_function.cpp
 #include "kirimaspice/circuit/rational_function.hpp"
+#include "kirimaspice/util/ascii.hpp"
 
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -70,7 +70,7 @@ private:
     }
 
     char next() {
-        while (at_ < text_.size() && std::isspace(static_cast<unsigned char>(text_[at_]))) ++at_;
+        while (at_ < text_.size() && util::is_space(text_[at_])) ++at_;
         return at_ < text_.size() ? text_[at_] : '\0';
     }
 
@@ -166,14 +166,14 @@ private:
         }
         const std::size_t first = at_;
         const auto is_word = [&](std::size_t k) {
-            return k < text_.size() && (std::isalnum(static_cast<unsigned char>(text_[k])) || text_[k] == '_');
+            return k < text_.size() && (util::is_alnum(text_[k]) || text_[k] == '_');
         };
-        if (std::isdigit(static_cast<unsigned char>(c)) || c == '.') {
+        if (util::is_digit(c) || c == '.') {
             // The sign of an exponent, 1e-3, belongs to the number
             while (is_word(at_) || (at_ < text_.size() && text_[at_] == '.') ||
                    (at_ + 1 < text_.size() && (text_[at_] == '-' || text_[at_] == '+') &&
-                    std::toupper(static_cast<unsigned char>(text_[at_ - 1])) == 'E' &&
-                    std::isdigit(static_cast<unsigned char>(text_[at_ + 1])) &&
+                    util::to_upper(text_[at_ - 1]) == 'E' &&
+                    util::is_digit(text_[at_ + 1]) &&
                     text_.substr(first, at_ - 1 - first).find_first_not_of("0123456789.") == std::string_view::npos)) {
                 ++at_;
             }

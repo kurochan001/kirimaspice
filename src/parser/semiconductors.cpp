@@ -17,6 +17,7 @@
 #include "kirimaspice/devices/power_mosfet.hpp"
 #include "kirimaspice/devices/self_heating.hpp"
 #include "kirimaspice/devices/switch.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -29,7 +30,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -194,7 +194,7 @@ std::size_t diode_model_index(const std::vector<std::string>& tokens, const Simu
     const auto names_model = [&](std::size_t i) { return config.find_model(util::to_upper_copy(tokens[i])) != nullptr; };
     if (names_model(4) || names_model(3)) return names_model(4) ? 4 : 3;
     // A model that is not known yet: behind it stands a number or a parameter
-    return tokens[4].find('=') != std::string::npos || std::isdigit(static_cast<unsigned char>(tokens[4][0])) ||
+    return tokens[4].find('=') != std::string::npos || util::is_digit(tokens[4][0]) ||
                    tokens[4].find_first_of(".{'") == 0 ? 3 : 4;
 }
 
@@ -216,7 +216,7 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
     devices::HeatPathCard heat_path;
     if (tokens.size() > model_index && tokens[model_index].find('=') == std::string::npos) {
         std::string name = tokens[model_index];
-        std::transform(name.begin(), name.end(), name.begin(), ::toupper);
+        std::transform(name.begin(), name.end(), name.begin(), util::to_upper);
         const ModelDefinition* model = state.config->find_model(name);
         if (!model) throw UnresolvedDefinition(fmt::format("Undefined diode model: {}", name), state.line_number);
         if (model->device_type != DeviceType::DIODE) {
@@ -234,7 +234,7 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
     // Parse optional parameters (can override model parameters)
     for (size_t i = param_start; i < tokens.size(); ++i) {
         std::string param = tokens[i];
-        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+        std::transform(param.begin(), param.end(), param.begin(), util::to_lower);
 
         size_t eq_pos = param.find('=');
         if (eq_pos != std::string::npos) {
@@ -407,8 +407,7 @@ void parse_scr_device(const std::vector<std::string>& tokens, const std::string&
     size_t param_start = 4;
     if (tokens.size() > 4) {
         std::string potential_model = tokens[4];
-        std::transform(potential_model.begin(), potential_model.end(),
-                     potential_model.begin(), ::toupper);
+        std::transform(potential_model.begin(), potential_model.end(), potential_model.begin(), util::to_upper);
 
         // Check if it's a parameter (contains '=')
         if (potential_model.find('=') == std::string::npos) {
@@ -452,7 +451,7 @@ void parse_scr_device(const std::vector<std::string>& tokens, const std::string&
     // Parse optional parameters (can override model parameters)
     for (size_t i = param_start; i < tokens.size(); ++i) {
         std::string param = tokens[i];
-        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+        std::transform(param.begin(), param.end(), param.begin(), util::to_lower);
 
         size_t eq_pos = param.find('=');
         if (eq_pos != std::string::npos) {
@@ -517,8 +516,7 @@ void parse_triac_device(const std::vector<std::string>& tokens, const std::strin
     size_t param_start = 4;
     if (tokens.size() > 4) {
         std::string potential_model = tokens[4];
-        std::transform(potential_model.begin(), potential_model.end(),
-                     potential_model.begin(), ::toupper);
+        std::transform(potential_model.begin(), potential_model.end(), potential_model.begin(), util::to_upper);
 
         // Check if it's a parameter (contains '=')
         if (potential_model.find('=') == std::string::npos) {
@@ -559,7 +557,7 @@ void parse_triac_device(const std::vector<std::string>& tokens, const std::strin
     // Parse optional parameters (can override model parameters)
     for (size_t i = param_start; i < tokens.size(); ++i) {
         std::string param = tokens[i];
-        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+        std::transform(param.begin(), param.end(), param.begin(), util::to_lower);
 
         size_t eq_pos = param.find('=');
         if (eq_pos != std::string::npos) {
@@ -778,8 +776,7 @@ void parse_mesfet_device(const std::vector<std::string>& tokens, const std::stri
     size_t param_start = 4;
     if (tokens.size() > 4) {
         std::string potential_model = tokens[4];
-        std::transform(potential_model.begin(), potential_model.end(),
-                     potential_model.begin(), ::toupper);
+        std::transform(potential_model.begin(), potential_model.end(), potential_model.begin(), util::to_upper);
 
         // A type specifier (NMF or PMF) that names no card
         if ((potential_model == "NMF" || potential_model == "PMF") &&
@@ -854,7 +851,7 @@ void parse_mesfet_device(const std::vector<std::string>& tokens, const std::stri
     // Parse optional parameters (can override model parameters)
     for (size_t i = param_start; i < tokens.size(); ++i) {
         std::string param = tokens[i];
-        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+        std::transform(param.begin(), param.end(), param.begin(), util::to_lower);
 
         size_t eq_pos = param.find('=');
         if (eq_pos != std::string::npos) {
@@ -1022,7 +1019,7 @@ void parse_bjt_device(const std::vector<std::string>& tokens, const std::string&
 
     for (size_t i = model_index + 1; i < tokens.size(); ++i) {
         std::string param = tokens[i];
-        std::transform(param.begin(), param.end(), param.begin(), ::tolower);
+        std::transform(param.begin(), param.end(), param.begin(), util::to_lower);
         const size_t eq_pos = param.find('=');
         if (param.starts_with("area=")) {
             params.area = read_area(param.substr(5), dev_name, state);
@@ -1116,7 +1113,7 @@ static bool is_power_mosfet(const ModelDefinition* card) {
 }
 
 bool is_power_mosfet_line(const std::vector<std::string>& tokens, const SimulationConfig& config) {
-    if (tokens.size() < 5 || std::toupper(static_cast<unsigned char>(tokens[0][0])) != 'M') return false;
+    if (tokens.size() < 5 || util::to_upper(tokens[0][0]) != 'M') return false;
     const std::size_t index = mosfet_model_index(tokens, config);
     return index < tokens.size() && is_power_mosfet(find_mosfet_cards(config, util::to_upper_copy(tokens[index])).named);
 }
@@ -1480,7 +1477,7 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
     auto warn_unread_tokens = [&](const std::set<std::string>& taken) {
         for (size_t i = param_start_idx; i < tokens.size(); ++i) {
             std::string key = tokens[i].substr(0, tokens[i].find('='));
-            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+            std::transform(key.begin(), key.end(), key.begin(), util::to_lower);
             if (tokens[i].find('=') == std::string::npos || !taken.count(key)) {
                 warn_unused_token(state, dev_name, tokens[i]);
             }
@@ -1494,7 +1491,7 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
         for (size_t i = param_start_idx; i < tokens.size(); ++i) {
             const size_t eq_pos = tokens[i].find('=');
             std::string key = tokens[i].substr(0, eq_pos);
-            std::transform(key.begin(), key.end(), key.begin(), ::tolower);
+            std::transform(key.begin(), key.end(), key.begin(), util::to_lower);
             if (eq_pos == std::string::npos || !set(key, instance_params.at(key))) {
                 warn_unused_token(state, dev_name, tokens[i]);
             }

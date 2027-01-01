@@ -5,12 +5,12 @@
 #include "directives.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/parser/transient_options.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 
 #include <spdlog/spdlog.h>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <map>
 #include <optional>
@@ -387,7 +387,7 @@ void parse_ic_directive(const std::vector<std::string>& tokens, ParseState& stat
         std::string value_str = ic_spec.substr(eq_pos + 1);  // "value"
 
         // Extract node name from V(node)
-        if (node_spec.size() < 3 || std::toupper(static_cast<unsigned char>(node_spec[0])) != 'V' || node_spec[1] != '(') {
+        if (node_spec.size() < 3 || util::to_upper(node_spec[0]) != 'V' || node_spec[1] != '(') {
             spdlog::warn("Invalid .IC node specification (expected V(node)): {}", node_spec);
             continue;
         }
@@ -427,7 +427,7 @@ void parse_nodeset_directive(const std::vector<std::string>& tokens, ParseState&
         std::string value_str = nodeset_spec.substr(eq_pos + 1);  // "value"
 
         // Extract node name from V(node)
-        if (node_spec.size() < 3 || std::toupper(static_cast<unsigned char>(node_spec[0])) != 'V' || node_spec[1] != '(') {
+        if (node_spec.size() < 3 || util::to_upper(node_spec[0]) != 'V' || node_spec[1] != '(') {
             spdlog::warn("Invalid .NODESET node specification (expected V(node)): {}", node_spec);
             continue;
         }

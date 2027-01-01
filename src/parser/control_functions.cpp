@@ -6,12 +6,12 @@
 
 #include "control_results.hpp"
 
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <fmt/ranges.h>  // fmt::join
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <set>
 #include <stdexcept>
@@ -31,8 +31,8 @@ const std::set<std::string> kPredefined = {
     "v", "vm", "vdb", "vp", "vr", "vi", "i", "idb", "ip", "ir", "ii", "par"};
 
 bool is_name(const std::string& text) {
-    return !text.empty() && !std::isdigit(static_cast<unsigned char>(text.front())) &&
-           std::ranges::all_of(text, [](unsigned char c) { return std::isalnum(c) || c == '_'; });
+    return !text.empty() && !util::is_digit(text.front()) &&
+           std::ranges::all_of(text, [](char c) { return util::is_alnum(c) || c == '_'; });
 }
 
 }  // namespace

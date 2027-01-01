@@ -7,6 +7,7 @@
 #include "elements.hpp"
 #include "kirimaspice/circuit/behavioral_lines.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "semiconductors.hpp"
 
 #include <fmt/format.h>
@@ -14,7 +15,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <utility>
 
 namespace kirimaspice::parser {
@@ -64,7 +64,7 @@ std::size_t osdi_module_index(const std::vector<std::string>& tokens, std::size_
 
 ElementWords element_words(std::vector<std::string> tokens, const SimulationConfig& config, std::size_t line_number) {
     ElementWords words;
-    const char type = static_cast<char>(std::toupper(static_cast<unsigned char>(tokens[0][0])));
+    const char type = util::to_upper(tokens[0][0]);
     words.type = type;
     words.tokens = std::move(tokens);
     const auto add = [&](std::vector<std::size_t>& to, std::size_t first, std::size_t last) {

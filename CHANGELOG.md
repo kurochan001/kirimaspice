@@ -19,6 +19,8 @@
 - [#17](https://github.com/kurochan001/kirimaspice/issues/17) AC, noise, `.TF`, `.SENS`, `.DISTO` and pole-zero results now include how the base resistance of a bipolar transistor
   changes with the bias, when `RBM` differs from `RB`. The gain at low frequency is now the slope of the DC curve,
   and [differs from ngspice-47](KNOWN_ISSUES.md), which leaves this part out.
+- [#19](https://github.com/kurochan001/kirimaspice/issues/19) C++ programs that set a Turkish locale can now read netlists. Elements beginning with `i`, `.options`
+  and functions such as `MIN` in expressions were not recognized.
 
 ## v0.0.6 — 2026-12-31
 

@@ -4,13 +4,13 @@
 // src/parser/control_words.cpp
 #include "control_words.hpp"
 
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 #include "kirimaspice/util/units.hpp"
 
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <cctype>
 #include <charconv>
 #include <stdexcept>
 
@@ -18,8 +18,8 @@ namespace kirimaspice::parser {
 
 namespace {
 
-bool is_blank(char c) { return std::isspace(static_cast<unsigned char>(c)); }
-bool in_name(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; }
+bool is_blank(char c) { return util::is_space(c); }
+bool in_name(char c) { return util::is_alnum(c) || c == '_' || c == '.'; }
 
 /// The place of the bracket that closes the one at `open`, or npos
 std::size_t closing_bracket(std::string_view text, std::size_t open) {
@@ -53,8 +53,8 @@ std::optional<Real> number_of(const std::string& word) {
     const char* end = word.data() + word.size();
     const char* begin = word.data() + (word.starts_with('+') ? 1 : 0);
     const auto digits = std::from_chars(begin, end, value);
-    if (digits.ec != std::errc() || !std::all_of(digits.ptr, end, [](unsigned char c) { return std::isalpha(c); })) return std::nullopt;
-    if (std::isalpha(static_cast<unsigned char>(*(*begin == '-' ? begin + 1 : begin)))) return std::nullopt;  // inf and nan
+    if (digits.ec != std::errc() || !std::all_of(digits.ptr, end, [](char c) { return util::is_alpha(c); })) return std::nullopt;
+    if (util::is_alpha(*(*begin == '-' ? begin + 1 : begin))) return std::nullopt;  // inf and nan
     try {
         return util::parse_value_with_unit(word);
     } catch (const std::runtime_error&) {

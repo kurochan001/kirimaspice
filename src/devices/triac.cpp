@@ -4,6 +4,7 @@
 // src/devices/triac.cpp
 #include "kirimaspice/devices/triac.hpp"
 #include "kirimaspice/core/matrix_types.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include <spdlog/spdlog.h>
 #include <cmath>
 #include <algorithm>
@@ -39,7 +40,7 @@ TRIAC::TRIAC(DeviceId id, const std::string& name,
 
 std::optional<Real> TRIAC::get_parameter(const std::string& param_name) const {
     std::string param_lower = param_name;
-    std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), ::tolower);
+    std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), util::to_lower);
 
     if (param_lower == "vbo") return breakover_;
     if (param_lower == "igt") return igt_;
@@ -55,7 +56,7 @@ std::optional<Real> TRIAC::get_parameter(const std::string& param_name) const {
 
 bool TRIAC::set_parameter(const std::string& param_name, Real value) {
     std::string param_lower = param_name;
-    std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), ::tolower);
+    std::transform(param_lower.begin(), param_lower.end(), param_lower.begin(), util::to_lower);
 
     if (param_lower == "vbo") {
         if (value <= 0.0) {

@@ -9,14 +9,15 @@
 
 #pragma once
 
-#include <cctype>
+#include "kirimaspice/util/ascii.hpp"
+
 #include <string>
 
 namespace kirimaspice::output {
 
 inline std::string lower_case(std::string name) {
     for (char& c : name) {
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        c = util::to_lower(c);
     }
     return name;
 }
@@ -41,7 +42,7 @@ struct FileSignal {
 inline FileSignal branch_signal(const std::string& name) {
     const auto open = name.find('[');
     if (!name.starts_with('@') || open == std::string::npos) return {current_signal(name), "current", "A"};
-    switch (std::tolower(static_cast<unsigned char>(name[open + 1]))) {
+    switch (util::to_lower(name[open + 1])) {
         case 'v': return {voltage_signal(name), "voltage", "V"};
         case 'g': return {lower_case(name), "admittance", "S"};
         case 'c': return {lower_case(name), "capacitance", "F"};

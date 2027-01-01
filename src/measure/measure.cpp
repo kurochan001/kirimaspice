@@ -3,6 +3,7 @@
 
 // src/measure/measure.cpp
 #include "kirimaspice/measure/measure.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 
 #include <algorithm>
@@ -556,7 +557,7 @@ std::string MeasureEngine::determine_unit(const MeasureConfig& config) {
         return "";
     }
 
-    char first_char = std::tolower(config.signal[0]);
+    char first_char = util::to_lower(config.signal[0]);
     if (first_char == 'v') {
         if (config.is_db) {
             return "dB";

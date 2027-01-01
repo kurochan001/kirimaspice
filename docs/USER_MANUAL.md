@@ -96,6 +96,9 @@ rolling back. End each session when finished. The
 
 ![Begin leaves a committed point at time 0. Advance adds tentative points; commit makes the last one final and rollback returns to the committed point. A failed step stays until rollback, and drives are accepted only at the committed point.](figures/transient-session-states.svg)
 
+Both interfaces read a netlist alike in every locale that the host has set:
+the decimal point is a point, and the letters are those of ASCII.
+
 The [C interface reference](REFERENCE_MANUAL.md#c-interface) lists every
 function, the state in which it may be called and the status it returns.
 

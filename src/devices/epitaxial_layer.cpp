@@ -5,9 +5,9 @@
 
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "kirimaspice/util/ascii.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <stdexcept>
 
@@ -145,7 +145,7 @@ namespace {
 
 /// A parameter of the layer
 Real BJTParams::* layer_parameter(std::string name) {
-    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(name, name.begin(), util::to_lower);
     const auto parameter = bjt_parameter(name);
     return std::ranges::find(kQuasiSaturation, parameter) != kQuasiSaturation.end() ? parameter : nullptr;
 }

@@ -13,9 +13,9 @@
 #include "kirimaspice/devices/device.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <vector>
 #include <string>
 #include <cmath>
@@ -247,8 +247,7 @@ private:
                  {"tnom", &self->tnom_, true, false}}};
     }
     static std::string lower(std::string text) {
-        std::transform(text.begin(), text.end(), text.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        std::transform(text.begin(), text.end(), text.begin(), util::to_lower);
         return text;
     }
 

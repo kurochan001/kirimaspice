@@ -5,12 +5,12 @@
 #include "model_alterations.hpp"
 
 #include "kirimaspice/circuit/subcircuit.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <fmt/ranges.h>  // fmt::join
 
 #include <algorithm>
-#include <cctype>
 #include <set>
 #include <stdexcept>
 #include <string_view>
@@ -106,7 +106,7 @@ const circuit::SubcircuitDefinition* subcircuit_of(const std::string& path, cons
     return definition;
 }
 
-bool in_name(char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || c == '.'; }
+bool in_name(char c) { return util::is_alnum(c) || c == '_' || c == '.'; }
 
 /// An expression without the braces or quotes around all of it
 std::string without_braces(std::string text) {
@@ -151,7 +151,7 @@ ModelAssignments read_model_assignments(const std::string& given) {
             continue;
         }
         std::size_t end = k;
-        while (end > 0 && std::isspace(static_cast<unsigned char>(text[end - 1]))) --end;
+        while (end > 0 && util::is_space(text[end - 1])) --end;
         std::size_t begin = end;
         while (begin > 0 && in_name(text[begin - 1])) --begin;
         if (begin < end) names.emplace_back(begin, k);

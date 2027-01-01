@@ -6,10 +6,10 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include "kirimaspice/devices/device_evaluation_error.hpp"
+#include "kirimaspice/util/ascii.hpp"
 #include "temperature_text.hpp"
 #include <spdlog/spdlog.h>
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <limits>
 #include <map>
@@ -471,7 +471,7 @@ namespace {
 /// A parameter of the junction itself. The series resistances are elements of
 /// their own, and the size is that of the element's line.
 Real DiodeParams::*junction_parameter(std::string name) {
-    std::ranges::transform(name, name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    std::ranges::transform(name, name.begin(), util::to_lower);
     const auto parameter = DiodeParams::named(name);
     for (const auto other : {&DiodeParams::rs, &DiodeParams::rsw, &DiodeParams::trs1, &DiodeParams::trs2,
                              &DiodeParams::area, &DiodeParams::pj, &DiodeParams::tnom}) {
