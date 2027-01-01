@@ -11,6 +11,9 @@
   [Compare both builds](docs/DEVELOPMENT.md#compare-standards) on the same circuits. Device diagnostics retain six decimal places for temperatures in both modes.
 - [#11](https://github.com/kurochan001/kirimaspice/issues/11) Isolated the Git history scanner tests from the calling repository.
   A regression test checks that its history, index and working files remain unchanged even when variables such as `GIT_DIR` are set.
+- Long transients with many source corners no longer slow down with the square of their number.
+- A device that cannot be evaluated in a circuit of 10,000 or more devices now gives an error message instead of ending the program.
+- The C interface now reads netlists correctly when the host program uses a locale with a decimal comma.
 
 ## v0.0.6 — 2026-12-31
 
