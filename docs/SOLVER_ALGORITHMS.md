@@ -780,7 +780,8 @@ be the derivatives of the quadratic and cubic interpolants at the new endpoint
 using the actual accepted times. Use $(D_2+D_3)/2$. Both differentiate a
 quadratic exactly, and for equal steps their average gives the formula above.
 The constant-step stability result does not establish stability for arbitrary
-step ratios. The [regression tests](../tests/unit/test_transient_methods.cpp)
+step ratios: steps that keep growing by more than 1.9 make NDF2 unstable. The solver
+[changes the formula before that](TRANSIENT_ANALYSIS.md#integration-methods). The [regression tests](../tests/unit/test_transient_methods.cpp)
 check the derivative by divided differences on the accepted grid.
 
 [TR-BDF2 was developed as a one-step method for circuit and semiconductor device simulation](https://doi.org/10.1016/0168-9274(95)00115-8).

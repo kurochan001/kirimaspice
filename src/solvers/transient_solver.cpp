@@ -591,11 +591,8 @@ TransientSolver::solve_timestep_adaptive(DenseVector& solution,
             // Update history count for next timestep
             update_history_count();
             if (tran.adaptive_order) current_order_ = next_order(solution, current_dt);
-            // Variable-step BDF2 is zero-stable up to a ratio of steps of
-            // 1 + sqrt(2), BDF3 only up to about 1.6: above that ratio its
-            // free solutions grow from step to step
             if ((tran.adaptive_order ? method_of_order(current_order_) : tran.method) == IntegrationMethod::GEAR3) {
-                new_dt = std::min(new_dt, 1.5 * current_dt);
+                new_dt = std::min(new_dt, kLargestGrowthOfThreeSteps * current_dt);
             }
             charge_history_.push_back(std::move(charges));
             if (charge_history_.size() > 3) charge_history_.erase(charge_history_.begin());
@@ -1117,7 +1114,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         save_device_states();
 
         const IntegrationMethod method = tried_backwards ? IntegrationMethod::BACKWARD_EULER
-                                                        : startup_method(config_.transient.method);
+                                                        : fixed_step_method(dt_attempt);
 
         // Solve for this timestep, after a failure from the last point
         DenseVector next = from_last_point ? solution : start_of_iterations(dt_attempt);

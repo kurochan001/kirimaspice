@@ -29,6 +29,9 @@
   反復を[誤った場所から始めていた](docs/spec/FIXED_STEPS.ja.md)ためです。急変のない回路の結果は、ソルバーの許容誤差の範囲で変わりません。
 - 固定刻みの過渡解析で、5 刻み未満の上下を繰り返す波形があると、[警告](docs/USER_MANUAL.ja.md#the-fixed-step-of-時間-is-too-long-for-vノード-が出る)を
   出すようになりました。結果と終了コードは変わりません。
+- **固定刻みで `METHOD` に `gear2`、`gear3`、`ndf2` を指定したとき、縮めた刻みから元の刻みへ戻る歩で電圧が行き過ぎなくなりました。**
+  電源 5 V のコンパレーターが、急変の後に −513 V になることがありました。その歩だけ
+  [別の公式](docs/TRANSIENT_ANALYSIS.ja.md#積分法)で解きます。既定の `trap` の結果と、計算点の時刻は変わりません。
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.ja.md#解析) がファイル入力と
   `--stdin` の両方で、`.PSS` の種類（`pss`）、元の行と位置を `analyses` に返すようになりました。
 - テストのビルドには Python 3.12 以上が必要になりました。テストを省くには `-DBUILD_TESTS=OFF` を指定します。

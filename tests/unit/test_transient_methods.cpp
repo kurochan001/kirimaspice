@@ -561,6 +561,51 @@ TEST(TransientMethods, StepsGrowWithinTheZeroStabilityOfTheFormula) {
     }
 }
 
+// A discharge through a resistor goes on falling whatever the steps are. With
+// fixed steps the whole one may follow one that a host or a corner has cut short
+TEST(TransientMethods, WholeStepAfterAShortOneDoesNotOvershoot) {
+    for (const std::string method : {"trap", "be", "gear2", "gear3", "ndf2", "tr_bdf2"}) {
+        for (const Real tau : {1e-5, 1e-6, 1e-7, 1e-8}) {
+            for (const int cuts : {1, 2, 3, 5}) {
+                SCOPED_TRACE(fmt::format("{} tau={} cuts={}", method, tau, cuts));
+                TransientSession session(parse("method=" + method, "1u 20u UIC",
+                                               fmt::format("discharge\nR1 out 0 1\nC1 out 0 {}\n.ic v(out)=1\n", tau)));
+                const auto voltage = [&] { return session.point().node_voltages.front(); };
+                for (int cut = 1; cut <= cuts; ++cut) {
+                    ASSERT_EQ(session.advance(cut * 1e-9), ConvergenceStatus::SUCCESS);
+                }
+                const Real before = voltage();
+                EXPECT_NEAR(before, std::exp(-cuts * 1e-9 / tau), 0.06);
+                // The trapezoidal rule alternates here, by as much as the last value
+                while (session.point().time < session.stop_time()) {
+                    ASSERT_EQ(session.advance(session.stop_time()), ConvergenceStatus::SUCCESS);
+                    EXPECT_LE(std::abs(voltage()), 1.0001 * before) << session.point().time;
+                    if (method != "trap") EXPECT_GE(voltage(), -0.25 * before) << session.point().time;
+                }
+            }
+        }
+    }
+}
+
+// TSTART off the grid adds a short step. The step behind it keeps the second order
+TEST(TransientMethods, ShortStepOnASmoothWaveformKeepsTheAccuracy) {
+    const auto error = [](const std::string& method, const std::string& start) {
+        const auto [result, out] = run("method=" + method, "10u 1m " + start + " UIC",
+                                       "discharge\nR1 out 0 1k\nC1 out 0 1u\n.ic v(out)=1\n");
+        Real largest = 0.0;
+        for (const auto& point : result.timepoints) {
+            if (point.time < 209e-6) continue;
+            largest = std::max(largest, std::abs(point.node_voltages[out] - std::exp(-point.time / 1e-3)));
+        }
+        return largest;
+    };
+    for (const std::string method : {"gear2", "gear3", "ndf2"}) {
+        for (const std::string start : {"200.1u", "205u", "209u"}) {
+            EXPECT_LT(error(method, start), 1.05 * error(method, "0")) << method << " " << start;
+        }
+    }
+}
+
 // The rounding of the time adds up over many steps. After 260 000 of them a step
 // of 1e-6 of the others brought the time back to its grid, and the current of a
 // capacitor in such a step is the rounding of its voltage over next to no time.

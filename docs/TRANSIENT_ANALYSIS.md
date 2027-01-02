@@ -404,6 +404,14 @@ or further breakpoints. A source breakpoint resets the history. Crossing
 | NDF2 | BE | BE | BDF2 | BDF2 | NDF2 |
 | TR-BDF2 | BE | SDIRK2 | TR-BDF2 | TR-BDF2 | TR-BDF2 |
 
+**A whole step after a shortened one** is too much for a multistep formula. BDF2 stays stable while
+each step is at most 2.4 times as long as the last one, NDF2 up to 1.9 and BDF3 up to 1.6 times. Adaptive steps grow
+by no more than 2, with BDF3 by no more than 1.5. Fixed steps return to their grid at once, so there
+the formula changes for a step or two (`TransientSolver::fixed_step_method`):
+
+- A step more than twice as long as the last one takes TR-BDF2, which needs no earlier step.
+- BDF3 and NDF2 become BDF2 while one of the last two steps grew by more than 1.5.
+
 BE is dissipative and can suppress real ringing. Trapezoidal integration
 has less numerical damping but can produce alternating numerical ringing
 around fast changes. BDF methods provide a different damping/accuracy

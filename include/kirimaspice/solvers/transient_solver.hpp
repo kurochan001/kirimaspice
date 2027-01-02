@@ -295,6 +295,17 @@ private:
     /// Choose a formula whose history is available at this accepted point.
     IntegrationMethod startup_method(IntegrationMethod requested) const;
 
+    /// How much longer than the last one a step may be: variable-step BDF2 is
+    /// zero-stable up to a ratio of 1 + sqrt(2), NDF2 up to about 1.9 and BDF3
+    /// up to about 1.6. Above it the free solutions grow from step to step
+    static constexpr Real kLargestGrowth = 2.0;
+    static constexpr Real kLargestGrowthOfThreeSteps = 1.5;
+    /// The formula of a fixed step dt. Adaptive steps grow within the limits;
+    /// fixed ones return at once to the whole step after a shortened one. A step
+    /// that grows too much for a multistep formula takes one that needs no
+    /// earlier step
+    IntegrationMethod fixed_step_method(Real dt) const;
+
     /// Perform one Newton-Raphson step at given timepoint
     ConvergenceStatus solve_timestep(DenseVector& solution, Real timestep,
                                     std::uint32_t& iterations,

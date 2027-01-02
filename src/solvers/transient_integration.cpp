@@ -89,6 +89,22 @@ IntegrationMethod TransientSolver::startup_method(IntegrationMethod requested) c
     return requested;
 }
 
+IntegrationMethod TransientSolver::fixed_step_method(Real dt) const {
+    const IntegrationMethod method = startup_method(config_.transient.method);
+    const bool three_steps = method == IntegrationMethod::GEAR3 || method == IntegrationMethod::NDF2;
+    if (!three_steps && method != IntegrationMethod::GEAR2) return method;
+
+    // The rounding of the times must not decide about a step twice as long
+    const auto grows = [](Real step, Real before, Real limit) { return step > (1.0 + 1e-6) * limit * before; };
+    const Real last = timestep_history_.back();
+    if (grows(dt, last, kLargestGrowth)) return IntegrationMethod::TR_BDF2;
+    if (three_steps && (grows(dt, last, kLargestGrowthOfThreeSteps) ||
+                        grows(last, timestep_history_[timestep_history_.size() - 2], kLargestGrowthOfThreeSteps))) {
+        return IntegrationMethod::GEAR2;
+    }
+    return method;
+}
+
 ConvergenceStatus TransientSolver::solve_timestep(DenseVector& solution,
                                                   Real timestep,
                                                   std::uint32_t& iterations,
@@ -493,7 +509,7 @@ std::pair<Real, bool> TransientSolver::adjust_timestep(Real current_dt,
 
     // At most twice as long, as in SPICE, and at least half as long: the
     // estimate comes from intervals of about the present length
-    multiplier = std::clamp(multiplier, 0.5, 2.0);
+    multiplier = std::clamp(multiplier, 0.5, kLargestGrowth);
 
     Real new_dt = current_dt * multiplier;
 

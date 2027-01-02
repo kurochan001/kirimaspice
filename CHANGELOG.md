@@ -31,6 +31,9 @@
   give the same results within the tolerance of the solver.
 - A transient with fixed steps now [warns of waveforms](docs/USER_MANUAL.md#the-fixed-step-of-time-is-too-long-for-vnode)
   that swing up and down in fewer than five steps each. The results and the exit code stay the same.
+- **With fixed steps and `METHOD=gear2`, `gear3` or `ndf2`, voltages no longer overshoot where a whole step follows a much shorter one.**
+  A comparator with a supply of 5 V could reach −513 V behind a jump. That one step now takes
+  [another formula](docs/TRANSIENT_ANALYSIS.md#integration-methods). The default `trap` and the times of the points are unchanged.
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.md#analyses) now reports `.PSS`
   in `analyses` with kind `pss`, the original text and its location for both file input and `--stdin`.
 - Building the tests now requires Python 3.12 or later. Use `-DBUILD_TESTS=OFF` to omit them.

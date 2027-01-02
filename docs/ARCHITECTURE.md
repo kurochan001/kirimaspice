@@ -640,8 +640,10 @@ steps in time.
   a step ends it there in the same way (`retry_at_switching`). BE starts the run (two BE steps for BDF2).
   BDF3 and NDF2 take two BDF2 steps after BE. TR-BDF2 uses SDIRK2 for the
   step after an event. A step that fails is tried again with
-  backward Euler, then with the step halved, up to 15 times. There is no
-  control by the truncation error.
+  backward Euler, then with the step halved, up to 15 times. The whole step
+  behind a halved one grows too much for a multistep formula, and
+  `fixed_step_method` gives it another one. There is no control by the
+  truncation error.
 
   ```mermaid
   flowchart LR
