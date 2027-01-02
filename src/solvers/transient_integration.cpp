@@ -298,6 +298,7 @@ bool TransientSolver::check_convergence(const DenseVector& x_new, const DenseVec
         conv_config.abstol = tran_config.abstol;
         conv_config.reltol = tran_config.reltol;
         conv_config.vntol = tran_config.vntol;
+        conv_config.own_branches = circuit_.num_own_branches();
         conv_config.check_residual = false;
         if (ConvergenceChecker(mna_.num_nodes).check(x_new, x_old, conv_config, nullptr)) return true;
     }
@@ -305,7 +306,7 @@ bool TransientSolver::check_convergence(const DenseVector& x_new, const DenseVec
     // The next step, from the currents at x_new and the factors at hand (the
     // simplified Newton step): it is the distance to the solution
     if (!lin_solver_->solve(residual.sums(), next_step_)) return false;
-    for (std::size_t i = 0; i < next_step_.size(); ++i) {
+    for (std::size_t i = 0; i + circuit_.num_own_branches() < next_step_.size(); ++i) {
         const Real tolerance = tran_config.reltol * std::abs(x_new[i]) +
                                (i < mna_.num_nodes ? tran_config.vntol : tran_config.abstol);
         if (!(std::abs(next_step_[i]) <= kNextStep * tolerance)) return false;

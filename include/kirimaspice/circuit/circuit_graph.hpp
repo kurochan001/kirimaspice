@@ -1236,6 +1236,9 @@ public:
         return static_cast<std::uint32_t>(voltage_sources_.size()) + own_branches_;
     }
 
+    /// How many of them are those that number_branches gave: the last ones
+    std::uint32_t num_own_branches() const { return own_branches_; }
+
     /// Get circuit title (first line of netlist)
     const std::string& title() const { return title_; }
 

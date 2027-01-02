@@ -157,6 +157,22 @@ TEST(ZeroAndNegativeValues, ZeroInSeriesOrParallelChangesNoAnalysis) {
     }
 }
 
+// The current around a loop of such resistors is the rounding of their voltages
+// over the resistance. It must not keep Newton's method from its end, which
+// would halve steps and so change the waveform by millivolts
+TEST(ZeroAndNegativeValues, CurrentAroundALoopDoesNotHoldTheIterations) {
+    const auto circuit = [](const std::string& link, const std::string& end) {
+        return ".options reltol=1e-6 vntol=1e-9 abstol=1e-13\n.model dm d(is=1e-14 cjo=1p rs=1)\nV1 a 0 DC 2 SIN(2 1 1meg)\n"
+               "R1 a b 50\nR2 b c 90\nL1 c 0 7u\nR3 c d 20k\nR4 d e 4k\nR5 e f 40k\nR6 f b 40\nR7 b g 6k\nD1 h e dm\n"
+               "C1 h e 4p\n" + link + "R8 g " + end + " 40k\n";
+    };
+    const auto expected = values_of({"v(c)", "v(e)", "v(f)"}, "tran 10n 1u", circuit("", "f"));
+    for (const std::string link : {"R90 f i 1e-10\nR91 f i 0\n", "R90 f i -1e-10\nR91 f i 0\n", "R90 f i 0\nR91 f i 0\n",
+                                   "R90 f i 0\nL91 f i 0\nR92 f i 1e-11\n"}) {
+        expect_same(values_of({"v(c)", "v(e)", "v(f)"}, "tran 10n 1u", circuit(link, "i")), expected, link);
+    }
+}
+
 TEST(ZeroAndNegativeValues, PeriodicSteadyState) {
     const auto steady = [](const std::string& netlist) {
         auto input = parser::NetlistParser().parse_string("t\n" + netlist + ".end\n");

@@ -302,6 +302,7 @@ bool DCSolver::check_convergence(const DenseVector& x_new, const DenseVector& x_
     conv_config.abstol = dc_config.abstol;
     conv_config.reltol = dc_config.reltol;
     conv_config.vntol = dc_config.vntol;
+    conv_config.own_branches = circuit_.num_own_branches();
     ConvergenceChecker checker(mna_.num_nodes);
     if (!checker.check_step_dc(x_new, x_old, conv_config)) {
         return false;

@@ -69,6 +69,12 @@ struct ConvergenceConfig {
     Real reltol = 1e-3;     ///< Relative tolerance
     Real vntol = 1e-6;      ///< Voltage node tolerance
 
+    /// So many unknowns at the end are not checked: the currents of elements
+    /// with a branch of their own (CircuitGraph::num_own_branches). As with any
+    /// other resistor, Kirchhoff's current law checks them. Around a loop of
+    /// shorts their rounding is far above ABSTOL.
+    std::uint32_t own_branches = 0;
+
     /// If true, also check residual (f = Gx - b). Used by DC solver.
     bool check_residual = true;
 

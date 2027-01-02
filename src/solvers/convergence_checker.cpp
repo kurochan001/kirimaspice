@@ -274,7 +274,7 @@ bool ConvergenceChecker::check_residual_convergence(const DenseVector& f_new,
 bool ConvergenceChecker::check_solution_change_dc(const DenseVector& x_new,
                                                   const DenseVector& x_old,
                                                   const ConvergenceConfig& config) const {
-    for (std::size_t i = 0; i < x_new.size(); ++i) {
+    for (std::size_t i = 0; i + config.own_branches < x_new.size(); ++i) {
         const bool node = i < num_nodes_;
         const Real absolute = node ? config.vntol : config.abstol;
         const Real change = std::abs(x_new[i] - x_old[i]);
@@ -302,7 +302,7 @@ bool ConvergenceChecker::check_solution_change_transient(const DenseVector& x_ne
     }
 
     // Check current convergence (branch currents)
-    for (std::size_t i = num_nodes_; i < x_new.size(); ++i) {
+    for (std::size_t i = num_nodes_; i + config.own_branches < x_new.size(); ++i) {
         Real delta = std::abs(x_new[i] - x_old[i]);
         Real tol = config.reltol * std::max(std::abs(x_new[i]), std::abs(x_old[i])) + config.abstol;
 
