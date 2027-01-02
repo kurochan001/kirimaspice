@@ -10,6 +10,7 @@
 #include "kirimaspice/solvers/dc_solver.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 #include <cmath>
+#include <ctime>
 
 using namespace kirimaspice;
 
@@ -567,4 +568,23 @@ TEST(TLineDevice, EveryMethodDelaysByTd) {
             }
         }
     }
+}
+
+// A step costs the same however much of the waves is still in the line: the
+// state that a rejected step returns to is not a copy of them (WaveHistory).
+// The same 1 ps steps with 100 and with 10,000 of them in the line.
+TEST(TLineDevice, AStepCostsTheSameWithALongDelay) {
+    const auto seconds = [](const std::string& delay) {
+        parser::NetlistParser parser;
+        auto parsed = parser.parse_string("t\nV1 in 0 PULSE(0 1 0 50p 50p 5n 10n)\nR1 in a 50\nT1 a 0 b 0 Z0=50 TD=" +
+                                          delay + "\nR2 b 0 60\n.end\n");
+        solvers::TransientSolver solver(*parsed.circuit, parsed.config);
+        const auto start = std::clock();
+        const auto result = solver.solve(0.0, 100e-9, 1e-12);
+        EXPECT_EQ(result.status, ConvergenceStatus::SUCCESS);
+        EXPECT_GE(result.timepoints.size(), 100000u);
+        return static_cast<double>(std::clock() - start) / CLOCKS_PER_SEC;
+    };
+    const double brief = seconds("100p");
+    EXPECT_LT(seconds("10n"), 5.0 * brief + 0.5) << brief;
 }

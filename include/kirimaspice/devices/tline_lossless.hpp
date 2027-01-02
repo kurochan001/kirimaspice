@@ -4,7 +4,8 @@
 // include/kirimaspice/devices/tline_lossless.hpp
 #pragma once
 #include "kirimaspice/devices/device.hpp"
-#include <deque>
+#include "kirimaspice/devices/wave_history.hpp"
+#include <array>
 
 namespace kirimaspice::devices {
 
@@ -28,16 +29,13 @@ namespace kirimaspice::devices {
 ///   Port A: Conductance G0 to ground + history current source
 ///   Port B: Conductance G0 to ground + history current source
 ///
-/// History buffer: Stores (time, V_A, V_B, I_A, I_B) for delayed signal retrieval
+/// History: the waves G0*V + I that went into the two ports (WaveHistory)
 class TLineLossless : public Device {
 public:
     /// The delay TD: the step is no longer than it (Device::max_time_step)
     Real max_time_step() const override { return td_; }
     std::vector<WaveCorner> sent_corners() const override {
-        return {wave_corner(history_.size(), td_, [this](std::size_t k) {
-            const HistoryPoint& p = history_[history_.size() - 1 - k];
-            return std::pair{p.time, std::array{p.v_a + z0_ * p.i_a, p.v_b + z0_ * p.i_b}};
-        })};
+        return {waves_.corner(td_, z0_)};
     }
 
     TLineLossless(DeviceId id, const std::string& name,
@@ -73,7 +71,7 @@ public:
     // State management
     Checkpoint checkpoint() override {
         // The next trial saves its own rejection history before stamping.
-        return checkpoint_fields(history_, current_time_, last_timestep_,
+        return checkpoint_fields(waves_, current_time_, last_timestep_,
                                  last_stamp_was_first_stage_, last_stamp_was_dc_);
     }
 
@@ -106,30 +104,12 @@ public:
     static constexpr Real kDcCoupling = 1e6;
 
 private:
-    /// History point: (time, V_A, V_B, I_A, I_B)
-    struct HistoryPoint {
-        Real time;
-        Real v_a;  // V_A = V(ap) - V(an)
-        Real v_b;  // V_B = V(bp) - V(bn)
-        Real i_a;  // Current flowing into port A
-        Real i_b;  // Current flowing into port B
-    };
+    /// The line has carried these waves for all time up to now
+    void start(const std::array<Real, 2>& waves);
 
-    /// Get delayed signals at time (current_time - td) using linear interpolation
-    /// @param current_time Current simulation time
-    /// @param[out] v_a_delayed Delayed voltage V_A(t-TD)
-    /// @param[out] v_b_delayed Delayed voltage V_B(t-TD)
-    /// @param[out] i_a_delayed Delayed current I_A(t-TD)
-    /// @param[out] i_b_delayed Delayed current I_B(t-TD)
-    void get_delayed_signals(Real current_time,
-                            Real& v_a_delayed, Real& v_b_delayed,
-                            Real& i_a_delayed, Real& i_b_delayed) const;
-
-    /// The history current of one port: the wave that left the other port TD
-    /// earlier, G0*V(t-TD) + I(t-TD) of that port (method of characteristics).
-    Real incident_current(Real v_other_delayed, Real i_other_delayed) const {
-        return g0_ * v_other_delayed + i_other_delayed;
-    }
+    /// The history currents of the ports A and B at a time: the wave that left
+    /// the other port TD earlier, G0*V(t-TD) + I(t-TD) of that port
+    std::array<Real, 2> incident_currents(Real time) const;
 
     std::vector<NodeId> nodes_;  // [ap, an, bp, bn]
     Real z0_;   // Characteristic impedance [Ω]
@@ -140,9 +120,7 @@ private:
     BranchId branch_id_port_a_;  // Branch ID for port A current
     BranchId branch_id_port_b_;  // Branch ID for port B current
 
-    // History buffer: Stores recent signal values for delay interpolation
-    // Circular buffer: Old entries removed when time > current_time - 2*td
-    mutable std::deque<HistoryPoint> history_;
+    WaveHistory<2> waves_;  // G0*V + I [A] into the ports A and B
 
     // Current time (updated in accept_solution)
     mutable Real current_time_ = 0.0;
@@ -153,7 +131,6 @@ private:
     mutable bool last_stamp_was_first_stage_ = false;
 
     // Saved state (for timestep rejection)
-    std::deque<HistoryPoint> history_saved_;
     Real current_time_saved_ = 0.0;
 };
 

@@ -3,7 +3,6 @@
 
 // src/devices/tline_lossless.cpp
 #include "kirimaspice/devices/tline_lossless.hpp"
-#include <algorithm>
 #include <cmath>
 
 namespace kirimaspice::devices {
@@ -16,14 +15,12 @@ TLineLossless::TLineLossless(DeviceId id, const std::string& name,
       z0_(z0), td_(td), g0_(1.0 / z0),
       branch_id_port_a_(INVALID_BRANCH),
       branch_id_port_b_(INVALID_BRANCH) {
-    // Initialize history buffer with zero values
-    HistoryPoint initial;
-    initial.time = 0.0;
-    initial.v_a = 0.0;
-    initial.v_b = 0.0;
-    initial.i_a = 0.0;
-    initial.i_b = 0.0;
-    history_.push_back(initial);
+    start({});
+}
+
+void TLineLossless::start(const std::array<Real, 2>& waves) {
+    waves_.start({current_time_, waves});
+    current_time_saved_ = current_time_;
 }
 
 void TLineLossless::stamp_dc_linear(MNASystem& mna,
@@ -71,19 +68,14 @@ void TLineLossless::stamp_transient(MNASystem& mna,
     last_stamp_was_first_stage_ = method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef != nullptr &&
                                   tr_bdf2_coef->stage == 1;
 
-    // Get delayed signals: V_A((t+dt)-TD), V_B((t+dt)-TD), I_A((t+dt)-TD), I_B((t+dt)-TD)
-    // stamp_transient builds equations for the NEXT time point (t+dt)
-    Real next_time = current_time_ + timestep;
-    Real v_a_delayed, v_b_delayed, i_a_delayed, i_b_delayed;
-    get_delayed_signals(next_time, v_a_delayed, v_b_delayed, i_a_delayed, i_b_delayed);
-
-
     // Method of characteristics (Branin): with I_A and I_B the currents into
     // the line at its ports, the wave arriving at one port is the one that
     // left the other port TD earlier:
     //   I_A(t) = G0*V_A(t) - [G0*V_B(t-TD) + I_B(t-TD)]
     //   I_B(t) = G0*V_B(t) - [G0*V_A(t-TD) + I_A(t-TD)]
     // Each port is a conductance G0 in parallel with that history source.
+    // The stamps are those of the next time point, t + timestep.
+    const auto [i_a_hist, i_b_hist] = incident_currents(current_time_ + timestep);
 
     const NodeId ap = nodes_[0];
     const NodeId an = nodes_[1];
@@ -125,7 +117,6 @@ void TLineLossless::stamp_transient(MNASystem& mna,
     }
 
     // Port A history source: the wave arriving from port B
-    Real i_a_hist = incident_current(v_b_delayed, i_b_delayed);
     if (ap_idx >= 0) {
         mna.b[ap_idx] += i_a_hist;
     }
@@ -134,7 +125,6 @@ void TLineLossless::stamp_transient(MNASystem& mna,
     }
 
     // Port B history source: the wave arriving from port A
-    Real i_b_hist = incident_current(v_a_delayed, i_a_delayed);
     if (bp_idx >= 0) {
         mna.b[bp_idx] += i_b_hist;
     }
@@ -215,27 +205,20 @@ void TLineLossless::stamp_ac(ComplexMNASystem& sys,
 }
 
 void TLineLossless::save_state() {
-    history_saved_ = history_;
+    waves_.save();
     current_time_saved_ = current_time_;
 }
 
 void TLineLossless::restore_state() {
-    history_ = history_saved_;
+    waves_.restore();
     current_time_ = current_time_saved_;
 }
 
 void TLineLossless::reset_state() {
-    history_.clear();
-    HistoryPoint initial;
-    initial.time = 0.0;
-    initial.v_a = 0.0;
-    initial.v_b = 0.0;
-    initial.i_a = 0.0;
-    initial.i_b = 0.0;
-    history_.push_back(initial);
     current_time_ = 0.0;
     last_stamp_was_dc_ = false;
     last_stamp_was_first_stage_ = false;
+    start({});
 }
 
 void TLineLossless::accept_solution(const DenseVector& node_voltages) {
@@ -270,94 +253,21 @@ void TLineLossless::accept_solution(const DenseVector& node_voltages) {
     // for all t <= 0, so its history is that one point (see stamp_dc_linear)
     if (last_stamp_was_dc_) {
         last_stamp_was_dc_ = false;
-        const Real i_a_dc = kDcCoupling * (v_a - v_b);
-        history_.clear();
-        history_.push_back(HistoryPoint{current_time_, v_a, v_b, i_a_dc, -i_a_dc});
+        const Real i_a = kDcCoupling * (v_a - v_b);
+        start({g0_ * v_a + i_a, g0_ * v_b - i_a});
         return;
     }
 
-    // Port currents from the characteristic equations (see stamp_transient)
-    Real v_a_delayed, v_b_delayed, i_a_delayed, i_b_delayed;
-    get_delayed_signals(current_time_, v_a_delayed, v_b_delayed, i_a_delayed, i_b_delayed);
-
-    Real i_a = g0_ * v_a - incident_current(v_b_delayed, i_b_delayed);
-    Real i_b = g0_ * v_b - incident_current(v_a_delayed, i_a_delayed);
-
-    // Add new history point
-    HistoryPoint new_point;
-    new_point.time = current_time_;
-    new_point.v_a = v_a;
-    new_point.v_b = v_b;
-    new_point.i_a = i_a;
-    new_point.i_b = i_b;
-    history_.push_back(new_point);
-
-    // Remove old history points (keep only last 2*td window)
-    const Real min_time = current_time_ - 2.0 * td_;
-    while (history_.size() > 2 && history_.front().time < min_time) {
-        history_.pop_front();
-    }
+    // With the port's current G0*V - history current (see stamp_transient),
+    // the wave G0*V + I that leaves it is
+    const auto [from_b, from_a] = incident_currents(current_time_);
+    waves_.add({current_time_, {2.0 * g0_ * v_a - from_b, 2.0 * g0_ * v_b - from_a}});
+    waves_.pass(current_time_ - td_);
 }
 
-void TLineLossless::get_delayed_signals(Real current_time,
-                                       Real& v_a_delayed, Real& v_b_delayed,
-                                       Real& i_a_delayed, Real& i_b_delayed) const {
-    const Real target_time = current_time - td_;
-
-    // If history is empty, use zero
-    if (history_.empty()) {
-        v_a_delayed = 0.0;
-        v_b_delayed = 0.0;
-        i_a_delayed = 0.0;
-        i_b_delayed = 0.0;
-        return;
-    }
-
-    // If target time is before first point, use first point (initial condition)
-    // This handles the case where t < TD (before signal has propagated)
-    if (target_time <= history_.front().time) {
-        v_a_delayed = history_.front().v_a;
-        v_b_delayed = history_.front().v_b;
-        i_a_delayed = history_.front().i_a;
-        i_b_delayed = history_.front().i_b;
-        return;
-    }
-
-    // If target time is after last point, use last point (extrapolation)
-    if (target_time >= history_.back().time) {
-        v_a_delayed = history_.back().v_a;
-        v_b_delayed = history_.back().v_b;
-        i_a_delayed = history_.back().i_a;
-        i_b_delayed = history_.back().i_b;
-        return;
-    }
-
-    // Find bracketing points for linear interpolation
-    // Find first point with time >= target_time
-    auto it = std::lower_bound(history_.begin(), history_.end(), target_time,
-                               [](const HistoryPoint& p, Real t) { return p.time < t; });
-
-    // it points to first point with time >= target_time
-    // it-1 points to last point with time < target_time
-    const HistoryPoint& p1 = *(it - 1);
-    const HistoryPoint& p2 = *it;
-
-    // Linear interpolation
-    const Real dt = p2.time - p1.time;
-    if (dt < 1e-20) {
-        // Points are too close, use p1
-        v_a_delayed = p1.v_a;
-        v_b_delayed = p1.v_b;
-        i_a_delayed = p1.i_a;
-        i_b_delayed = p1.i_b;
-        return;
-    }
-
-    const Real alpha = (target_time - p1.time) / dt;
-    v_a_delayed = p1.v_a + alpha * (p2.v_a - p1.v_a);
-    v_b_delayed = p1.v_b + alpha * (p2.v_b - p1.v_b);
-    i_a_delayed = p1.i_a + alpha * (p2.i_a - p1.i_a);
-    i_b_delayed = p1.i_b + alpha * (p2.i_b - p1.i_b);
+std::array<Real, 2> TLineLossless::incident_currents(Real time) const {
+    const auto sent = waves_.at(time - td_).port;
+    return {sent[1], sent[0]};
 }
 
 } // namespace kirimaspice::devices
