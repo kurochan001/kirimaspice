@@ -298,9 +298,7 @@ std::vector<Real> NoiseSolver::generate_frequency_points() const {
 }
 
 std::uint32_t NoiseSolver::count_branch_devices() const {
-    // One branch current variable per device to which CircuitGraph gave a
-    // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources.
-    return static_cast<std::uint32_t>(circuit_.get_voltage_sources().size());
+    return circuit_.number_branches();
 }
 
 ComplexDenseVector NoiseSolver::solve_adjoint_system(const ComplexSparseMatrix& Y,

@@ -10,8 +10,10 @@
 namespace kirimaspice::devices {
 
 /// Resistor: Linear 2-terminal device
-/// V = I * R
-/// MNA: G * V = I (G = 1/R = conductance)
+/// V = I * R, also of 0 ohms and of a negative resistance
+/// MNA: G * V = I (G = 1/R = conductance), and V - R * I = 0 with its current
+/// as an unknown where R is so small that G would take the digits of the other
+/// conductances at its nodes: 1e12 S has no digit left for 1e-4 S
 class Resistor : public Device {
 public:
     Resistor(DeviceId id, const std::string& name,
@@ -51,6 +53,7 @@ public:
     bool rhs_rows_covered_by_matrix() const override { return true; }
     bool is_linear() const override { return true; }
     bool is_static() const override { return true; }
+    bool needs_own_branch() const override;
     bool is_dynamic() const override { return false; }
 
     // Accessors
@@ -85,13 +88,15 @@ public:
 
 private:
     void apply_temperature();
+    template<class System, class Matrix>
+    void stamp(System& system, Matrix& matrix, Real resistance, Real conductance) const;
 
     std::vector<NodeId> nodes_;  // [np, nn]
     Real resistance_;   // Resistance (Ω) of all copies at the device's temperature
     Real conductance_;  // Conductance (S) = 1/R
     Real nominal_resistance_;    // Resistance (Ω) of one copy at TNOM
     std::optional<Real> nominal_ac_resistance_;  // AC= (Ω), as nominal_resistance_
-    Real ac_conductance_;                        // Conductance (S) at frequencies above 0
+    Real ac_resistance_;                         // Resistance (Ω) at frequencies above 0
     ValueScaling scaling_;
     Real kf_ = 0.0, af_ = 1.0, ef_ = 1.0;
     bool noisy_ = true;

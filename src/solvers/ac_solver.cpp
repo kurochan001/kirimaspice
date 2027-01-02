@@ -29,6 +29,7 @@ ACSolver::ACSolver(const circuit::CircuitGraph& circuit,
     , total_frequency_points_(0)
     , total_linear_solves_(0) {
 
+    circuit_.number_branches();
     spdlog::info("ACSolver created for circuit with {} devices", circuit_.get_devices().size());
 }
 
@@ -188,7 +189,7 @@ bool ACSolver::linearize_at_operating_point() {
         // A linear circuit is its own small signal at any bias: a filter with
         // a node between two capacitors has no operating point and needs none
         spdlog::warn("The operating point has no solution; the circuit is linear, and its small signal needs none");
-        dc_solution_.assign(circuit_.num_nodes() - 1 + circuit_.get_voltage_sources().size(), 0.0);
+        dc_solution_.assign(circuit_.num_unknowns(), 0.0);
     }
     linearize_devices();
     return true;
@@ -316,8 +317,9 @@ ComplexDenseVector ACSolver::solve_at_frequency(Real omega,
     std::uint32_t num_branches = 0;
 
     // One branch current variable per device to which CircuitGraph gave a
-    // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources.
-    num_branches = static_cast<std::uint32_t>(circuit_.get_voltage_sources().size());
+    // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources, and
+    // elements that need their own.
+    num_branches = circuit_.num_branches();
 
     // Check circuit size before allocation
     if (num_nodes > core::MAX_CIRCUIT_NODES) {

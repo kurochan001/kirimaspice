@@ -16,6 +16,9 @@
 - **A transistor on the common limit of two [cards for its size](docs/REFERENCE_MANUAL.md#binning-of-bsim3-and-bsim4-cards) may take the other one now:**
   the last one of the netlist, as in ngspice-47, and no longer the one whose range begins there. The same holds up to 1 nm beside a limit.
   Cards in ascending order of their sizes give the same results as before, except up to 1 nm below a limit.
+- [Resistors, capacitors and inductors](docs/REFERENCE_MANUAL.md#resistors-capacitors-and-inductors) may be 0 or negative, and `K` may be −1 to 1.
+  A resistor of 0 Ω is a short, and those below 1 mΩ take no digits from the voltages around them any more.
+  All of these stopped the program with an error.
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.md#analyses) now reports `.PSS`
   in `analyses` with kind `pss`, the original text and its location for both file input and `--stdin`.
 - Building the tests now requires Python 3.12 or later. Use `-DBUILD_TESTS=OFF` to omit them.

@@ -276,6 +276,14 @@ public:
     virtual void set_parallel_copies(Real copies) { copies_ = copies; }
     Real parallel_copies() const { return copies_; }
 
+    /// Whether the element needs its current among the unknowns, as a source
+    /// has it: a resistance near 0 as a conductance would leave no digits for
+    /// the others at its nodes. CircuitGraph::number_branches then gives it one,
+    /// which it keeps.
+    virtual bool needs_own_branch() const { return false; }
+    std::optional<std::uint32_t> own_branch() const { return own_branch_; }
+    void set_own_branch(std::uint32_t index) { own_branch_ = index; }
+
     /// Is device linear? (R, C, L, independent sources are true). The stamps of
     /// a linear device do not depend on the solution that they are given, and
     /// the matrix entries of its transient stamp only on the step's length and
@@ -371,7 +379,13 @@ protected:
     DeviceType type_;
     std::uint32_t extra_node_base_ = 0;
 
+    /// The row, and the column, of the current of its own: those of these
+    /// elements are the last, counted from the end
+    template<class System>
+    int own_row(const System& system) const { return static_cast<int>(system.size() - 1 - own_branch_.value()); }
+
 private:
+    std::optional<std::uint32_t> own_branch_;
     Real circuit_temperature_ = 300.15;
     std::optional<Real> own_temperature_;
     Real temperature_difference_ = 0.0;

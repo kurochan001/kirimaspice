@@ -222,6 +222,7 @@ private:
         Real above;                     ///< every value must be larger
     };
     std::optional<SweptQuantity> swept_quantity(const std::string& name);
+    void size_for(const SweptQuantity& quantity, const std::vector<Real>& values);
 
     bool use_initial_guess_override_ = false;
     DenseVector initial_guess_override_;

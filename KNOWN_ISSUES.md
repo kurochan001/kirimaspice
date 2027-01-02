@@ -137,8 +137,17 @@ document also lists differences not decided there.
   - `DEFL` of a capacitor card is the length of a line without `L`. ngspice-47
     does not use it.
   - A resistor that gets a value from neither its line nor its card is an
-    error, as is one of zero or less. ngspice-47 takes a length of 10 µm with
-    `RSH`, takes 10<sup>−12</sup> Ω for 0, and allows negative values.
+    error. ngspice-47 takes a length of 10 µm with `RSH`.
+  - [A resistance of 0](docs/REFERENCE_MANUAL.md#resistors-capacitors-and-inductors) is a short here.
+    ngspice-47 puts a conductance of 10<sup>12</sup> S in its place, beside which
+    smaller ones lose their digits: in the middle of a divider of 1 V it gives
+    0.506 V between resistors of 1 kΩ, 0.291 V between 10 kΩ and a singular
+    matrix between 100 kΩ, where the value is 0.5 V (run 2027-01-02).
+  - A negative resistance has the thermal noise of its amount here. ngspice-47
+    subtracts it from that of the others: 4.99 nV/√Hz with 1 kΩ and −3 kΩ
+    in parallel, here 7.05 nV/√Hz (run 2027-01-02).
+  - `K` beyond −1 and 1, and `K` with a negative inductance, are errors.
+    ngspice-47 computes with them (run 2027-01-02).
   - `POLY` on a `C` or `L` line is an error; write the capacitance or inductance
     as [an expression](docs/REFERENCE_MANUAL.md#elements-given-by-an-expression).
     The geometry of an inductor card (`CSECT`, `DIA`, `LENGTH`, `NT`, `MU`) is

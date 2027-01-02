@@ -34,6 +34,7 @@ public:
         // Note: Too large values (>1e9) cause numerical conditioning issues
         // and prevent Newton-Raphson convergence (max_change=0 symptom)
         // 1e6 provides good balance: small voltage drop (<0.1μV) + stable convergence
+        if (stamp_without_inductance(mna, mna.G)) return;
         const Real g_large = kDcConductance;
 
         NodeId np = nodes_[0];
@@ -89,6 +90,8 @@ public:
     bool rhs_rows_covered_by_matrix() const override { return true; }
     bool is_linear() const override { return true; }
     bool is_dynamic() const override { return true; }
+    /// 0 H is a short in every analysis, which has no admittance
+    bool needs_own_branch() const override { return inductance_ == 0.0; }
 
     // State management
     Checkpoint checkpoint() override {
@@ -122,9 +125,6 @@ public:
     void apply_initial_condition() override;
     NodeId np() const { return nodes_[0]; }
     NodeId nn() const { return nodes_[1]; }
-    BranchId branch_id() const { return branch_id_; }
-
-    void set_branch_id(BranchId id) { branch_id_ = id; }
 
     /// SCALE and the temperature coefficients (ValueScaling)
     void set_scaling(const ValueScaling& scaling);
@@ -167,6 +167,21 @@ public:
 
 private:
     void apply_scaling();
+    /// Stamps the short of an inductor of 0 H, and true. One that has become
+    /// another than 0 H leaves its branch without a current.
+    template<class System, class Matrix>
+    bool stamp_without_inductance(System& system, Matrix& matrix) const {
+        if (!own_branch()) return false;
+        const int row = own_row(system);
+        if (inductance_ != 0.0) {
+            matrix.add_entry(row, row, 1.0);
+            return false;
+        }
+        device_utils::stamp_resistance_with_branch(matrix, nodes_[0] == NODE_GND ? -1 : static_cast<int>(nodes_[0] - 1),
+                                                   nodes_[1] == NODE_GND ? -1 : static_cast<int>(nodes_[1] - 1), row,
+                                                   device_utils::kLeastResistance);
+        return true;
+    }
 
     std::optional<Real> initial_current_;  // IC= (A)
     std::vector<NodeId> nodes_;  // [np, nn]
@@ -174,7 +189,6 @@ private:
     Real nominal_inductance_;  // of one copy at TNOM, without SCALE
     ValueScaling scaling_;
     Real temperature_ = 300.15;  // [K]
-    BranchId branch_id_; // Branch current variable index (reserved for future use)
 
     // State variables
     mutable Real current_prev_;  // I(t) - current at previous timestep

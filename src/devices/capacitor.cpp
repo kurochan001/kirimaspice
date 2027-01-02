@@ -5,7 +5,7 @@
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include <spdlog/spdlog.h>
-#include <stdexcept>
+#include <cmath>
 
 namespace kirimaspice::devices {
 
@@ -15,10 +15,6 @@ Capacitor::Capacitor(DeviceId id, const std::string& name,
     , nodes_{np, nn}
     , capacitance_(capacitance)
     , nominal_capacitance_(capacitance) {
-
-    if (capacitance <= 0.0) {
-        throw std::runtime_error("Capacitor capacitance must be positive: " + name);
-    }
 
     spdlog::debug("Created capacitor {} (np={}, nn={}, C={}F)",
                   name, np, nn, capacitance_);
@@ -149,11 +145,7 @@ std::optional<Real> Capacitor::get_parameter(const std::string& param_name) cons
 
 bool Capacitor::set_parameter(const std::string& param_name, Real value) {
     if (primary_parameter(param_name, "capacitance", "C")) {
-        if (value <= 0.0) {
-            spdlog::warn("Capacitor {}: capacitance must be positive (got {}), not updated",
-                        name_, value);
-            return false;
-        }
+        if (!std::isfinite(value)) return false;
         nominal_capacitance_ = value;
         apply_scaling();
         spdlog::trace("Capacitor {}: set capacitance = {} F", name_, capacitance_);

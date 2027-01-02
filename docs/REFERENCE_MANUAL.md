@@ -469,7 +469,7 @@ semiconductor devices do.
 | Resistor | `R<name> <n+> <n-> [<value>] [<model>] [TC1=<v>] [TC2=<v>] [parameters]` | R(T) = R (1 + TC1 (T − TNOM) + TC2 (T − TNOM)²), TNOM from `.OPTIONS TNOM` (default 27 °C); [cards and other parameters](#resistors-capacitors-and-inductors); like `C` and `L`, also [by an expression](#elements-given-by-an-expression) of voltages and currents |
 | Capacitor | `C<name> <n+> <n-> [<value>] [<model>] [IC=<V>] [parameters]` | `IC=`: the voltage from `<n+>` to `<n->` at the start of a transient under `UIC`, not used without it; [cards and other parameters](#resistors-capacitors-and-inductors) |
 | Inductor | `L<name> <n+> <n-> [<value>] [<model>] [IC=<A>] [parameters]` | `IC=`: the current from `<n+>` through the inductor to `<n->` at the start of a transient under `UIC`, not used without it; [cards and other parameters](#resistors-capacitors-and-inductors) |
-| Mutual inductance | `K<name> <L1> <L2> [<L3> ...] <k>` | `<L1>`, `<L2>` are inductor names; of more than two, each pair has the coefficient `<k>`, as in PSpice and LTspice; `<k>` outside 0 to 1 is an error; inductors that several `K` lines couple among themselves take the inverse of their whole inductance matrix, as in ngspice-47 |
+| Mutual inductance | `K<name> <L1> <L2> [<L3> ...] <k>` | `<L1>`, `<L2>` are inductor names; of more than two, each pair has the coefficient `<k>`, as in PSpice and LTspice; `<k>` is −1 to 1, and a negative one turns the polarity of one winding; inductors that several `K` lines couple among themselves take the inverse of their whole inductance matrix, as in ngspice-47 |
 | Voltage source | `V<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [DISTOF1 [<mag> [<phase>]]] [DISTOF2 [<mag> [<phase>]]] [<waveform>] [PORTNUM <number> [Z0 <Z0>]]` | see below; `PORTNUM` makes it a [port](#ports) |
 | Current source | `I<name> <n+> <n-> [[DC] <value>] [AC [<mag> [<phase>]]] [DISTOF1 [<mag> [<phase>]]] [DISTOF2 [<mag> [<phase>]]] [<waveform>]` | see below |
 | VCVS | `E<name> <n+> <n-> <nc+> <nc-> <gain>` or `E<name> <n+> <n-> POLY(<n>) <nc1+> <nc1-> ... <p0> <p1> ...` | `POLY`: see below; like `G`, also `VALUE={<expr>}` and `TABLE` ([below](#elements-given-by-an-expression)) |
@@ -594,6 +594,21 @@ With l = `L` − `SHORT` and w = `W` − `NARROW`, and for a resistor also
 `R2` above has 50 Ω · 20 µm/2 µm = 500 Ω at 27 °C, and `C1` 1 pF of its area and
 0.14 pF of its edges. An element for which neither the line nor the card gives a
 value is an error. [Differences from ngspice](../KNOWN_ISSUES.md#netlist-input)
+
+The value may be 0 or negative:
+
+| Value | Meaning |
+| --- | --- |
+| R = 0 | a short. `I(R1)` gives its current, as with any resistor |
+| \|R\| below 1 mΩ | the same equation V = R·I, with the current as an unknown, so that the voltages around it keep their digits. Below 10<sup>−12</sup> Ω it is taken as 10<sup>−12</sup> Ω, so that several shorts in parallel have a solution; how they share the current is then a matter of rounding |
+| R < 0 | V = R·I: the resistor delivers power. Its thermal noise is 4kT/\|R\| |
+| C = 0 | an open circuit |
+| L = 0 | a short in every analysis. With an `IC` too its current is that of the circuit. `K` lines do not couple it |
+| C < 0, L < 0 | I = C dV/dt and V = L dI/dt with that sign. A `K` line with a negative inductance is an error |
+
+`alter`, `.DC`, `.STEP` and `.MC` may take a value through 0. Negative elements can make a circuit unstable: a
+transient then grows without limit, while AC gives a result all the same. `SCALE`, and the resistance of `AC=`,
+have to be above 0.
 
 #### Series and parallel elements on one line
 
@@ -2609,7 +2624,7 @@ PSpice's `.DC`; ngspice-47 has none of them. Against PSpice itself the results a
 - Each point starts from the solution of the one before it, and a [switch](#switches) keeps its state, as with a swept source.
 - The sweep stands above the values of `.STEP` and `alterparam`, and ends with the analysis. What `alter` has changed stays so
   during the sweep.
-- A value with which the netlist cannot be read, such as a resistance of 0, is an error that names it.
+- A value with which the netlist cannot be read, such as a `SCALE` of 0, is an error that names it.
 - To sweep a parameter of a model, write it as a parameter on the card: `.model dm D(IS={is0})` with `.dc dec param is0 1f 1p 5`.
   PSpice's `.DC NPN QFAST(IS) ...` is not read.
 

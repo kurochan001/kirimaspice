@@ -5,8 +5,8 @@
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/core/constants.hpp"
 #include <spdlog/spdlog.h>
+#include <cmath>
 #include <iostream>
-#include <stdexcept>
 
 namespace kirimaspice::devices {
 
@@ -16,7 +16,6 @@ Inductor::Inductor(DeviceId id, const std::string& name,
     , nodes_{np, nn}
     , inductance_(inductance)
     , nominal_inductance_(inductance)
-    , branch_id_(INVALID_BRANCH)  // Reserved for future branch variable support
     , current_prev_(0.0)
     , voltage_prev_(0.0)
     , current_prev2_(0.0)  // For BDF2
@@ -34,10 +33,6 @@ Inductor::Inductor(DeviceId id, const std::string& name,
     , current_gamma_saved_(0.0)
     , voltage_gamma_saved_(0.0)
     , is_coupled_(false) {
-
-    if (inductance <= 0.0) {
-        throw std::runtime_error("Inductor inductance must be positive: " + name);
-    }
 
     spdlog::debug("Created inductor {} (np={}, nn={}, L={}H)",
                   name, np, nn, inductance_);
@@ -57,6 +52,7 @@ Inductor::CurrentHistory Inductor::current_history(IntegrationMethod method,
 void Inductor::stamp_transient(MNASystem& mna, const DenseVector& /*node_voltages*/, Real timestep,
                                IntegrationMethod method, const BDFCoefficients* bdf_coef,
                                const TR_BDF2_Coefficients* tr_bdf2_coef) const {
+    if (stamp_without_inductance(mna, mna.G)) return;  // no flux, and no history
     last_timestep_ = timestep;
     first_stage_ = method == IntegrationMethod::TR_BDF2 && tr_bdf2_coef && tr_bdf2_coef->stage == 1;
     // The current g v + i_eq from np to nn over this step, by the method
@@ -207,6 +203,8 @@ void Inductor::append_charges(const DenseVector& node_voltages, std::vector<Real
 void Inductor::stamp_ac(ComplexMNASystem& sys,
                        Real omega,
                        const DenseVector& /*dc_solution*/) const {
+    if (stamp_without_inductance(sys, sys.Y)) return;
+
     // AC analysis: Inductor admittance Y_L = 1/(jωL)
     // Z_L = jωL => Y_L = 1/Z_L = 1/(jωL) = -j/(ωL)
 
@@ -277,11 +275,7 @@ std::optional<Real> Inductor::get_parameter(const std::string& param_name) const
 
 bool Inductor::set_parameter(const std::string& param_name, Real value) {
     if (primary_parameter(param_name, "inductance", "L")) {
-        if (value <= 0.0) {
-            spdlog::warn("Inductor {}: inductance must be positive (got {}), not updated",
-                        name_, value);
-            return false;
-        }
+        if (!std::isfinite(value)) return false;
         nominal_inductance_ = value;
         apply_scaling();
         spdlog::trace("Inductor {}: set inductance = {} H", name_, inductance_);

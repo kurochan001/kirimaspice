@@ -13,6 +13,10 @@
 
 namespace kirimaspice::devices {
 
+// 1 / L of an inductor alone; an inductor of 0 H has no flux, couples with
+// none and stamps its own short
+static Real reciprocal(Real inductance) { return inductance == 0.0 ? 0.0 : 1.0 / inductance; }
+
 MutualInductance::MutualInductance(DeviceId id, const std::string& name,
                                    const std::string& inductor1_name,
                                    const std::string& inductor2_name,
@@ -25,9 +29,9 @@ MutualInductance::MutualInductance(DeviceId id, const std::string& name,
     , L2_(nullptr) {
 
     // Validate coupling coefficient
-    if (k_ < 0.0 || k_ > 1.0) {
+    if (!(std::abs(k_) <= 1.0)) {
         throw std::invalid_argument(
-            fmt::format("Mutual inductance {}: coupling coefficient k={} out of range [0, 1]",
+            fmt::format("Mutual inductance {}: coupling coefficient k={} out of range [-1, 1]",
                        name, k_));
     }
 
@@ -72,6 +76,11 @@ Real MutualInductance::mutual_inductance() const {
 
     Real L1_val = ind1->inductance();
     Real L2_val = ind2->inductance();
+
+    if (L1_val < 0.0 || L2_val < 0.0) {
+        throw std::runtime_error(fmt::format("Mutual inductance {}: {} has a negative inductance, which cannot be coupled",
+                                             name(), L1_val < 0.0 ? inductor1_name_ : inductor2_name_));
+    }
 
     // Mark inductors as coupled to disable invalid local LTE check
     const_cast<Inductor*>(ind1)->set_coupled(true);
@@ -159,7 +168,7 @@ void MutualInductance::stamp_transient(MNASystem& mna,
         group_i_ = base;
         group_di_.assign(n, 0.0);
         for (std::size_t i = 0; i < n; ++i) {
-            const Real g_self = scale / ind[i]->inductance();
+            const Real g_self = scale * reciprocal(ind[i]->inductance());
             for (std::size_t j = 0; j < n; ++j) {
                 group_g_[i][j] = scale * gamma[i][j];
                 group_dg_[i][j] = group_g_[i][j] - ((i == j) ? g_self : 0.0);
@@ -171,7 +180,7 @@ void MutualInductance::stamp_transient(MNASystem& mna,
                     group_i_[i] += (weight * gamma[i][j]) * v_prev[j];
                 }
                 group_di_[i] =
-                    group_i_[i] - (base[i] + (weight / ind[i]->inductance()) * v_prev[i]);
+                    group_i_[i] - (base[i] + (weight * reciprocal(ind[i]->inductance())) * v_prev[i]);
             }
         }
         // The current dG_ij v_j from np_i to nn_i, and the history di_i
@@ -282,8 +291,8 @@ void MutualInductance::stamp_transient(MNASystem& mna,
         i1_target += (weight * inverse.g11) * v1_prev + w12 * v2_prev;
         i2_target += w12 * v1_prev + (weight * inverse.g22) * v2_prev;
 
-        i1_base += (weight / L1) * v1_prev;
-        i2_base += (weight / L2) * v2_prev;
+        i1_base += (weight * reciprocal(L1)) * v1_prev;
+        i2_base += (weight * reciprocal(L2)) * v2_prev;
     }
 
     // Only add the delta that is missing from the uncoupled stamps
@@ -388,6 +397,7 @@ MutualInductance::InverseInductance MutualInductance::inverse_inductance() const
     const Real L1 = ind1->inductance();
     const Real L2 = ind2->inductance();
     const Real M = mutual_inductance();
+    if (L1 == 0.0 || L2 == 0.0) return {reciprocal(L1), reciprocal(L2), 0.0, 0.0, 0.0};
 
     // Determinant of inductance matrix (clamped for numerical safety)
     Real det = L1 * L2 - M * M;
@@ -456,7 +466,7 @@ void MutualInductance::stamp_ac(ComplexMNASystem& sys,
             for (std::size_t j = 0; j < n; ++j) {
                 const auto* b = static_cast<const Inductor*>(group_->inductors[j]);
                 const int pj = idx(b->np()), nj = idx(b->nn());
-                const Complex y = factor * (gamma[i][j] - ((i == j) ? 1.0 / a->inductance() : 0.0));
+                const Complex y = factor * (gamma[i][j] - ((i == j) ? reciprocal(a->inductance()) : 0.0));
                 if (pi >= 0 && pj >= 0) sys.Y.add_entry(pi, pj, y);
                 if (pi >= 0 && nj >= 0) sys.Y.add_entry(pi, nj, -y);
                 if (ni >= 0 && pj >= 0) sys.Y.add_entry(ni, pj, -y);
@@ -503,8 +513,11 @@ std::vector<std::vector<Real>> MutualInductance::CoupledGroup::inductance_matrix
 std::vector<std::vector<Real>> MutualInductance::CoupledGroup::inverse() const {
     auto a = inductance_matrix();
     const std::size_t n = a.size();
+    std::vector<bool> absent(n);
     for (std::size_t i = 0; i < n; ++i) {
-        a[i][i] *= 1.0 + 1e-9;
+        // An inductor of 0 H has no coupling either, and nothing of the inverse
+        absent[i] = a[i][i] == 0.0;
+        a[i][i] = absent[i] ? 1.0 : a[i][i] * (1.0 + 1e-9);
     }
     std::vector<std::vector<Real>> inv(n, std::vector<Real>(n, 0.0));
     for (std::size_t i = 0; i < n; ++i) inv[i][i] = 1.0;
@@ -532,6 +545,9 @@ std::vector<std::vector<Real>> MutualInductance::CoupledGroup::inverse() const {
                 inv[r][k] -= f * inv[col][k];
             }
         }
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+        if (absent[i]) inv[i][i] = 0.0;
     }
     return inv;
 }

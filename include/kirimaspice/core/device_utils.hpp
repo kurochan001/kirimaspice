@@ -842,6 +842,25 @@ void stamp_terminal_admittance(Matrix& g, std::span<const NodeId> ports, const T
     }
 }
 
+/// The smallest resistance that is computed [ohm]: also 0 is this one, as in
+/// ngspice. So two of 0 ohms in parallel share their current.
+inline constexpr Real kLeastResistance = 1e-12;
+
+/// Stamp a resistance r whose current from n1 to n2 is the unknown `row`:
+/// V(n1) - V(n2) - r I = 0
+template<typename Matrix>
+inline void stamp_resistance_with_branch(Matrix& matrix, int n1_idx, int n2_idx, int row, Real r) {
+    if (n1_idx >= 0) {
+        matrix.add_entry(n1_idx, row, 1.0);
+        matrix.add_entry(row, n1_idx, 1.0);
+    }
+    if (n2_idx >= 0) {
+        matrix.add_entry(n2_idx, row, -1.0);
+        matrix.add_entry(row, n2_idx, -1.0);
+    }
+    matrix.add_entry(row, row, -r);
+}
+
 /// Stamp capacitor companion model for transient analysis: the current
 /// I = g×V + Ieq from n1 to n2. For backward Euler g = C/dt and
 /// Ieq = -g×V_prev, so that I = C/dt (V - V_prev).
@@ -887,7 +906,7 @@ inline CapacitorCompanion capacitor_companion(IntegrationMethod method, Real c, 
                                               const BDFCoefficients* bdf,
                                               const TR_BDF2_Coefficients* tr_bdf2 = nullptr) {
     CapacitorCompanion cc;
-    if (c <= 0.0 || dt <= 0.0) {
+    if (c == 0.0 || dt <= 0.0) {
         return cc;
     }
     switch (method) {
@@ -959,7 +978,7 @@ inline InductorCompanion inductor_companion(IntegrationMethod method, Real l, Re
                                             const TR_BDF2_Coefficients* tr_bdf2 = nullptr) {
     const CapacitorCompanion dual = capacitor_companion(method, l, dt, i1, i2, i3, v1, bdf, tr_bdf2);
     InductorCompanion ic;
-    if (dual.g > 0.0) {
+    if (dual.g != 0.0) {
         ic.g = 1.0 / dual.g;
         ic.i_eq = -dual.i_eq / dual.g;
     }
@@ -1034,7 +1053,7 @@ public:
     void stamp(MNA& mna, int n1, int n2, Real c, IntegrationMethod method, Real dt,
                const BDFCoefficients* bdf, const TR_BDF2_Coefficients* tr_bdf2) const {
         prepare(c, method, dt, bdf, tr_bdf2);
-        if (c <= 0.0) {
+        if (c == 0.0) {
             return;
         }
         const CapacitorCompanion cc = companion();

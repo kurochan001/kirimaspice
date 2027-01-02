@@ -577,7 +577,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     Port output = voltage(circuit.get_node_id(pz.node1), circuit.get_node_id(pz.node2));
     if (output.first == output.second)
         throw std::runtime_error("the two output terminals are the same node");
-    const auto fixed_branches = static_cast<BranchId>(circuit.get_voltage_sources().size());
+    const auto fixed_branches = static_cast<BranchId>(circuit.number_branches());
     BranchId branches = fixed_branches;
     Port drive;
     Port input_terminals;
@@ -623,6 +623,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         }
         case DeviceType::INDUCTOR: {
             const auto& coil = static_cast<const devices::Inductor&>(*device);
+            if (coil.inductance() == 0.0) break;  // stores nothing; its AC stamp is a short
             coil_index.emplace(coil.id(), storage.size());
             const auto port = branch(branches++);
             storage.push_back({port, {{port, -coil.inductance()}}});
@@ -669,8 +670,13 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     // the column of each, and its value
     std::map<std::uint32_t, std::map<std::uint32_t, long double>> other_charges;
     for (const auto& device : circuit.get_devices()) {
-        if (device->type() == DeviceType::INDUCTOR) {
+        if (device->type() == DeviceType::INDUCTOR && static_cast<const devices::Inductor&>(*device).inductance() != 0.0) {
             add_voltage_constraint(system, coil_branch++, device->nodes()[0], device->nodes()[1]);
+            // The branch of one that has been 0 H carries nothing
+            if (const auto own = device->own_branch()) {
+                const auto row = system.num_nodes + fixed_branches - 1 - *own;
+                system.G.add_entry(row, row, 1.0);
+            }
         } else if (device->type() == DeviceType::MOSFET_N) {
             static_cast<const devices::MOSFET_N&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::MOSFET_P) {
@@ -740,6 +746,7 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
         if (!row.terms.empty()) storage.push_back(std::move(row));
     }
     for (const auto* k : couplings) {
+        if (k->mutual_inductance() == 0.0) continue;
         const auto i = coil_index.at(circuit.get_device(k->inductor1_name())->id());
         const auto j = coil_index.at(circuit.get_device(k->inductor2_name())->id());
         const Real mutual = k->mutual_inductance();

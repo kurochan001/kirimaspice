@@ -1332,8 +1332,8 @@ static void parse_mutual_inductance_device(const std::vector<std::string>& token
     }
 
     const Real coupling_coefficient = read_element_value(tokens[value], state);
-    if (!(coupling_coefficient >= 0.0 && coupling_coefficient <= 1.0)) {
-        throw ParseError(fmt::format("Coupling coefficient k={} out of range [0, 1]", coupling_coefficient), state.line_number);
+    if (!(std::abs(coupling_coefficient) <= 1.0)) {
+        throw ParseError(fmt::format("Coupling coefficient k={} out of range [-1, 1]", coupling_coefficient), state.line_number);
     }
     warn_after_value(tokens, value + 1, state);
 

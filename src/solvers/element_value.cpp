@@ -34,7 +34,8 @@ std::optional<ElementValue> element_value(const circuit::CircuitGraph& circuit, 
         if (auto* resistor = dynamic_cast<devices::Resistor*>(device.get())) {
             const Real before = resistor->get_parameter("resistance").value();
             return ElementValue{[resistor](Real value) { resistor->set_parameter("resistance", value); },
-                                [resistor, before] { resistor->set_parameter("resistance", before); }, 0.0, before};
+                                [resistor, before] { resistor->set_parameter("resistance", before); },
+                                resistor->own_branch() ? -std::numeric_limits<Real>::infinity() : 0.0, before};
         }
     }
     return std::nullopt;

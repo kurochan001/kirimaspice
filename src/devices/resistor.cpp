@@ -5,61 +5,59 @@
 #include "kirimaspice/devices/resistor.hpp"
 #include "kirimaspice/core/device_utils.hpp"
 #include <spdlog/spdlog.h>
+#include <algorithm>
+#include <cmath>
 #include <stdexcept>
 
 namespace kirimaspice::devices {
+
+// Below this resistance its current is an unknown
+constexpr Real kSmallResistance = 1e-3;
+
+// The resistance that is computed for one written so
+static Real computed_resistance(Real resistance) {
+    return std::abs(resistance) < device_utils::kLeastResistance ? device_utils::kLeastResistance : resistance;
+}
 
 Resistor::Resistor(DeviceId id, const std::string& name,
                    NodeId np, NodeId nn, Real resistance)
     : Device(id, name, DeviceType::RESISTOR)
     , nodes_{np, nn}
-    , resistance_(resistance)
-    , conductance_(1.0 / resistance)
+    , resistance_(computed_resistance(resistance))
+    , conductance_(1.0 / resistance_)
     , nominal_resistance_(resistance)
-    , ac_conductance_(conductance_) {
-
-    if (resistance <= 0.0) {
-        throw std::runtime_error("Resistor resistance must be positive: " + name);
-    }
+    , ac_resistance_(resistance_) {
 
     spdlog::debug("Created resistor {} (np={}, nn={}, R={}Ω, G={}S)",
                   name, np, nn, resistance_, conductance_);
 }
 
+bool Resistor::needs_own_branch() const {
+    return std::min(std::abs(resistance_), std::abs(ac_resistance_)) < kSmallResistance;
+}
+
+template<class System, class Matrix>
+void Resistor::stamp(System& system, Matrix& matrix, Real resistance, Real conductance) const {
+    // Convert node IDs to MNA indices (GND=0 → no entry, node_id → index = id-1)
+    const int np = nodes_[0] == NODE_GND ? -1 : static_cast<int>(nodes_[0] - 1);
+    const int nn = nodes_[1] == NODE_GND ? -1 : static_cast<int>(nodes_[1] - 1);
+    if (own_branch()) {
+        device_utils::stamp_resistance_with_branch(matrix, np, nn, own_row(system), resistance);
+        return;
+    }
+    if (np >= 0) {
+        matrix.add_entry(np, np, conductance);
+        if (nn >= 0) matrix.add_entry(np, nn, -conductance);
+    }
+    if (nn >= 0) {
+        matrix.add_entry(nn, nn, conductance);
+        if (np >= 0) matrix.add_entry(nn, np, -conductance);
+    }
+}
+
 void Resistor::stamp_dc_linear(MNASystem& mna,
                                const DenseVector& /*node_voltages*/) const {
-    // MNA stamp for resistor:
-    // G matrix contributions:
-    //   G[np, np] += g
-    //   G[np, nn] -= g
-    //   G[nn, np] -= g
-    //   G[nn, nn] += g
-    // where g = 1/R = conductance
-
-    NodeId np = nodes_[0];
-    NodeId nn = nodes_[1];
-    Real g = conductance_;
-
-    // Convert node IDs to MNA indices (GND=0 → no entry, node_id → index = id-1)
-    auto np_idx = (np == NODE_GND) ? -1 : static_cast<int>(np - 1);
-    auto nn_idx = (nn == NODE_GND) ? -1 : static_cast<int>(nn - 1);
-
-    // Stamp conductance matrix
-    if (np_idx >= 0) {
-        mna.G.add_entry(np_idx, np_idx, g);
-        if (nn_idx >= 0) {
-            mna.G.add_entry(np_idx, nn_idx, -g);
-        }
-    }
-
-    if (nn_idx >= 0) {
-        mna.G.add_entry(nn_idx, nn_idx, g);
-        if (np_idx >= 0) {
-            mna.G.add_entry(nn_idx, np_idx, -g);
-        }
-    }
-
-    // No RHS contribution for passive resistor
+    stamp(mna, mna.G, resistance_, conductance_);
 }
 
 void Resistor::stamp_transient(MNASystem& mna,
@@ -75,36 +73,8 @@ void Resistor::stamp_transient(MNASystem& mna,
 void Resistor::stamp_ac(ComplexMNASystem& sys,
                        Real omega,
                        const DenseVector& /*dc_solution*/) const {
-    // Y_R = G (pure real, no imaginary part)
-
-    NodeId np = nodes_[0];
-    NodeId nn = nodes_[1];
-    Real g = omega > 0.0 ? ac_conductance_ : conductance_;
-
-    // Complex conductance (real only, no frequency dependence)
-    Complex Y_R(g, 0.0);
-
-    // Convert node IDs to MNA indices
-    auto np_idx = (np == NODE_GND) ? -1 : static_cast<int>(np - 1);
-    auto nn_idx = (nn == NODE_GND) ? -1 : static_cast<int>(nn - 1);
-
-    // Stamp admittance matrix (same pattern as DC)
-    if (np_idx >= 0) {
-        sys.Y.add_entry(np_idx, np_idx, Y_R);
-        if (nn_idx >= 0) {
-            sys.Y.add_entry(np_idx, nn_idx, -Y_R);
-        }
-    }
-
-    if (nn_idx >= 0) {
-        sys.Y.add_entry(nn_idx, nn_idx, Y_R);
-        if (np_idx >= 0) {
-            sys.Y.add_entry(nn_idx, np_idx, -Y_R);
-        }
-    }
-
-    spdlog::trace("Resistor {} AC stamp: Y_R = {:.3e} S (frequency-independent)",
-                  name_, g);
+    const Real resistance = omega > 0.0 ? ac_resistance_ : resistance_;
+    stamp(sys, sys.Y, resistance, 1.0 / resistance);
 }
 
 std::vector<NoiseSource> Resistor::get_noise_sources(const DenseVector& dc_solution,
@@ -125,6 +95,7 @@ std::vector<NoiseSource> Resistor::get_noise_sources(const DenseVector& dc_solut
     //   as SPICE takes the circuit's temperature, with R at that temperature
     //
     // The noise current source is placed in parallel with the resistor (Norton equivalent).
+    // A power is not negative: a negative resistance has the noise of |R|.
 
     if (!noisy_) return {};
 
@@ -132,7 +103,7 @@ std::vector<NoiseSource> Resistor::get_noise_sources(const DenseVector& dc_solut
     const Real T = temperature_;
 
     // Calculate equivalent current spectral density: I_n² = 4kT/R = 4kTG (A²/Hz)
-    Real G = 1.0 / resistance_;  // Conductance
+    Real G = 1.0 / std::abs(resistance_);  // Conductance
     Real I_n_squared = 4.0 * k_B * T * G;
 
     NoiseSource thermal;
@@ -150,7 +121,9 @@ std::vector<NoiseSource> Resistor::get_noise_sources(const DenseVector& dc_solut
         const auto voltage = [&](NodeId node) { return node == NODE_GND ? 0.0 : dc_solution[node - 1]; };
         // Each of M resistors carries current / M, and their noise powers add
         const Real copies = parallel_copies();
-        const Real current = (voltage(nodes_[0]) - voltage(nodes_[1])) * conductance_ / copies;
+        const Real total = own_branch() ? dc_solution[dc_solution.size() - 1 - *own_branch()]
+                                        : (voltage(nodes_[0]) - voltage(nodes_[1])) * conductance_;
+        const Real current = total / copies;
         sources.push_back({name_ + "_flicker", nodes_[0], nodes_[1],
                            copies * core::flicker_noise_simple_sq(current, kf_, af_, ef_, frequency), true});
     }
@@ -188,9 +161,9 @@ void Resistor::set_temperature(Real temp_K) {
 
 void Resistor::apply_temperature() {
     const Real factor = scaling_.at(temperature_, name_) / parallel_copies();
-    resistance_ = nominal_resistance_ * factor;
+    resistance_ = computed_resistance(nominal_resistance_ * factor);
     conductance_ = 1.0 / resistance_;
-    ac_conductance_ = nominal_ac_resistance_ ? 1.0 / (*nominal_ac_resistance_ * factor) : conductance_;
+    ac_resistance_ = nominal_ac_resistance_ ? computed_resistance(*nominal_ac_resistance_ * factor) : resistance_;
 }
 
 void Resistor::set_parallel_copies(Real copies) {
@@ -209,11 +182,7 @@ std::optional<Real> Resistor::get_parameter(const std::string& param_name) const
 
 bool Resistor::set_parameter(const std::string& param_name, Real value) {
     if (primary_parameter(param_name, "resistance", "R")) {
-        if (value <= 0.0) {
-            spdlog::warn("Resistor {}: resistance must be positive (got {}), not updated",
-                        name_, value);
-            return false;
-        }
+        if (std::isnan(value)) return false;
         nominal_resistance_ = value;
         apply_temperature();
         spdlog::trace("Resistor {}: set resistance = {} Ω, conductance = {} S",

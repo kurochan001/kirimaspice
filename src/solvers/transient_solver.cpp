@@ -91,8 +91,9 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit, const Sim
     std::uint32_t extra_nodes = 0;
 
     // One branch current variable per device to which CircuitGraph gave a
-    // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources.
-    num_branches = static_cast<std::uint32_t>(circuit_.get_voltage_sources().size());
+    // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources, and
+    // elements that need their own.
+    num_branches = circuit_.number_branches();
 
     // Check circuit size before allocation
     const std::uint32_t total_nodes = num_nodes + extra_nodes;
@@ -825,7 +826,7 @@ void TransientSolver::initialize_uic_mode(TransientResult& result, Real t_start,
 TimePoint TransientSolver::time_point(Real t, const DenseVector& solution) const {
     const auto branches = solution.begin() + static_cast<std::ptrdiff_t>(mna_.num_nodes);
     return {t, DenseVector(solution.begin(), branches),
-            DenseVector(branches, branches + static_cast<std::ptrdiff_t>(mna_.num_branches)),
+            DenseVector(branches, branches + static_cast<std::ptrdiff_t>(circuit_.get_voltage_sources().size())),
             circuit_.device_values(solution)};
 }
 
@@ -1247,9 +1248,9 @@ std::vector<TransientSolver::SegmentEnd> TransientSolver::segment_ends(
 }
 
 bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_start) {
-    // Get solution from initial timepoint (time 0)
-    DenseVector solution(result.timepoints[0].node_voltages.size() +
-                        result.timepoints[0].branch_currents.size());
+    // Get solution from initial timepoint (time 0), which does not have the
+    // currents that no output has
+    DenseVector solution(mna_.size(), 0.0);
     for (std::size_t i = 0; i < result.timepoints[0].node_voltages.size(); ++i) {
         solution[i] = result.timepoints[0].node_voltages[i];
     }

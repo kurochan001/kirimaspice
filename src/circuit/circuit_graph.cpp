@@ -136,7 +136,14 @@ std::uint32_t CircuitGraph::num_nodes() const {
 }
 
 std::uint32_t CircuitGraph::num_unknowns() const {
-    return num_nodes() - 1 + static_cast<std::uint32_t>(voltage_sources_.size());
+    return num_nodes() - 1 + number_branches();
+}
+
+std::uint32_t CircuitGraph::number_branches() const {
+    for (const auto& device : devices_) {
+        if (!device->own_branch() && device->needs_own_branch()) device->set_own_branch(own_branches_++);
+    }
+    return num_branches();
 }
 
 std::string CircuitGraph::unknown_name(std::uint32_t index) const {
@@ -147,6 +154,10 @@ std::string CircuitGraph::unknown_name(std::uint32_t index) const {
     }
     if (index - nodes < voltage_sources_.size()) {
         return "I(" + branch_names()[index - nodes] + ")";
+    }
+    for (const auto& device : devices_) {
+        // Counted from the end (devices::Device::own_row)
+        if (device->own_branch() && nodes + num_branches() == index + 1 + *device->own_branch()) return "I(" + device->name() + ")";
     }
     return "unknown " + std::to_string(index);
 }
@@ -316,7 +327,7 @@ std::vector<std::string> CircuitGraph::device_value_names() const {
         const auto found = device_map_.find(device_key(name));
         return found == device_map_.end() ? nullptr : found->second.get();
     };
-    const DenseVector zero(num_nodes() - 1 + voltage_sources_.size(), 0.0);
+    const DenseVector zero(num_unknowns(), 0.0);
     const auto values = read_device_values(device_values_, device_of, zero);
     std::vector<std::string> names;
     for (std::size_t k = 0; k < values.size(); ++k) names.push_back(values[k] ? device_values_[k].signal : "");

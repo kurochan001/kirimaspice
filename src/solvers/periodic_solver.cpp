@@ -187,7 +187,8 @@ PeriodicResult PeriodicSolver::solve(const PeriodicOptions& o) const {
     settings.method = IntegrationMethod::BACKWARD_EULER;
 
     const auto nodes = circuit_.num_nodes() - 1;
-    const auto unknowns = circuit_.num_unknowns();
+    // Those of a time point, without the currents that no output has
+    const auto unknowns = nodes + circuit_.get_voltage_sources().size();
     auto advance = [&](const DenseVector* initial, TransientResult* record = nullptr,
                        CoilMonitor* monitor = nullptr) -> std::optional<DenseVector> {
         TransientSolver solver(circuit_, config, SolverExecution{});

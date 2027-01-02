@@ -21,7 +21,9 @@ namespace kirimaspice::solvers {
 struct ElementValue {
     std::function<void(Real)> set;
     std::function<void()> restore;  ///< puts back what it was
-    Real above;                     ///< every value must be larger
+    /// Where the analysis is under way, every value must be larger: 0 for a
+    /// resistor whose current is not among the unknowns
+    Real above;
     Real present;
     /// In a transient a waveform or a host gives the value of the source
     bool driven = false;

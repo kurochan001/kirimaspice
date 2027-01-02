@@ -1225,6 +1225,17 @@ public:
         return voltage_sources_;
     }
 
+    /// Gives the elements that need it a branch current of their own
+    /// (devices::Device::needs_own_branch), and returns num_branches(). A solver
+    /// calls it before it sizes its system. These currents come after those of
+    /// get_voltage_sources(), and no output has them.
+    std::uint32_t number_branches() const;
+
+    /// The number of branch currents among the unknowns
+    std::uint32_t num_branches() const {
+        return static_cast<std::uint32_t>(voltage_sources_.size()) + own_branches_;
+    }
+
     /// Get circuit title (first line of netlist)
     const std::string& title() const { return title_; }
 
@@ -1370,6 +1381,7 @@ private:
     std::map<std::string, std::string> branch_labels_;  ///< label_branch: by the source's key, the label
     std::vector<SimulationConfig::DeviceValue> device_values_;  ///< set_device_values
     std::vector<std::shared_ptr<devices::Device>> voltage_sources_; ///< Voltage sources, for branch current management
+    mutable std::uint32_t own_branches_ = 0;              ///< How many number_branches has given
     std::string title_;                                    ///< Circuit title
     NodeId next_node_id_;                                  ///< Next node ID counter
     DeviceId next_device_id_;                              ///< Next device ID counter

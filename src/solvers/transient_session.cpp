@@ -150,6 +150,7 @@ struct TransientSession::Impl {
         current.solution = current.point.node_voltages;
         const auto& currents = current.point.branch_currents;
         current.solution.insert(current.solution.end(), currents.begin(), currents.end());
+        current.solution.resize(circuit.num_unknowns(), 0.0);  // those that no output has
         for (auto* port : adc) {
             current.outputs.push_back({port->read(voltage(port->nodes().front()), devices::Logic::x), 0.0, 0.0});
         }

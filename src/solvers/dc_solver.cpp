@@ -57,8 +57,9 @@ DCSolver::DCSolver(const circuit::CircuitGraph& circuit, const SimulationConfig&
     std::uint32_t extra_nodes = 0;
 
     // One branch current variable per device to which CircuitGraph gave a
-    // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources.
-    num_branches = static_cast<std::uint32_t>(circuit_.get_voltage_sources().size());
+    // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources, and
+    // elements that need their own.
+    num_branches = circuit_.number_branches();
 
     // Check circuit size before allocation
     const std::uint32_t total_nodes = num_nodes + extra_nodes;
@@ -1355,7 +1356,9 @@ ConvergenceStatus DCSolver::solve_with_pseudo_transient(DenseVector& solution, S
 
 // What a sweep of a .DC line steps, by its name on the line
 std::optional<DCSolver::SweptQuantity> DCSolver::swept_quantity(const std::string& name) {
-    if (auto value = element_value(circuit_, name)) return SweptQuantity{std::move(value->set), std::move(value->restore), value->above};
+    if (auto value = element_value(circuit_, name)) {
+        return SweptQuantity{std::move(value->set), std::move(value->restore), -std::numeric_limits<Real>::infinity()};
+    }
     if (util::equals_icase(name, "TEMP")) {
         const auto set = [this](Real kelvin) {
             config_.temperature = kelvin;
@@ -1418,6 +1421,14 @@ ConvergenceStatus DCSolver::solve_sweep_point(const DenseVector& previous, Dense
     stats.linear_solves += first.linear_solves;
     stats.function_evals += first.function_evals;
     return status;
+}
+
+// A resistance of 0 and those near it need the current of the resistor among
+// the unknowns. Each solver has its system before the first value is set, so
+// it gets its size again with the value nearest to 0.
+void DCSolver::size_for(const SweptQuantity& quantity, const std::vector<Real>& values) {
+    quantity.set(*std::ranges::min_element(values, {}, [](Real value) { return std::abs(value); }));
+    if (const auto branches = circuit_.number_branches(); branches != mna_.num_branches) mna_.resize(mna_.num_nodes, branches);
 }
 
 // The first sweep of a .DC line runs over its range for each value of the
@@ -1500,6 +1511,10 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
         for (const SweptQuantity& quantity : here.quantities) quantity.restore();
     }};
 
+    for (std::size_t l = 0; l < loops.size(); ++l) {
+        if (!loops[l].rereads) size_for(here.quantities[l], loops[l].values);
+    }
+
     // The circuits that were read again, by the values of the loops that do so
     const bool rereads = std::ranges::any_of(loops, &Loop::rereads);
     std::map<std::vector<Real>, Swept> read;
@@ -1547,6 +1562,7 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
                 spdlog::error("DC Sweep: an .IF leaves the circuit without '{}' at {}", loop.sweep.source_name, place);
                 return nullptr;
             }
+            if (!loop.rereads) swept.solver->size_for(*quantity, loop.values);
             swept.quantities.push_back(std::move(*quantity));
         }
         return &swept;
@@ -1595,6 +1611,8 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
                 std::erase_if(read, [&](const auto& entry) { return &entry.second != &swept; });
             }
 
+            // The currents that only one of the two circuits has are the last
+            if (!previous.empty()) previous.resize(swept.solver->mna_.size(), 0.0);
             DenseVector solution;
             SolverStats stats;
             point.status = swept.solver->solve_sweep_point(previous, solution, stats);
