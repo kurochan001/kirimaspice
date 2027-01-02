@@ -116,7 +116,8 @@ std::vector<std::string> parse_options_directive(const std::vector<std::string>&
     //   Iteration limits: itl1, itl2, itl4
     //   Numerical stability and temperatures: gmin, cshunt, temp, tnom
     //   Random waveforms of sources: seed
-    //   Models: wnflag (the width that chooses among binned BSIM4 cards)
+    //   Models: wnflag (the width that chooses among binned BSIM4 cards),
+    //   scale (the unit of the sizes on element lines)
     //   Integration parameters: maxord (1-6)
     //   Source Stepping: source_stepping, source_steps, source_start
     //   Gmin Stepping: gmin_stepping, gmin_steps, gmin_start, gmin_end
@@ -202,7 +203,7 @@ std::vector<std::string> parse_options_directive(const std::vector<std::string>&
                     state.config->seed = static_cast<std::uint64_t>(*v);
                 }
             }
-        } else if (opt_name == "tnom" || opt_name == "wnflag") {
+        } else if (opt_name == "tnom" || opt_name == "wnflag" || opt_name == "scale") {
             // read_model_context reads the top-level option before creating any device.
             if (state.inside_subcircuit) {
                 spdlog::warn("Line {}: .OPTIONS {} inside a .SUBCKT is ignored", state.line_number,

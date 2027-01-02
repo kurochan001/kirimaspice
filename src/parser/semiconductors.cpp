@@ -1315,6 +1315,13 @@ void parse_mosfet_device(const std::vector<std::string>& tokens, const std::stri
             instance_params[param.substr(0, eq_pos)] = read_element_value(param.substr(eq_pos + 1), state);
         }
     }
+    // .OPTIONS SCALE: lengths, and areas by its square. The defaults of what
+    // the line omits are in metres.
+    const Real scale = state.config->size_scale;
+    for (const auto& [name, factor] : {std::pair{"w", scale}, {"l", scale}, {"pd", scale}, {"ps", scale},
+                                       {"ad", scale * scale}, {"as", scale * scale}}) {
+        if (const auto it = instance_params.find(name); it != instance_params.end()) it->second *= factor;
+    }
 
     const ModelDefinition* found_model = cards.named;
     if (!found_model && !cards.sizes.empty()) {

@@ -239,7 +239,7 @@ static void read_global_definitions(const std::string& content, ParseState& stat
 
 // Read the model names that double as element keywords, the names of the
 // cards that a size chooses among, and the options that the elements take
-// (TNOM, WNFLAG), before any element is built. An option after the element or
+// (TNOM, WNFLAG, SCALE), before any element is built. An option after the element or
 // its card applies just as one before them does (ngspice-47).
 static void read_model_context(const std::string& content, ParseState& state) {
     static const std::set<std::string> kKeywords = {"NPN", "PNP", "NMOS", "PMOS", "NMF", "PMF"};
@@ -248,6 +248,7 @@ static void read_model_context(const std::string& content, ParseState& state) {
     std::getline(input, line);  // the title
     OpenSubcircuits open;
     std::size_t line_number = 1;
+    std::size_t scale_line = 0;
     while (std::getline(input, line)) {
         ++line_number;
         const auto statement = util::ltrim_view(line);
@@ -273,6 +274,20 @@ static void read_model_context(const std::string& content, ParseState& state) {
                 if (name != "wnflag") continue;
                 const auto flag = safe_stod(value, "wnflag");
                 if (flag) state.config->bins_by_finger_width = *flag != 0.0;
+            }
+            for (std::size_t i = 1; i < tokens.size(); ++i) {
+                const auto [name, value] = split_option(tokens[i]);
+                if (name != "scale") continue;
+                const auto scale = safe_stod(value, "scale");
+                if (!scale) continue;
+                if (!(*scale > 0.0) || !std::isfinite(*scale)) throw ParseError(".OPTIONS SCALE must be positive", line_number);
+                if (scale_line != 0 && *scale != state.config->size_scale) {
+                    state.line_number = line_number;
+                    spdlog::warn("Line {}: .OPTIONS SCALE is given again: {} is used in place of {}", state.line_number, value,
+                                 state.config->size_scale);
+                }
+                state.config->size_scale = *scale;
+                scale_line = line_number;
             }
             for (std::size_t i = 1; i < tokens.size(); ++i) {
                 const auto [name, value] = split_option(tokens[i]);

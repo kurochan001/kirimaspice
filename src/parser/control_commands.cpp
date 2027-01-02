@@ -441,8 +441,8 @@ static void change_settings(ControlBindings& bindings, const ControlCommand& cmd
         }
         const auto name = util::to_lower_copy(setting.name);
         if (name == "temp") continue;
-        // The reader takes these two before the elements
-        if ((name == "tnom" || name == "wnflag") && !safe_stod(setting.value.value_or(""), name)) continue;
+        // The reader takes these before the elements
+        if ((name == "tnom" || name == "wnflag" || name == "scale") && !safe_stod(setting.value.value_or(""), name)) continue;
         lines += fmt::format("{} {}\n", line[0], line[1]);
     }
     const auto temperature = config.temperature_explicitly_set ? std::optional(config.temperature) : std::nullopt;

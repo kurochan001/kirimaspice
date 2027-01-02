@@ -898,9 +898,9 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
             scale = number();
             if (!(scale > 0.0) || !std::isfinite(scale)) throw error("SCALE must be positive");
         } else if (name == "l" && sized) {
-            length = number();
+            length = number() * state.config->size_scale;
         } else if (name == "w" && sized) {
-            width = number();
+            width = number() * state.config->size_scale;
         } else if (name == "ac" && letter == 'R') {
             ac_resistance = number();
         } else if ((name == "noisy" || name == "noise") && letter == 'R') {

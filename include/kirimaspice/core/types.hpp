@@ -1012,6 +1012,9 @@ struct SimulationConfig {
     /// .OPTIONS WNFLAG: W over NF, not W, chooses among the cards nch.1,
     /// nch.2, ... of a BSIM4 transistor
     bool bins_by_finger_width = false;
+    /// SCALE of .OPTIONS: the sizes on the lines of M, R, C and D elements
+    /// are in units of so many metres (docs/spec/MODEL_LIBRARIES.md, rule 6)
+    Real size_scale = 1.0;
     Real cshunt = 0.0;         ///< Capacitance from each node of the netlist to ground [F] (.OPTIONS CSHUNT), 0 for none
     std::uint64_t seed = 1;    ///< That of the random waveforms of sources, TRNOISE and TRRANDOM (.OPTIONS SEED)
 

@@ -14,6 +14,7 @@
 #include <string>
 
 #include "control_commands.hpp"
+#include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 
@@ -341,4 +342,57 @@ TEST(ModelLibraries, TheKindOfAControlledSource) {
     EXPECT_NEAR(Solved("V1 a c 0\nR3 c 0 1k\nH1 b 0 ccvs V1 2k" + rest)("b"), 1.0, 1e-9);
     // A node of that name, where the line needs the word
     EXPECT_NEAR(Solved("E1 b 0 vcvs 0 2\nR3 a vcvs 1\nR4 vcvs 0 1meg" + rest)("b"), 2.0, 3e-3);
+}
+
+// Rule 6: .OPTIONS SCALE
+
+namespace {
+
+const std::string kLevel1 = ".model nm nmos level=1 vto=0.3 kp=1e-4 cj=1e-3 is=1e-9 js=1e3 rsh=10\n";
+const std::string kBsim4 = ".model nm nmos level=54 version=4.8 vth0=0.3 toxe=2n jss=1e3 jsd=1e3\n";
+
+/// The current into a at v volts
+Real current(const std::string& lines, const std::string& v = "1") {
+    return -Solved("V1 a 0 " + v + "\nH1 sense 0 V1 1\n" + lines)("sense");
+}
+
+}  // namespace
+
+TEST(ModelLibraries, ScaleOfTheSizesOfATransistor) {
+    const std::string scale = ".options scale=1e-6\n", line = "M1 a a 0 0 nm w=2 l=1 ad=3 as=4 pd=5 ps=6 nrd=7 nrs=3\n";
+    EXPECT_NEAR(current(scale + kLevel1 + line), 4.87983e-5, 1e-10);
+    EXPECT_NEAR(current(scale + ".model nm nmos level=3 vto=0.3 kp=1e-4 js=1e3 rsh=10\n" + line), 4.87983e-5, 1e-10);
+    EXPECT_NEAR(current(scale + ".model nm nmos level=8 version=3.3 vth0=0.3 tox=4n js=1e3\n" + line), 9.22140e-5, 1e-9);
+    EXPECT_NEAR(current(scale + kBsim4 + line), 2.33743e-4, 1e-9);
+    // The areas by the square: the junction of the drain, forward
+    EXPECT_NEAR(current(scale + kLevel1 + "M1 a 0 0 0 nm w=2 l=1 ad=300 as=4", "-0.3"), -4.905486e-3, 1e-8);
+    // The sizes that the line omits are in metres
+    EXPECT_NEAR(current(".options scale=0.5\n" + kLevel1 + "M1 a a 0 0 nm"), 2.44839e-5, 1e-10);
+    EXPECT_NEAR(current(".options scale=0.5\n" + kBsim4 + "M1 a a 0 0 nm"), 1.38747e-4, 1e-9);
+    // The limits of cards for sizes are in metres too
+    const std::string cards = ".model nm.1 nmos level=54 version=4.8 vth0=0.3 toxe=2n lmin=0.5u lmax=2u wmin=1u wmax=3u\n"
+                              ".model nm.2 nmos level=54 version=4.8 vth0=0.6 toxe=2n lmin=2u lmax=20u wmin=1u wmax=3u\n";
+    EXPECT_NEAR(current(scale + cards + "M1 a a 0 0 nm w=2 l=1"), 2.33740e-4, 1e-9);
+}
+
+TEST(ModelLibraries, ScaleOfResistorsAndCapacitors) {
+    const std::string scale = ".options scale=1e-6\n", card = ".model rm r rsh=100 defw=4u\n";
+    EXPECT_NEAR(resistance(scale + card + "R1 a 0 rm w=2 l=10"), 500.0, 1e-9);
+    EXPECT_NEAR(resistance(scale + card + "R1 a 0 rm l=10"), 250.0, 1e-9);  // DEFW is in metres
+    EXPECT_NEAR(resistance(scale + card + ".subckt s p w=1\nR1 p 0 rm w={w} l=10\n.ends\nX1 a s w=2"), 500.0, 1e-9);
+    parser::NetlistParser parser;
+    const auto parsed = parser.parse_string("t\n" + scale + ".model cm c cj=1e-3 cjsw=1e-9\nC1 a 0 cm w=2 l=10\nR1 a 0 1k\n.end\n");
+    EXPECT_NEAR(std::dynamic_pointer_cast<devices::Capacitor>(parsed.circuit->get_device("C1"))->capacitance(), 4.4e-14, 1e-24);
+}
+
+TEST(ModelLibraries, TheOptionScale) {
+    const std::string line = ".model rm r rsh=100 defw=4u\nR1 a 0 rm l=10\n";
+    EXPECT_NEAR(resistance(line + ".options scale=1e-6"), 250.0, 1e-9);
+    EXPECT_NEAR(resistance(".param u=1e-6\n" + line + ".options reltol=1e-4 scale={u}"), 250.0, 1e-9);
+    // The last one counts, as of every option; ngspice-47 uses the first SCALE
+    EXPECT_NEAR(resistance(".options scale=1e-3\n.options scale=1e-6\n" + line), 250.0, 1e-9);
+    EXPECT_EQ(test::Commands("echo", "t\nV1 a 0 1\n.options scale=1e-3\n.options scale=1e-6\n" + line).messages,
+              "Line 4: .OPTIONS SCALE is given again: 1e-6 is used in place of 0.001\n");
+    EXPECT_EQ(error_of(line + ".options scale=0"), "5: .OPTIONS SCALE must be positive");
+    EXPECT_EQ(error_of(line + ".options scale=-1"), "5: .OPTIONS SCALE must be positive");
 }
