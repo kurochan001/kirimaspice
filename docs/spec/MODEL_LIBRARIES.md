@@ -37,6 +37,9 @@ document on 2027-01-02.
 - A default on a `.SUBCKT` line and a value on an `X` line may be an expression
   without braces (`r=w*1k`). A default is evaluated only when the instance
   gives no value; an undefined name is an error then.
+- On the other element lines and on `.MODEL`, a value behind `=` may be an
+  expression without braces and blanks (`l=l/sf`), if every name in it is a
+  parameter or a function. Else the line is read as before.
 - A name that the body does not define is looked up in the instance that
   contains the `X` line, then outwards, and last among the global parameters,
   as in ngspice. **Before:** the global parameters only, so that a parameter of

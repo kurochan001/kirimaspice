@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <map>
 #include <optional>
 #include <regex>
@@ -572,9 +573,10 @@ bool is_bare_expression(std::string_view text) {
     return false;
 }
 
-// Puts braces around the expressions that stand without them for the values of
-// a .SUBCKT or an X line, r=w*1k. An expression ends at a blank.
-void brace_bare_expressions(std::string& line) {
+// Puts braces around the expressions that stand without them for a value,
+// r=w*1k, and that `counts` takes. An expression ends at a blank, and also at a
+// comma or a closing parenthesis that none within it opens.
+void brace_bare_expressions(std::string& line, const std::function<bool(std::string_view)>& counts) {
     for (std::size_t i = 0; i < line.size();) {
         if (line[i] == '{') {
             i = behind_braces(line, i);
@@ -583,11 +585,16 @@ void brace_bare_expressions(std::string& line) {
         if (line[i++] != '=') continue;
         const std::size_t begin = std::min(line.find_first_not_of(" \t", i), line.size());
         std::size_t end = begin;
+        int depth = 0;
         while (end < line.size() && line[end] != ' ' && line[end] != '\t') {
+            if (depth == 0 && (line[end] == ',' || line[end] == ')')) break;
+            if (line[end] == '(') ++depth;
+            if (line[end] == ')') --depth;
             end = line[end] == '{' ? behind_braces(line, end) : end + 1;
         }
         i = end;
-        if (begin == end || !is_bare_expression(std::string_view(line).substr(begin, end - begin))) continue;
+        const auto text = std::string_view(line).substr(begin, end - begin);
+        if (begin == end || !is_bare_expression(text) || !counts(text)) continue;
         line.insert(end, "}");
         line.insert(begin, "{");
         i += 2;
@@ -601,9 +608,9 @@ void brace_bare_expressions(std::string& line) {
 // elements, of .MODEL and of .SUBCKT. Where a value may stand and the word is
 // the name of a parameter, it is the parameter, also if a .MODEL has the name;
 // a word that no parameter has stays, for the line's parser to name. In a
-// .SUBCKT its own parameters count too. Expressions need their braces or
-// quotes, and so do the values of the other directives; only the values of
-// .SUBCKT and X lines may be expressions without them.
+// .SUBCKT its own parameters count too. Behind a '=' an expression of
+// parameters without blanks needs no braces either, l=w*2. Other expressions
+// need their braces or quotes, and so do the values of the other directives.
 std::string braces_for_parameter_names(const std::string& content, const std::map<std::string, Real>& global_params) {
     static const std::set<std::string> kSourceWords = {"DC", "AC", "PULSE", "SIN", "EXP", "PWL", "SFFM", "AM", "TRNOISE",
                                                        "TRRANDOM", "DISTOF1", "DISTOF2", "PORTNUM", "Z0"};
@@ -627,7 +634,7 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
         if (directive == ".ENDC") inside_control = false;
         const auto text = util::ltrim_view(lines[i]);
         if (directive == ".SUBCKT" || (!inside_control && !text.empty() && util::to_upper(text[0]) == 'X')) {
-            brace_bare_expressions(lines[i]);
+            brace_bare_expressions(lines[i], [](std::string_view) { return true; });
         }
         if (directive == ".SUBCKT") open.push_back(i);
         if (directive == ".ENDS" && !open.empty()) open.pop_back();
@@ -643,6 +650,29 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
     const auto is_parameter = [&](const std::string& name) {
         return global_names.contains(name) ||
             std::ranges::any_of(open, [&](std::size_t line) { return own_names[line].contains(name); });
+    };
+    // Whether a text is an expression of parameters: it names one at least, and
+    // no other word but functions. So mfg=ON-Semi and v(1)*k stay as they are.
+    const auto is_of_parameters = [&](std::string_view text) {
+        bool any = false;
+        for (std::size_t i = 0; i < text.size();) {
+            const std::size_t begin = i;
+            while (i < text.size() && (util::is_alnum(text[i]) || text[i] == '_' || text[i] == '.')) ++i;
+            if (i == begin) {
+                ++i;
+                continue;
+            }
+            if (util::is_digit(text[begin]) || text[begin] == '.') continue;
+            const auto word = util::to_upper_copy(std::string(text.substr(begin, i - begin)));
+            if (i < text.size() && text[i] == '(') {
+                if (word == "V" || word == "I") return false;
+            } else if (!is_parameter(word)) {
+                return false;
+            } else {
+                any = true;
+            }
+        }
+        return any;
     };
 
     open.clear();
@@ -662,6 +692,7 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
             continue;
         }
 
+        if (letter != 'X' && directive != ".SUBCKT") brace_bare_expressions(line, is_of_parameters);
         std::vector<Word> values = single_names(line, first, true);
         if (letter != '.') {
             // The words without '=' that stand for a value, by the element

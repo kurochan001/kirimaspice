@@ -420,6 +420,25 @@ TEST(ModelLibraries, ResistorCard) {
               "Resistor model RM: tref is not used\n");
 }
 
+// Rule 3, on the lines of elements and .MODEL cards
+TEST(ModelLibraries, ExpressionsOfParametersWithoutBraces) {
+    const auto of = [](const std::string& line, const std::string& card = "rsh=100") {
+        return resistance(".model rm r " + card + "\n.subckt s p w=2 l=10\n.param sf=2\n" + line + "\n.ends\nX1 a s");
+    };
+    EXPECT_NEAR(of("R1 p 0 rm l=l/sf w=w"), 250.0, 1e-9);
+    EXPECT_NEAR(of("R1 p 0 rm l=(l+2)*2 w=w"), 1200.0, 1e-9);
+    EXPECT_NEAR(of("R1 p 0 rm l=max(l,3) w=-w*-1"), 500.0, 1e-9);
+    EXPECT_NEAR(of("R1 p 0 r=l/sf"), 5.0, 1e-9);
+    EXPECT_NEAR(of("R1 p 0 1k m=w*2"), 250.0, 1e-9);
+    EXPECT_NEAR(resistance(".param q=50\n.model rm r(rsh=q*2 tc1=0)\nR1 a 0 rm l=5 w=2"), 250.0, 1e-9);
+    EXPECT_NEAR(resistance(".param q=50\n.model rm r(tc1=0 rsh=max(q*2,1))\nR1 a 0 rm l=5 w=2"), 250.0, 1e-9);
+    // Without a parameter, or with a name that is none, the text stays
+    EXPECT_EQ(error_of("R1 a 0 r=20/4").substr(0, 60), "3: Error parsing device 'R1': Invalid number format: '20/4' ");
+    EXPECT_EQ(error_of(".param q=1\nR1 a 0 r=q*z").substr(0, 59), "4: Error parsing device 'R1': Invalid number format: 'q*z' ");
+    const auto messages = [](const std::string& lines) { return test::Commands("echo", "t\nV1 a 0 1\n" + lines).messages; };
+    EXPECT_EQ(messages(".param on=1\n.model dx d rs=1 mfg=ON-Semi\nD1 a 0 dx\n"), "");
+}
+
 // R = 1k (1 + V) in series with 1k at 1 V: V = (sqrt(5) - 1)/2 at 27 C. The card
 // and the sizes change nothing, wherever they stand.
 TEST(ModelLibraries, AResistorByAnExpressionMayNameACard) {
