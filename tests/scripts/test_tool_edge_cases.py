@@ -260,6 +260,38 @@ class HistoryScannerTests(unittest.TestCase):
         check_banned.scan_history(self.root, ["confidential-model"], findings)
         self.assertTrue(any("file.txt:1: private pattern 1" in item for item in findings), findings)
 
+    def scan(self, private=()):
+        findings = []
+        check_banned.scan_history(self.root, private, findings)
+        return [item.split(":", 1)[1] for item in findings]
+
+    def test_message_may_name_the_contact_of_its_own_code_of_conduct(self):
+        contact, other = "conduct@" + "mail.test", "someone@" + "mail.test"
+        conduct = self.root / "CODE_OF_CONDUCT.md"
+        self.commit(f"Name {contact} before it is published")
+        self.assertEqual(self.scan(), ["1: email"])
+        conduct.write_text(f"Write to {contact}.\n")
+        self.commit(f"Publish the contact\n\nReports go to {contact}.")
+        self.assertEqual(self.scan(), ["1: email"])
+        self.assertEqual(self.scan([contact]), ["1: email", "1: private pattern 1"])
+        for address in (other, "my." + contact):
+            self.commit(f"Name {contact} and {address}")
+        self.assertEqual(self.scan(), ["1: email"] * 3)
+        (self.root / "notes.txt").write_text(f"{contact}\n")
+        self.commit("Name the contact in another file")
+        self.assertEqual(len(self.scan()), 4)
+
+    def test_committer_may_be_github_itself(self):
+        github, other = "noreply@github.com", "someone@" + "mail.test"
+        for author, committer, found in ((None, github, 0), (github, None, 1), (None, other, 1), (other, github, 1),
+                                         (None, "my." + github, 1)):
+            with self.subTest(author=author, committer=committer):
+                before = len(self.scan())
+                env = {key: value for key, value in (("GIT_AUTHOR_EMAIL", author), ("GIT_COMMITTER_EMAIL", committer)) if value}
+                with patch.dict(os.environ, env):
+                    self.commit("Merge")
+                self.assertEqual(len(self.scan()) - before, found)
+
     def test_foundry_check_ignores_case(self):
         findings = []
         check_banned.check_text("model.txt", 1, "t" + "Sm" + "c", [], findings)

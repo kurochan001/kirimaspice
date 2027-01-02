@@ -184,7 +184,9 @@ change.
 `tools/check_banned.py` looks for what must not be published: paths into a
 home directory, e-mail addresses other than GitHub noreply addresses,
 names of semiconductor foundries, binary and large files, and, with
-`--history`, commit authors without a noreply address. Names that must not
+`--history`, commit authors without a noreply address. Allowed are GitHub itself
+(`noreply@github.com`) as the committer of a merge, and in a commit message the
+contact that `CODE_OF_CONDUCT.md` publishes. Names that must not
 appear cannot be written in the repository; keep them in an untracked
 file, one per line, and pass it with `--private <file>` or the
 `KIRIMASPICE_PRIVATE_PATTERNS` environment variable. Its last line, and

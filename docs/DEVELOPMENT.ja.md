@@ -156,7 +156,8 @@ python3 tools/local_ci.py --history   # すべてのコミットも調べる
 
 `tools/check_banned.py` は、公開してはいけないものを探します。ホームディレクトリへのパス、GitHub の
 noreply 以外のメールアドレス、半導体ファウンドリの名前、バイナリや大きなファイル、`--history` を付けると
-noreply でないコミットの作者です。出てはいけない名前は、リポジトリに書けません。追跡しないファイルに
+noreply でないコミットの作者です。マージのコミッターが GitHub 自身（`noreply@github.com`）の場合と、コミットメッセージに
+`CODE_OF_CONDUCT.md` で公開している連絡先を書いた場合は認めます。出てはいけない名前は、リポジトリに書けません。追跡しないファイルに
 1 行に 1 つ書き、`--private <ファイル>` か環境変数 `KIRIMASPICE_PRIVATE_PATTERNS` で渡します。その最後の
 行と、`tools/local_ci.py` の要約の `check_banned` と `check_banned_history` の行は、
 `private patterns: yes` か `no` を示します。パターンなしの検査は、その名前を探さずに合格します。コメントと

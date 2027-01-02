@@ -12,12 +12,14 @@ Checks, each reported as <file>:<line>: <check>:
   home-path      absolute paths into a home directory (/home/<name>, /Users/<name>, C:\\Users\\<name>)
   email          e-mail addresses other than GitHub noreply and example.com/.org/.net;
                  THIRD_PARTY_NOTICES*.md and CODE_OF_CONDUCT*.md may name others
-                 (third-party copyright lines, the contact of the code of conduct)
+                 (third-party copyright lines, the contact of the code of conduct),
+                 and a commit message the contact that CODE_OF_CONDUCT.md has in that commit
   foundry        names of semiconductor foundries (models must not carry them;
                  this file, which lists them, is exempt)
   binary         tracked files that contain NUL bytes
   large          tracked files over 5 MB
-  author         (--history) commit authors or committers without a noreply address
+  author         (--history) commit authors or committers without a noreply address;
+                 GitHub itself commits a merge as noreply@github.com
   private        (--private) a line of FILE, matched without regard to case;
                  in CODE_OF_CONDUCT*.md, e-mail addresses are not matched (the
                  contact of the code of conduct is published on purpose)
@@ -37,7 +39,8 @@ from pathlib import Path
 
 HOME_PATH = re.compile(r"(/home/|/Users/|[A-Za-z]:\\+Users\\+)(?!<)[A-Za-z0-9._-]+")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-EMAIL_OK = re.compile(r"@users\.noreply\.github\.com$|@example\.(com|org|net)$", re.I)
+GITHUB_ITSELF = "noreply@github.com"  # the committer of a merge on the web page
+EMAIL_OK = re.compile(r"@users\.noreply\.github\.com$|^noreply@github\.com$|@example\.(com|org|net)$", re.I)
 EMAIL_FREE_FILES = re.compile(r"(^|[/ ])(THIRD_PARTY_NOTICES|CODE_OF_CONDUCT)(\.ja)?\.md$")
 CONTACT_FILES = re.compile(r"(^|[/ ])CODE_OF_CONDUCT(\.ja)?\.md$")
 FOUNDRY = re.compile(r"\b(TSMC|UMC|SMIC|GlobalFoundries|GLOBALFOUNDRIES|Samsung Foundry|TowerJazz|X-FAB)\b", re.I)
@@ -95,18 +98,28 @@ def scan_tree(root: Path, private, out):
         check_file(path, path, data, private, out)
 
 
+def published_contacts(root: Path, sha: str):
+    """The addresses that the code of conduct names in a commit"""
+    if not git(root, "ls-tree", sha, "--", "CODE_OF_CONDUCT.md"):
+        return set()
+    return set(EMAIL.findall(git(root, "show", f"{sha}:CODE_OF_CONDUCT.md").decode("utf-8", "replace")))
+
+
 def scan_history(root: Path, private, out):
     seen_files = set()
     for sha in git(root, "rev-list", "--all").decode().splitlines():
         name = f"commit {sha[:12]}"
         metadata = git(root, "show", "-s", "--format=%ae%x00%ce%x00%an%x00%cn%x00%B", sha)
         ae, ce, author, committer, message = metadata.decode("utf-8", "replace").split("\0", 4)
-        for e in (ae, ce):
+        addresses = [ae] if ce == GITHUB_ITSELF else [ae, ce]
+        for e in addresses:
             if not e.endswith("@users.noreply.github.com"):
                 out.append(f"{name}:0: author")
         check_text(name, 0, author, private, out)
         check_text(name, 0, committer, private, out)
+        contacts = published_contacts(root, sha) if EMAIL.search(message) else set()
         for n, line in enumerate(message.splitlines(), 1):
+            line = EMAIL.sub(lambda m: "" if m.group(0) in contacts else m.group(0), line)
             check_text(name, n, line, private, out)
 
         # Snapshot traversal includes binary blobs and changes made only by a
