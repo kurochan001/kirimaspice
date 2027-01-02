@@ -1822,17 +1822,14 @@ M1 d g 0 0 nch W=5u L=3u
 .model nch.2 NMOS(LEVEL=54 VERSION=4.8.3 LMIN=2u LMAX=4u WMIN=1u WMAX=10u VTH0=0.40)
 ```
 
-The choice is that of ngspice-47 (runs of 2026-12-25), and the order of the
-cards makes no difference:
+The choice is that of ngspice-47 (runs of 2026-12-25 and 2027-01-02):
 
 - A card named just `nch` goes first, whatever the size. A line that names
   `nch.2` takes that card for any size.
-- The limits belong to the range. Where several cards hold the size, as at a
-  common limit, the one with the largest `LMIN` is taken, then the one with the
-  largest `WMIN`. ngspice takes the last one of the netlist, which is the same
-  card when the cards stand in ascending order.
-- A size up to 1 nm outside of every card still takes the nearest. Any other
-  size without a card, a line without `L` or `W`, and cards without all four
+- The limits belong to the range, and a size up to 1 nm outside is still in it.
+- Where several cards hold the size, as at a common limit, the last one of the
+  netlist is taken. The numbers in the names do not matter.
+- A size without a card, a line without `L` or `W`, and cards without all four
   limits are errors.
 - `W` is the width of all `NF` fingers. With `.OPTIONS WNFLAG=1`, `W/NF` is
   compared instead. `M` does not count.

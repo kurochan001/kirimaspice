@@ -426,6 +426,7 @@ void parse_model_directive(const std::vector<std::string>& tokens, ParseState& s
     model.device_type = device_type;
     model.params = params;
     model.version = model_version;
+    model.line = state.line_number;
 
     // A .MODEL in a .SUBCKT is local to its body, where it hides a global
     // model of its name (BodyLineReader); one at the top level is global.

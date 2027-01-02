@@ -80,6 +80,43 @@ TEST(BinnedModels, LimitsBelongToTheCardThatStartsThere) {
     EXPECT_DOUBLE_EQ(of_size("L=1.98u W=5u", overlapping), 0.31);
 }
 
+// Of several cards that hold a size the last one of the netlist counts, whatever
+// their numbers, as in ngspice-47 (run 2027-01-02)
+TEST(BinnedModels, TheLastCardOfTheNetlistCounts) {
+    const std::string narrow_short = "lmin=1u lmax=2u wmin=1u wmax=5u", narrow_long = "lmin=2u lmax=4u wmin=1u wmax=5u",
+                      wide_short = "lmin=1u lmax=2u wmin=5u wmax=10u", wide_long = "lmin=2u lmax=4u wmin=5u wmax=10u";
+    const std::string down = card("nch.1", wide_long, 0.34) + card("nch.2", wide_short, 0.33) +
+                             card("nch.3", narrow_long, 0.32) + card("nch.4", narrow_short, 0.31);
+    EXPECT_DOUBLE_EQ(of_size("L=2u W=5u", down), 0.31);
+    EXPECT_DOUBLE_EQ(of_size("L=2u W=7u", down), 0.33);
+    EXPECT_DOUBLE_EQ(of_size("L=3u W=5u", down), 0.32);
+    const std::string mixed = card("nch.10", narrow_long, 0.32) + card("nch.9", wide_long, 0.34) +
+                              card("nch.2", narrow_short, 0.31) + card("nch.1", wide_short, 0.33);
+    EXPECT_DOUBLE_EQ(of_size("L=2u W=5u", mixed), 0.33);
+    EXPECT_DOUBLE_EQ(of_size("L=2u W=3u", mixed), 0.31);
+    EXPECT_DOUBLE_EQ(of_size("L=3u W=5u", mixed), 0.34);
+    // The limits reach 1 nm further
+    EXPECT_DOUBLE_EQ(of_size("L=2.0009u W=3u", mixed), 0.31);
+    EXPECT_DOUBLE_EQ(of_size("L=2.0011u W=3u", mixed), 0.32);
+}
+
+// The order is that of the lines, also where each instance reads some of the
+// cards with its own parameters
+TEST(BinnedModels, OrderOfCardsInASubcircuit) {
+    const auto inside = [](const std::string& cards) {
+        return vth0("X0 0 0 cell k=0.01\nX1 d g cell\n.subckt cell d g k=0\nM1 d g 0 0 nch L=2u W=5u\n" + cards + ".ends\n",
+                    "X1.M1");
+    };
+    const std::string first = card("nch.1", "lmin=1u lmax=2u wmin=1u wmax=10u", 0.31);
+    const std::string second = card("nch.2", "lmin=2u lmax=4u wmin=1u wmax=10u", 0.32);
+    const std::string own_first = ".model nch.1 nmos level=14 lmin=1u lmax=2u wmin=1u wmax=10u vth0={0.31+k}\n";
+    const std::string own_second = ".model nch.2 nmos level=14 lmin=2u lmax=4u wmin=1u wmax=10u vth0={0.32+k}\n";
+    EXPECT_DOUBLE_EQ(inside(own_first + second), 0.32);
+    EXPECT_DOUBLE_EQ(inside(first + own_second), 0.32);
+    EXPECT_DOUBLE_EQ(inside(own_second + first), 0.31);
+    EXPECT_DOUBLE_EQ(inside(second + own_first), 0.31);
+}
+
 TEST(BinnedModels, ANanometreOutsideIsAccepted) {
     EXPECT_DOUBLE_EQ(of_size("L=0.9995u W=5u"), 0.31);
     EXPECT_DOUBLE_EQ(of_size("L=4.0005u W=5u"), 0.32);

@@ -366,9 +366,6 @@ Both programs ran one circuit for each device below, in the typical corner at 27
 | IHP SG13G2 | `cap_cmim`, magnitude behind 1 kΩ at 1 GHz | 0.905415 | 0.905415 |
 | | `schottky_nbl1`, voltage at 100 µA | 505.000 mV | 505.007 mV |
 
-- [ ] **Sizes on the limit of two cards.** In the SKY130 models of `libs.tech/combined`, W = 1, 3, 5 and 7 µm
-  are such limits. The two programs [take different cards](REFERENCE_MANUAL.md#binning-of-bsim3-and-bsim4-cards) there,
-  and the drain current of `nfet_01v8` in the corners `ss` and `ff` differed by up to 1.1 % at the sizes tried. Off the limits it was the same.
 - [ ] **Variation.** ngspice-47 draws the random numbers of `agauss` in every run, kirimaspice only in `.MC`.
   For GF180MCU set `sw_stat_global` and `sw_stat_mismatch` to 0 before you compare.
 - [ ] **The poly resistors of GF180MCU** are almost short circuits in ngspice-47

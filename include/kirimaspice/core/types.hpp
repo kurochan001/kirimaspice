@@ -195,6 +195,9 @@ struct ModelDefinition {
     /// Whether the card is one of a .SUBCKT, in the configuration that the
     /// bodies of the subcircuit are read with
     bool of_subcircuit = false;
+    /// The line of the netlist with the card, counted with the files that it
+    /// includes: of several cards for one size the last is used
+    std::size_t line = 0;
 };
 
 /// Cards by name, ignoring case as SPICE does

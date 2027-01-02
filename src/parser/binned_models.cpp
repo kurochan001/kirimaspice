@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <stdexcept>
-#include <tuple>
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -22,8 +21,11 @@ struct Bin {
     const ModelDefinition* card;
     Real lmin, lmax, wmin, wmax;
 
-    bool holds(Real l, Real w, Real margin) const {
-        return l >= lmin - margin && l <= lmax + margin && w >= wmin - margin && w <= wmax + margin;
+    // Limits are often written with few digits: 1 nm outside is still inside,
+    // and a little more for the rounding of a size
+    bool holds(Real l, Real w) const {
+        constexpr Real kMargin = 1.001e-9;
+        return l >= lmin - kMargin && l <= lmax + kMargin && w >= wmin - kMargin && w <= wmax + kMargin;
     }
 };
 
@@ -87,20 +89,13 @@ const ModelDefinition& choose_card_of_size(const std::vector<const ModelDefiniti
     }
     const Real width = width_of_one_finger && nf != instance.end() && nf->second > 0.0 ? w->second / nf->second
                                                                                       : w->second;
-    // A size on a common limit of two cards belongs to the one that starts
-    // there, whatever the order of the cards. A size that no card holds may
-    // be up to 1 nm outside, as in ngspice-47: limits are often written with
-    // few digits. 1 pm is the rounding of a size.
-    for (const Real margin : {1e-12, 1.001e-9}) {
-        const Bin* best = nullptr;
-        for (const auto& bin : bins) {
-            if (bin.holds(l->second, width, margin) &&
-                (!best || std::tie(bin.lmin, bin.wmin) > std::tie(best->lmin, best->wmin))) {
-                best = &bin;
-            }
-        }
-        if (best) return *best->card;
+    // Of several cards that hold the size, as at a common limit, the last one
+    // of the netlist is taken, as in ngspice-47 (run 2027-01-02)
+    const Bin* last = nullptr;
+    for (const auto& bin : bins) {
+        if (bin.holds(l->second, width) && (!last || bin.card->line > last->card->line)) last = &bin;
     }
+    if (last) return *last->card;
     throw std::invalid_argument(fmt::format("MOSFET model {}: none of its cards ({}) is for L={:g} and W={:g}", name,
                                             names_of(cards), l->second, width));
 }

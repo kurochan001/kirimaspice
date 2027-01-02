@@ -295,9 +295,6 @@ X1 d g 0 0 sky130_fd_pr__nfet_01v8 w=1 l=0.15
 | IHP SG13G2 | `cap_cmim`、1 kΩ の後での 1 GHz の大きさ | 0.905415 | 0.905415 |
 | | `schottky_nbl1`、100 µA での電圧 | 505.000 mV | 505.007 mV |
 
-- [ ] **2 枚のカードの境界にある寸法。** SKY130 の `libs.tech/combined` のモデルでは、W = 1、3、5、7 µm が境界です。
-  そこでは 2 つのプログラムが[別のカードを選ぶ](REFERENCE_MANUAL.ja.md#bsim3-と-bsim4-のカードのビニング)ため、コーナー `ss` と `ff` の
-  `nfet_01v8` のドレイン電流が、試した寸法では最大 1.1 % 違いました。境界でない寸法では同じでした。
 - [ ] **ばらつき。** ngspice-47 は、どの実行でも `agauss` の乱数を引きます。kirimaspice が引くのは `.MC` だけです。GF180MCU では、
   `sw_stat_global` と `sw_stat_mismatch` を 0 にしてから比べてください。
 - [ ] **GF180MCU のポリ抵抗**は、ngspice-47 ではほぼ短絡になります（[理由](../KNOWN_ISSUES.ja.md#ネットリストの入力)）。
