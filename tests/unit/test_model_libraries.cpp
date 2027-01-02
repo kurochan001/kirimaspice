@@ -290,3 +290,55 @@ TEST(ModelLibraries, DefinitionsInsideThatAreRefused) {
     EXPECT_EQ(error_of(".subckt s p\n" + inner + "X1 a s"), "3: .SUBCKT s has no .ENDS");
     EXPECT_EQ(error_of(".subckt s p\n.subckt t p\nX3 p s\n.ends\nX2 p t\n.ends\nX1 a s").substr(0, 2), "5:");
 }
+
+// Rule 5: the spelling of values
+
+TEST(ModelLibraries, QuotesInBraces) {
+    const std::string q = ".param q=1k\n";
+    EXPECT_NEAR(resistance(q + "R1 a 0 {\"q*2\"}"), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(q + "R1 a 0 { 'q * 3' }"), 3000.0, 1e-9);
+    EXPECT_NEAR(resistance(q + "R1 a 0 r={\"q*2\"} tc1={'0'}"), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(q + ".model rm r r={\"q*2\"}\nR1 a 0 rm"), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(q + ".subckt s p r={'q*2'}\nR1 p 0 {\"r+1\"}\n.ends\nX1 a s r={\"q*4\"}"), 4001.0, 1e-9);
+    EXPECT_NEAR(resistance(".param q={\"1k*2\"}\nR1 a 0 {q}"), 2000.0, 1e-9);  // ngspice-47 refuses it here
+    EXPECT_EQ(error_of(q + "R1 a 0 r=\"q*2\""), "4: Error parsing device 'R1': Invalid number format: '\"q*2\"' has no digits");
+}
+
+TEST(ModelLibraries, CommasBetweenValues) {
+    const std::string line = "\nR1 a 0 rm l=2u w=1u";
+    EXPECT_NEAR(resistance(".model rm r rsh=1k, narrow=0, tnom=27" + line), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(".model rm r rsh=1k,narrow=0,tnom=27," + line), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(".model rm r (rsh=1k, narrow=0, tnom=27, )" + line), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(".model rm r(\n+ rsh={max(1k, 2)},\n+ narrow=0,\n+)" + line), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(".model rm r rsh=1k, ; a comment" + line), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(".model rm r rsh=1k\nR1 a 0 rm l=2u, w=1u,"), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance("R1 a 0 1k, tc1=0, m=2"), 500.0, 1e-9);
+    EXPECT_NEAR(resistance(".param q=max(1k,2), w=3,\nR1 a 0 {q*w}"), 3000.0, 1e-9);
+    EXPECT_NEAR(resistance(".param f(x,y)='x*y'\nR1 a 0 {f(1k, 2)}"), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(".param q={1>0 ? max(1k, 2) : 3}, w=2\nR1 a 0 {q*w}"), 2000.0, 1e-9);
+    // Behind a list the next word is no name; on .SUBCKT and X lines a comma stays an error
+    EXPECT_EQ(error_of("R1 a 0 1k,2").substr(0, 59), "3: Error parsing device 'R1': Invalid number format: '1k,2'");
+    EXPECT_EQ(error_of(".subckt s p r=1 w=1\nR1 p 0 {r*w}\n.ends\nX1 a s r=1k, w=2").substr(0, 29), "6: Error parsing device 'X1':");
+}
+
+// As outside of a Monte Carlo run, though this one has random numbers
+TEST(ModelLibraries, ASigmaOfZeroIsNoVariation) {
+    RandomNumbers random;
+    random.normal = random.uniform = [] { return 0.75; };
+    EXPECT_NEAR(resistance("R1 a 0 {agauss(1k,100,0)}", random), 1000.0, 1e-9);
+    EXPECT_NEAR(resistance("R1 a 0 {gauss(1k,0.1,0)}", random), 1000.0, 1e-9);
+    EXPECT_NEAR(resistance("R1 a 0 {agauss(1k,100,1)}", random), 1075.0, 1e-9);
+    EXPECT_EQ(error_of("R1 a 0 {agauss(1k,100,-1)}"), "3: Error parsing device 'R1': agauss: sigma must be positive");
+}
+
+TEST(ModelLibraries, TheKindOfAControlledSource) {
+    const std::string rest = "\nR2 b 0 1k\nI1 0 a 1m\nR1 a 0 1k\n";
+    EXPECT_NEAR(Solved("E1 b 0 VCVS a 0 2" + rest)("b"), 2.0, 1e-9);
+    EXPECT_NEAR(Solved("E1 b 0 vcvs value={3*v(a)}" + rest)("b"), 3.0, 1e-9);
+    EXPECT_NEAR(Solved("G1 0 b vccs a 0 2m" + rest)("b"), 2.0, 1e-9);
+    EXPECT_NEAR(Solved("G1 0 b VCCS cur='3m*v(a)'" + rest)("b"), 3.0, 1e-9);
+    EXPECT_NEAR(Solved("V1 a c 0\nR3 c 0 1k\nF1 0 b cccs V1 2" + rest)("b"), 1.0, 1e-9);
+    EXPECT_NEAR(Solved("V1 a c 0\nR3 c 0 1k\nH1 b 0 ccvs V1 2k" + rest)("b"), 1.0, 1e-9);
+    // A node of that name, where the line needs the word
+    EXPECT_NEAR(Solved("E1 b 0 vcvs 0 2\nR3 a vcvs 1\nR4 vcvs 0 1meg" + rest)("b"), 2.0, 3e-3);
+}

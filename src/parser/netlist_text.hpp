@@ -69,6 +69,7 @@ std::string with_letter_for_micro(std::string_view line);
 std::string whole_netlist(std::istream& input, const std::filesystem::path& path, bool with_includes,
                           SourceLines& source);
 std::string preprocess_continuations(const std::string& content);
+std::string values_without_marks(const std::string& content);
 std::string braces_for_quotes(const std::string& content);
 std::string functions_of_param_lines(const std::string& content);
 std::string measures_written_out(const std::string& content);

@@ -59,7 +59,7 @@ inline std::vector<std::string> split_function_arguments(const std::string& list
 /// nom. gauss and agauss have the standard deviation nom rvar / sigma and
 /// avar / sigma, unif and aunif are uniform within nom (1 +- rvar) and
 /// nom +- avar, and limit is nom - avar or nom + avar. They give nom without
-/// a source of random numbers (SimulationConfig::random).
+/// a source of random numbers (SimulationConfig::random), and with a sigma of 0.
 class RandomFunction : public exprtk::ifunction<Real> {
 public:
     /// The names, by which each function knows its rule
@@ -77,8 +77,9 @@ public:
         return nominal + (name_ == "unif" ? nominal * variation : variation) * (2.0 * u - 1.0);
     }
     Real operator()(const Real& nominal, const Real& variation, const Real& sigma) override {
-        if (!(sigma > 0.0)) throw std::runtime_error(fmt::format("{}: sigma must be positive", name_));
-        if (!numbers_.normal) return nominal;
+        // Libraries switch the variation off with a sigma of 0
+        if (!(sigma >= 0.0)) throw std::runtime_error(fmt::format("{}: sigma must be positive", name_));
+        if (!numbers_.normal || sigma == 0.0) return nominal;
         return nominal + (name_ == "gauss" ? nominal * variation : variation) / sigma * numbers_.normal();
     }
 

@@ -325,6 +325,110 @@ std::string preprocess_continuations(const std::string& content) {
     return output.str();
 }
 
+namespace {
+
+// Drops one pair of quotes around the whole of an expression in braces,
+// {"q*2"} or {'q*2'}
+void drop_quotes_in_braces(std::string& line) {
+    for (std::size_t open = line.find('{'); open != std::string::npos; open = line.find('{', open + 1)) {
+        const std::size_t first = line.find_first_not_of(" \t", open + 1);
+        if (first == std::string::npos || (line[first] != '"' && line[first] != '\'')) continue;
+        const std::size_t last = line.find(line[first], first + 1);
+        if (last == std::string::npos) return;
+        if (const std::size_t close = line.find_first_not_of(" \t", last + 1); close != std::string::npos && line[close] == '}') {
+            line[first] = line[last] = ' ';
+        }
+    }
+}
+
+// Writes a blank for each comma that stands between a value and the next
+// name=, or at the end of the line: .model d1 d (is=1f, n=1). One in braces,
+// quotes or brackets, max(a,b), stays; those around all parameters of a card
+// are no brackets of a value.
+void drop_commas_between_values(std::string& line, bool card) {
+    int depth = 0;
+    char quote = 0;
+    std::size_t around = std::string::npos;  // where the bracket around the parameters of a card opens
+    if (card) {
+        const std::size_t equals = line.find('=');
+        const std::size_t open = line.find('(');
+        if (open < equals) around = open;
+    }
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        const char c = line[i];
+        if (quote) {
+            if (c == quote) quote = 0;
+        } else if (c == '"' || c == '\'') {
+            quote = c;
+        } else if (std::strchr("([{", c)) {
+            if (i != around) ++depth;
+        } else if (std::strchr(")]}", c)) {
+            if (depth > 0) --depth;
+        } else if (c == ',' && depth == 0) {
+            std::size_t next = std::min(line.find_first_not_of(" \t", i + 1), line.size());
+            const bool at_end = next == line.size() || (around != std::string::npos && line[next] == ')');
+            const std::size_t name = next;
+            while (next < line.size() && (util::is_alnum(line[next]) || line[next] == '_')) ++next;
+            const std::size_t equals = std::min(line.find_first_not_of(" \t", next), line.size());
+            const bool name_follows = next > name && equals < line.size() && line[equals] == '=' && line.substr(equals, 2) != "==";
+            if (at_end || name_follows) line[i] = ' ';
+        }
+    }
+}
+
+// Drops the word VCVS behind the nodes of an E line, VCCS of a G, CCCS of an F
+// and CCVS of an H line. It is a node where the line has no more words than it
+// needs, G1 a b vccs 0 2m.
+void drop_source_kind(std::string& line) {
+    static const std::map<char, std::string> kWords = {{'E', "VCVS"}, {'G', "VCCS"}, {'F', "CCCS"}, {'H', "CCVS"}};
+    const char letter = util::to_upper(util::ltrim_view(line)[0]);
+    const auto word = kWords.find(letter);
+    if (word == kWords.end()) return;
+    const auto tokens = util::split_netlist_line(line);
+    if (tokens.size() < 5 || !util::equals_icase(tokens[3], word->second)) return;
+    const auto words = std::ranges::count_if(tokens, [](const auto& token) { return !token.contains('='); });
+    if ((letter == 'E' || letter == 'G') && words == 6) return;
+    std::size_t at = 0;
+    for (std::size_t k = 0; k < 3; ++k) at = line.find(tokens[k], at) + tokens[k].size();
+    at = line.find(tokens[3], at);
+    line.replace(at, tokens[3].size(), tokens[3].size(), ' ');
+}
+
+}  // namespace
+
+// The netlist without the marks that libraries write around values and that
+// mean nothing (docs/spec/MODEL_LIBRARIES.md, rule 5): quotes in braces,
+// commas between parameters, and the kind of a controlled source. Every word
+// keeps its place. The commands of a .CONTROL block and the directives with
+// their own quotes stay.
+std::string values_without_marks(const std::string& content) {
+    std::istringstream input(content);
+    std::string out;
+    out.reserve(content.size());
+    std::string line;
+    bool title = true;
+    bool inside_control = false;
+    while (std::getline(input, line)) {
+        const auto text = util::ltrim_view(line);
+        if (!title && !text.empty()) {
+            const std::string directive = text[0] == '.' ? first_word(line) : "";
+            if (directive == ".CONTROL") inside_control = true;
+            if (directive == ".ENDC") inside_control = false;
+            const bool card = directive == ".MODEL";
+            const bool element = util::is_alpha(text[0]);
+            if (!inside_control && (card || element || directive == ".PARAM" || directive == ".PARAMS" || directive == ".SUBCKT")) {
+                drop_quotes_in_braces(line);
+                if (directive != ".SUBCKT" && util::to_upper(text[0]) != 'X') drop_commas_between_values(line, card);
+                if (element) drop_source_kind(line);
+            }
+        }
+        title = false;
+        out += line;
+        out += '\n';
+    }
+    return out;
+}
+
 // The netlist with each expression in single quotes, R1 a b '2*rv', written in
 // braces, as ngspice reads it. The quotes that do not hold an expression of
 // the netlist stay: those of .MEASURE, which reads its own (par('v(a)/2')),

@@ -868,7 +868,7 @@ private:
             celsius = it->second;
             it = given.erase(it);
         }
-        auto lines = circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(netlist)));
+        auto lines = circuit::behavioral_lines(functions_of_param_lines(braces_for_quotes(values_without_marks(netlist))));
         if (given_values) lines += given_values->lines();
         const auto content = std::make_shared<const NetlistText>(std::move(lines), source, given_values, osdi_catalog);
         const bool at_temperature =
