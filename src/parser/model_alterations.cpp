@@ -44,6 +44,7 @@ const Names& same_parameters(const ModelDefinition& card) {
     static const Names igbt = {{"veg_th", "vge_th", "vth"}, {"vce", "vce_sat", "vcesat"}, {"ceg", "cge"}, {"cce", "cec"}};
     static const Names power_mosfet = {{"vth0", "vto"}, {"tcvth", "vtotc"}, {"bex", "mu"}};
     static const Names resistor = {{"r", "res"}, {"tc1", "tc1r"}, {"tc2", "tc2r"}};
+    static const Names capacitor = {{"cj", "cox"}, {"cjsw", "capsw"}};
     static const Names triac = {{"dv_dt", "dvdt"}};
     static const Names none;
     switch (card.device_type) {
@@ -74,6 +75,7 @@ const Names& same_parameters(const ModelDefinition& card) {
         case DeviceType::POWER_MOSFET_N:
         case DeviceType::POWER_MOSFET_P: return power_mosfet;
         case DeviceType::RESISTOR: return resistor;
+        case DeviceType::CAPACITOR: return capacitor;
         case DeviceType::TRIAC: return triac;
         default: return none;
     }

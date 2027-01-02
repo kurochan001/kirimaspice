@@ -1003,8 +1003,13 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
         resistor->set_noisy(noisy);
     } else if (letter == 'C') {
         const auto of_card = parameters.take("cap");
-        const auto bottom = parameters.take("cj");
-        const Real sidewall = parameters.take("cjsw").value_or(0.0);
+        // COX and CAPSW are CJ and CJSW in ngspice-47
+        const auto either = [&](const char* name, const char* other) {
+            const auto value = parameters.take(name);
+            return value ? value : parameters.take(other);
+        };
+        const auto bottom = either("cj", "cox");
+        const Real sidewall = either("cjsw", "capsw").value_or(0.0);
         const auto thickness = parameters.take("thick");
         const Real permittivity = core::OXIDE_PERMITTIVITY * parameters.take("di").value_or(3.9) / 3.9;
         if (!value) value = of_card;

@@ -88,6 +88,7 @@ document on 2027-01-02.
   from each side: w = `W` − `NARROW` − 2 `DW`, l = `L` − `SHORT` − 2 `DLR`.
   `NARROW` and `SHORT` stay as the ngspice manual has them. `TREF` is named in a
   warning and not used, as in ngspice.
+- **Capacitor.** `COX` and `CAPSW` are `CJ` and `CJSW`.
 - **Resistor with an expression of voltages** (`r='...v(a,b)...'`) may also name
   a model, `L` and `W`. As in ngspice, only the expression and the `TC1`, `TC2`
   of the line count, and the resistor has no noise.

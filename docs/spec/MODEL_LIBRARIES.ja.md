@@ -85,6 +85,7 @@ ngspice 向けのモデルライブラリには、kirimaspice が読めない書
   w = `W` − `NARROW` − 2 `DW`、l = `L` − `SHORT` − 2 `DLR` です。`NARROW` と `SHORT` は、
   今と同じく ngspice のマニュアルの式に従います。`TREF` は、ngspice と同じく警告を
   出して使いません。
+- **キャパシタ。** `COX`、`CAPSW` は `CJ`、`CJSW` です。
 - **電圧の式で与える抵抗**（`r='...v(a,b)...'`）に、モデル、`L`、`W` も書けます。
   ngspice と同じく、効くのは式と、その行の `TC1`、`TC2` だけで、雑音はありません。
 - **ダイオード `LEVEL=3`。** 行に `W` と `L` があれば、`AREA` と `PJ` の代わりに、面積は

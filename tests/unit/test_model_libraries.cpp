@@ -420,6 +420,16 @@ TEST(ModelLibraries, ResistorCard) {
               "Resistor model RM: tref is not used\n");
 }
 
+TEST(ModelLibraries, CapacitorCard) {
+    const auto of = [](const std::string& card) {
+        parser::NetlistParser parser;
+        const auto parsed = parser.parse_string("t\nR1 a 0 1k\nC1 a 0 cm l=10u w=2u\n.model cm c " + card + "\n.end\n");
+        return std::dynamic_pointer_cast<devices::Capacitor>(parsed.circuit->get_device("C1"))->capacitance();
+    };
+    EXPECT_NEAR(of("cox=1e-3"), 2e-14, 1e-24);
+    EXPECT_NEAR(of("cox=1e-3 capsw=1e-9"), 4.4e-14, 1e-24);
+}
+
 // The type of a compact model that is not loaded
 TEST(ModelLibraries, ACardOfAnUnknownTypeInABody) {
     const std::string body = "R9 a 0 1k\n.subckt s p\n.model mx some_cmc\nR1 p 0 1k\n.ends\n";
