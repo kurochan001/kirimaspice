@@ -449,7 +449,7 @@ private:
         } catch (const ParseError&) {
             return out;  // in a body without an instance: the simulation does not read it
         }
-        if (words.model == 0 && !words.expression && std::string_view("RCL").contains(words.type)) {
+        if (words.model == 0 && (words.type == 'R' || (!words.expression && std::string_view("CL").contains(words.type)))) {
             words.model = passive_model(words, config);
         }
         out["kind"] = kind_of(words, config);
@@ -465,15 +465,17 @@ private:
         for (const std::size_t k : words.elements) {
             out["elements"].push_back({{"name", words.tokens[k]}, {"location", statement.find(words.tokens[k])}});
         }
-        // Behind the nodes and names; the brackets of an A element close there too
-        const std::size_t behind = std::max({std::size_t{1}, words.nodes.empty() ? 0 : words.nodes.back() + 1,
-                                             words.elements.empty() ? 0 : words.elements.back() + 1});
+        const std::string name = words.model == 0 ? "" : words.type == 'X' ? written_name(words.tokens[words.model])
+                                                                          : words.tokens[words.model];
         const auto add_model = [&] {
-            const std::string name = words.type == 'X' ? written_name(words.tokens[words.model]) : words.tokens[words.model];
             out["model"] = {{"name", name}, {"location", statement.find(name)}};
             if (subcircuit != places_.end()) out["circuit"] = subcircuit->second;
         };
-        const bool model_first = words.model != 0 && (words.model == behind || words.type == 'A');
+        // Where the line has it, behind the nodes and names: the reader may have
+        // moved its words. The brackets of an A element close there too.
+        const Json behind = statement.rest();
+        const bool model_first = words.model != 0 && (words.type == 'A' || (!behind.is_null() &&
+                                                      Statement(statement).find(name) == behind["location"]));
         if (model_first) add_model();
         if (auto value = statement.rest(); !value.is_null()) out["value"] = std::move(value);
         if (words.model != 0 && !model_first) add_model();

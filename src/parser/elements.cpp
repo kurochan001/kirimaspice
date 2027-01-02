@@ -199,7 +199,9 @@ static std::string with_frequency_table(const std::string& expression, const std
 // source (B, E, G). The others are such sources too, with the equation of the
 // element: V(n+,n-)/R of a resistance R, C ddt(V(n+,n-)) of a capacitance C,
 // ddt(Q) of a charge Q, and the voltage L ddt(I) of an inductance L. So every
-// analysis stamps a BehavioralSource. TC1 and TC2 multiply the value; M, also
+// analysis stamps a BehavioralSource. A resistance may name a card, L and W
+// too, which change nothing (docs/spec/MODEL_LIBRARIES.md, rule 7): its value
+// is the expression. TC1 and TC2 of the line multiply the value; M, also
 // that of a subcircuit instance, multiplies a current and divides an
 // inductance.
 static void parse_behavioral_device(const std::vector<std::string>& tokens, const circuit::BehavioralForm& form,
@@ -231,6 +233,14 @@ static void parse_behavioral_device(const std::vector<std::string>& tokens, cons
     for (std::size_t k = 3; k + 1 < tokens.size(); ++k) {
         const std::size_t equals = tokens[k].find('=');
         const std::string key = util::to_lower_copy(tokens[k].substr(0, equals));
+        if (form.kind == 'R' && equals == std::string::npos) {
+            const auto* card = state.config->find_model(tokens[k]);
+            if (card && card->device_type == DeviceType::RESISTOR) continue;
+            if (!card && !state.resolving_deferred) {
+                throw UnresolvedDefinition(fmt::format("Undefined resistor model: {}", tokens[k]), state.line_number);
+            }
+        }
+        if (form.kind == 'R' && (key == "l" || key == "w")) continue;
         Real* coefficient = coefficients.coefficient(key);
         const bool inverts = key == "reciproctc" && form.kind != 'R';
         if (equals == std::string::npos || (!coefficient && !inverts)) {
@@ -923,6 +933,13 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
         const auto of_card = parameters.take(name);
         return line ? line : of_card;
     };
+    if (letter == 'R') {
+        // TC1R and TC2R are the same two
+        for (const auto& [name, coefficient] : {std::pair{"tc1r", &tc1}, {"tc2r", &tc2}}) {
+            const auto of_card = parameters.take(name);
+            if (!*coefficient) *coefficient = of_card;
+        }
+    }
     scaling.tc1 = line_or_card(tc1, "tc1").value_or(0.0);
     scaling.tc2 = line_or_card(tc2, "tc2").value_or(0.0);
 
@@ -936,8 +953,13 @@ static void parse_passive_device(const std::vector<std::string>& tokens, char le
         const auto default_width = parameters.take("defw");
         auto w = letter == 'R' ? line_or_card(width, "w") : width;
         if (!w) w = default_width;
-        const Real shorter = parameters.take("short").value_or(0.0);
-        const Real narrower = parameters.take("narrow").value_or(0.0);
+        Real shorter = parameters.take("short").value_or(0.0);
+        Real narrower = parameters.take("narrow").value_or(0.0);
+        if (letter == 'R') {
+            // Of each of the two sides
+            shorter += 2.0 * parameters.take("dlr").value_or(0.0);
+            narrower += 2.0 * parameters.take("dw").value_or(0.0);
+        }
         if (!l || !needed) return std::nullopt;
         if (!w) {
             w = 1e-6;

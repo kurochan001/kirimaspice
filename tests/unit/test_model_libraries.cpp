@@ -12,6 +12,7 @@
 #include <cmath>
 #include <random>
 #include <string>
+#include <vector>
 
 #include "control_commands.hpp"
 #include "kirimaspice/devices/capacitor.hpp"
@@ -395,4 +396,41 @@ TEST(ModelLibraries, TheOptionScale) {
               "Line 4: .OPTIONS SCALE is given again: 1e-6 is used in place of 0.001\n");
     EXPECT_EQ(error_of(line + ".options scale=0"), "5: .OPTIONS SCALE must be positive");
     EXPECT_EQ(error_of(line + ".options scale=-1"), "5: .OPTIONS SCALE must be positive");
+}
+
+// Rule 7: cards
+
+TEST(ModelLibraries, ResistorCard) {
+    const auto of = [](const std::string& card, const std::string& line = "") {
+        return resistance(".options temp=77\n.model rm r rsh=100 " + card + "\nR1 a 0 rm w=2u l=10u " + line);
+    };
+    EXPECT_NEAR(of("dw=0.05u"), 100.0 * 10.0 / 1.9, 1e-9);
+    EXPECT_NEAR(of("dlr=0.1u"), 100.0 * 9.8 / 2.0, 1e-9);
+    // NARROW and SHORT once, as in ngspice's manual; the program takes them for DW and DLR
+    EXPECT_NEAR(of("dw=0.05u dlr=0.1u narrow=0.1u short=0.3u"), 100.0 * 9.5 / 1.8, 1e-9);
+    EXPECT_NEAR(of("tc1r=1e-3 tc2r=2e-6"), 500.0 * 1.055, 1e-9);
+    EXPECT_NEAR(of("tc1r=1e-3 tc2r=2e-6", "tc1=2e-3"), 500.0 * 1.105, 1e-9);
+    EXPECT_EQ(test::Commands("echo", "t\nV1 a 0 1\n.model rm r rsh=100 tref=77\nR1 a 0 rm w=1u l=1u\n").messages,
+              "Resistor model RM: tref is not used\n");
+}
+
+// R = 1k (1 + V) in series with 1k at 1 V: V = (sqrt(5) - 1)/2 at 27 C. The card
+// and the sizes change nothing, wherever they stand.
+TEST(ModelLibraries, AResistorByAnExpressionMayNameACard) {
+    const std::string rest = "\nV1 a 0 1\nR2 a b 1k\n.options temp=77\n.model rm r rsh=100 tc1=5e-3 kf=1e-20\n";
+    const std::string value = "r='1k*(1+v(b,0))'";
+    const Real v = (std::sqrt(5.0) - 1.0) / 2.0;
+    const std::vector<std::string> lines = {"rm l=1u w=2u " + value, value + " rm l=1u w=2u", "rm " + value,
+                                            "rm l = 1u w = {1u + 1u} r = {1k*(1+v(b))}", "rm l=1u w=2u\n+ " + value,
+                                            "l=1u w=2u rm\n+ " + value + " tc2=0"};
+    for (const auto& line : lines) {
+        EXPECT_NEAR(Solved("R1 b 0 " + line + rest)("b"), v, 1e-7) << line;
+        EXPECT_EQ(test::Commands("echo", "t\nR1 b 0 " + line + rest).messages, "") << line;
+    }
+    // TC1 of the line, not that of the card: 1.05 (1 - V^2) = V, 3.68600e-4 A in ngspice-47
+    EXPECT_NEAR(Solved(rest + "R1 b 0 rm l=1u w=2u " + value + " tc1=1e-3")("b"), (std::sqrt(5.41) - 1.0) / 2.1, 1e-7);
+    EXPECT_NEAR(Solved("X1 b s w=3u" + rest + ".subckt s p w=1u\n.model rl r rsh=1\nR1 p 0 rl w={w} l=2u r='1k*(1+v(p))'\n.ends")("b"), v, 1e-7);
+    // An expression of numbers is the value as on any line
+    EXPECT_NEAR(resistance(".model rm r rsh=100 tc1=0\n.param q=2k\nR1 a 0 rm l=1u w=2u r='q*2'"), 4000.0, 1e-9);
+    EXPECT_EQ(test::Commands("echo", "t\nR1 b 0 other " + value + rest).messages, "Line 2: R1: 'other' is not used\n");
 }

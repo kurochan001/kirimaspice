@@ -473,6 +473,15 @@ Rt t2 0 1
         self.assertEqual({c["name"].lower(): [e["name"] for e in c["elements"]] for c in document["circuits"] if c["name"]},
                          {"s": ["R1"], "u": ["R3", "R4"]})
 
+    def test_a_resistor_by_an_expression_with_a_model(self):
+        document = self.inspect("t\nV1 a 0 1\nR1 a 0 rm l=1u r='1k*(1+v(a))' tc1=0\nR2 a 0 r={1k*(1+v(a))} rm\n"
+                                ".model rm r rsh=100\n.op\n.end\n")
+        found = self.elements(document)
+        for name, value, column in (("R1", "l=1u r='1k*(1+v(a))' tc1=0", 8), ("R2", "r={1k*(1+v(a))} rm", 24)):
+            self.assertEqual(found[name]["model"]["name"], "rm")
+            self.assertEqual(found[name]["model"]["location"]["column"], column)
+            self.assertEqual(found[name]["value"]["text"], value)
+
     def test_a_definition_inside_a_subcircuit(self):
         """It is named with the outer one, and its elements may name the models of that one"""
         self.write("inside.cir", "inside\n.subckt s p k=1\n.model dx d is=1e-9\n.model mx NMOS(LEVEL=1 VTO={k})\n"

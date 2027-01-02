@@ -69,6 +69,29 @@ public:
         return out;
     }
 
+    /// The next word or NAME=value, in one word: blanks may stand around its
+    /// '=' and in the braces of its value
+    std::string assignment() {
+        const auto part = [&] {
+            std::string out;
+            while (!at_end() && !is_blank(text_[at_]) && text_[at_] != '=') {
+                const std::size_t first = at_;
+                if (const auto inside = text_[at_] == '{' ? braces() : std::nullopt) {
+                    out += "{" + *inside + "}";
+                    if (is_blank(text_[at_ - 1])) break;
+                } else {
+                    at_ = first + 1;
+                    out += text_[first];
+                }
+            }
+            skip_blanks();
+            return out;
+        };
+        std::string out = part();
+        if (!out.empty() && take('=')) out += "=" + part();
+        return out;
+    }
+
     /// Everything up to the character, which stays
     std::string word_until(char c) {
         const std::size_t first = at_;
@@ -478,6 +501,7 @@ std::string behavioral_line(const std::string& line, const SolutionFunctions& fu
         form = std::string(1, letter);
         LineReader after = reader;
         bool named = false;
+        std::vector<std::string> before;
         if (letter == 'C' && after.take_name("Q") && after.take('=')) {
             form = "Q";
             named = true;
@@ -485,8 +509,31 @@ std::string behavioral_line(const std::string& line, const SolutionFunctions& fu
             after = reader;
             named = after.take_name(form) && after.take('=');
             if (!named) after = reader;
+            // Its card, L and W may stand before the value of a resistor
+            for (LineReader at = reader; letter == 'R' && !named && !at.at_end() && at.next() != '{';) {
+                const std::string word = at.assignment();
+                if (word.empty()) break;
+                before.push_back(word);
+                LineReader value = at;
+                named = value.take_name(form) && value.take('=');
+                if (named) after = value;
+            }
         }
-        if (named || after.next() == '{') expression = read_expression(after);
+        if (letter == 'R' && named && after.next() == '{') {
+            // or behind it
+            LineReader at = after;
+            const auto held = at.braces();
+            std::vector<std::string> behind;
+            while (!at.at_end()) {
+                behind.push_back(at.assignment());
+                if (behind.back().empty() || !is_word(behind.back().front()) || util::is_digit(behind.back().front())) break;
+            }
+            if (held && at.at_end()) {
+                expression = Expression{without_braces(*held), std::move(behind)};
+            }
+        }
+        if (!expression && (named || after.next() == '{')) expression = read_expression(after);
+        if (expression) expression->parameters.insert(expression->parameters.begin(), before.begin(), before.end());
     }
     if (!expression) return line;
     expression->text = with_laplace_variable(functions.written_out(expression->text));

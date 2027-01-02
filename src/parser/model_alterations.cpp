@@ -43,7 +43,7 @@ const Names& same_parameters(const ModelDefinition& card) {
     static const Names wide_gap = {{"vth", "vto"}};
     static const Names igbt = {{"veg_th", "vge_th", "vth"}, {"vce", "vce_sat", "vcesat"}, {"ceg", "cge"}, {"cce", "cec"}};
     static const Names power_mosfet = {{"vth0", "vto"}, {"tcvth", "vtotc"}, {"bex", "mu"}};
-    static const Names resistor = {{"r", "res"}};
+    static const Names resistor = {{"r", "res"}, {"tc1", "tc1r"}, {"tc2", "tc2r"}};
     static const Names triac = {{"dv_dt", "dvdt"}};
     static const Names none;
     switch (card.device_type) {
