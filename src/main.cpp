@@ -69,6 +69,15 @@
 
 using namespace kirimaspice;
 
+/// The commit of the source tree, or empty (tools/write_build_commit.cmake)
+extern const char kBuildCommit[];
+
+/// "0.0.7-dev (1234abcd)"
+static std::string version_and_commit() {
+    const std::string version = KIRIMASPICE_VERSION;
+    return *kBuildCommit ? version + " (" + kBuildCommit + ")" : version;
+}
+
 // The exit codes, as kirimasim's (its docs/spec/CLI.md 5): 0 the analyses
 // finished, 1 an analysis failed, 2 an error of the command line or the
 // input (also an output file that cannot be written), 3 an internal error
@@ -1814,7 +1823,7 @@ int main(int argc, char* argv[]) {
 
     for (int i = 1; i < argc; ++i) {
         if (std::string(argv[i]) == "--version") {
-            std::cout << "kirimaspice " << KIRIMASPICE_VERSION << "\n";
+            std::cout << "kirimaspice " << version_and_commit() << "\n";
             return 0;
         }
     }
@@ -1937,7 +1946,7 @@ int main(int argc, char* argv[]) {
         return kExitInputError;
     }
 
-    spdlog::info("kirimaspice v{} - SPICE circuit simulator", KIRIMASPICE_VERSION);
+    spdlog::info("kirimaspice v{} - SPICE circuit simulator", version_and_commit());
 
     spdlog::info("Loading netlist: {}", netlist_file);
     if (output_base) {

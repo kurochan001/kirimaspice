@@ -2,7 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 cmake_minimum_required(VERSION 3.25)
-project(kirimaspice VERSION 0.0.6 LANGUAGES CXX C)
+project(kirimaspice VERSION 0.0.7 LANGUAGES CXX C)
+# What follows the number in every place that shows the version: "-dev" on
+# main, and nothing in the commit of a release (docs/DEVELOPMENT.md, Versions
+# and releases)
+set(KIRIMASPICE_VERSION_SUFFIX "-dev")
 
 # Retain the C++23 build for older toolchains and numerical comparisons.
 if(NOT DEFINED CMAKE_CXX_STANDARD)
@@ -475,7 +479,7 @@ endif()
 # Backend compile definitions (visible to public headers)
 target_compile_definitions(kirimaspice_lib
     PUBLIC
-        KIRIMASPICE_VERSION="${PROJECT_VERSION}"
+        KIRIMASPICE_VERSION="${PROJECT_VERSION}${KIRIMASPICE_VERSION_SUFFIX}"
         KIRIMASPICE_BUILD_DEFAULT_SOLVER="${KIRIMASPICE_SOLVER}"
         KIRIMASPICE_WITH_SUNDIALS=$<BOOL:${KIRIMASPICE_WITH_SUNDIALS}>
 )
@@ -512,7 +516,17 @@ elseif(WIN32)
     set_target_properties(kirimaspice_c PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 endif()
 
-add_executable(kirimaspice src/main.cpp)
+# The commit that --version and the first line of the log name
+find_package(Git QUIET)
+set(build_commit "${CMAKE_CURRENT_BINARY_DIR}/build_commit.cpp")
+add_custom_target(kirimaspice_build_commit
+    COMMAND "${CMAKE_COMMAND}" "-DGIT=${GIT_EXECUTABLE}" "-DSOURCE=${CMAKE_CURRENT_SOURCE_DIR}" "-DOUTPUT=${build_commit}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tools/write_build_commit.cmake"
+    BYPRODUCTS "${build_commit}"
+    COMMENT "Looking up the commit of the source tree"
+    VERBATIM)
+add_executable(kirimaspice src/main.cpp "${build_commit}")
+add_dependencies(kirimaspice kirimaspice_build_commit)
 target_link_libraries(kirimaspice PRIVATE kirimaspice_lib)
 if(KIRIMASPICE_WITH_HDF5)
     find_package(HDF5 REQUIRED COMPONENTS C)

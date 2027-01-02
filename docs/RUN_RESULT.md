@@ -46,7 +46,7 @@ The file contains one line of UTF-8. Line breaks here make it easier to read.
 | Member | Content |
 | --- | --- |
 | `schema` | `kirimaspice.result/1`. A later version may add members; a change of the present ones gets another number |
-| `tool` | the program and its version |
+| `tool` | the program and its version, such as `0.0.6`, or `0.0.7-dev` between releases |
 | `arguments` | those of the command line, without the name of the program |
 | `exitCode` | the [exit code](REFERENCE_MANUAL.md#exit-codes), or `null` when the run has not ended by itself ([below](#when-the-file-is-written)) |
 | `files` | the netlist first, then its `.INCLUDE`, `.LIB` and `PWL FILE=` files, each with the SHA-256 of its bytes. They stand as in [`inspect`](INSPECT.md), so that a program can tell whether a result belongs to a file as it is now |

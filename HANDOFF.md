@@ -3,7 +3,7 @@
 [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) は Linux と macOS 向けのソース配布。
 [リリースノート](CHANGELOG.ja.md)に SSF 出力の廃止と[移行手順](docs/notes/ssf-migration.ja.md)、AC の複素数 raw 出力、`.PSS`、計算結果の変更をまとめた。
 Verilog-A モデルの読み込みは OSDI 0.5 経由の実験的機能。OSDI と HDF5 は既定で無効。
-`--version` は `0.0.6`。[`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) への対応は `hello` の `result.extensions` で確認する。
+`--version` は公開版が `0.0.6`、`main` が `0.0.7-dev` とビルドしたコミット。[`retryStep/1`](docs/RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す) への対応は `hello` の `result.extensions` で確認する。
 前版 [v0.0.5](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.5) は 2026-12-28 に `b77303b9` からソースで正式公開した。
 
 ## v0.0.6 と公開後の変更

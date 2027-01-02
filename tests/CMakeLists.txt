@@ -443,6 +443,11 @@ add_test(NAME netlist_locale_turkish
         $<TARGET_FILE:test_netlist_locale> tr_TR)
 set_tests_properties(netlist_locale_turkish PROPERTIES SKIP_RETURN_CODE 77)
 
+add_test(NAME build_commit
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_build_commit.py ${CMAKE_COMMAND}
+        ${CMAKE_SOURCE_DIR}/tools/write_build_commit.cmake
+)
+
 add_test(NAME ascii_characters
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/scripts/test_ascii_characters.py ${CMAKE_SOURCE_DIR}
 )

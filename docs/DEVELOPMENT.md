@@ -16,6 +16,7 @@ rules that bind people and agents alike, and
 - [Tests](#tests)
 - [Before a push](#before-a-push)
 - [Continuous integration](#continuous-integration)
+- [Versions and releases](#versions-and-releases)
 - [Add or change a device model](#add-or-change-a-device-model)
 - [Fix a bug](#fix-a-bug)
 - [Expected values and reference data](#expected-values-and-reference-data)
@@ -205,6 +206,30 @@ The workflows run on GitHub's standard runners; they do not use
 self-hosted runners, as the public logs of a job name the machine that ran
 it. The private patterns of the history scan come from the
 `PRIVATE_PATTERNS` repository secret.
+
+## Versions and releases
+
+`CMakeLists.txt` holds the version: the number in `project(... VERSION ...)`, and
+`KIRIMASPICE_VERSION_SUFFIX`, which is `-dev` on `main` and empty in the commit
+of a release. On `main` the number is that of the next release. Every output
+that has the version takes it from there: `--version`, the log, the CSV and HDF5
+files, and the JSON of `--result`, `inspect` and `--control`.
+
+`--version` and the first line of the log also name the commit, as in
+`0.0.7-dev (1234abcd)`. `tools/write_build_commit.cmake` looks it up at every
+build. `-dirty` follows it where files of the repository had been changed.
+A build without Git or from a source archive shows none.
+
+To release a version, with the maintainer's approval for each push, tag and
+publication:
+
+1. In one commit, set `KIRIMASPICE_VERSION_SUFFIX` to `""`, raise the number if the
+   release needs another one, give the "Unreleased" part of both changelogs the
+   version and the date, and update the documents that name the latest release.
+2. Run `python3 tools/local_ci.py --history`, push the commit and wait for the CI.
+3. Tag this commit `v<number>` and publish the release on GitHub.
+4. In the next commit, raise the number, set the suffix to `"-dev"` again and
+   begin a new "Unreleased" part, so that no later build shows the released version.
 
 ## Add or change a device model
 

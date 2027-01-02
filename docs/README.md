@@ -4,7 +4,7 @@
 
 **Updated 2027-01-01 for [v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6).**
 A host can control a transient, [retry a failed step](RUN_CONTROL.md#retrying-a-transient-step-that-did-not-converge) and read JSON results.
-Check `kirimaspice --version` when reporting a result. Include the commit for a development build.
+Give the output of `kirimaspice --version` when reporting a result. For a development build it names the commit.
 Earlier measurements retain the version or commit used for the run.
 
 In v0.0.6, use [`.PSS`](PERIODIC_ANALYSIS.md) for one period of a driven waveform,

@@ -61,7 +61,7 @@ says which.
 | Option | Effect |
 | --- | --- |
 | `-h`, `--help` | print the usage and exit with 0 |
-| `--version` | print `kirimaspice <version>` and exit with 0 |
+| `--version` | print `kirimaspice <version>`, with the [commit that was built](DEVELOPMENT.md#versions-and-releases) in parentheses where it is known, and exit with 0 |
 | `-o <path>` | Set the base name of CSV and Touchstone files. The last extension is removed. No waveform is written to the path itself. |
 | `--raw-out <file>` | write operating point, DC sweep, AC, transient, periodic steady-state and noise results as SPICE3 ASCII raw. Noise produces two plots, spectral densities and integrated noise |
 | `--osdi <absolute-path>` | Open one trusted native [OSDI 0.5 library](notes/verilog-a-osdi-plan.md#run) for `N` elements. Opening it can execute code. Batch only, incompatible with `--control`. |

@@ -235,9 +235,10 @@ parameters the parser reads; read
 ### What should I record when a result needs reproducing?
 
 The version (`kirimaspice --version`, or the first line the program logs,
-`kirimaspice: info: kirimaspice v0.0.6 - SPICE circuit simulator`), the
-commit you built, the netlist, the command line, your operating system,
-compiler and SuiteSparse version.
+such as `kirimaspice: info: kirimaspice v0.0.7-dev (1234abcd) - SPICE circuit simulator`),
+the netlist, the command line, your operating system,
+compiler and SuiteSparse version. The hash in parentheses is the commit you built. v0.0.6 and older
+versions do not show it, so note it yourself for those.
 
 ### Where do the log lines go?
 

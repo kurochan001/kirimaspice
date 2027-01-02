@@ -54,7 +54,7 @@ kirimaspice --version | --help | -h
 | オプション | 効果 |
 | --- | --- |
 | `-h`、`--help` | 使い方を表示し、0 で終わる |
-| `--version` | `kirimaspice <版>` を表示し、0 で終わる |
+| `--version` | `kirimaspice <版>` を表示し、0 で終わる。[ビルドしたコミット](DEVELOPMENT.ja.md#版とリリース)が分かるときは、かっこに入れて後ろに付ける |
 | `-o <パス>` | CSV と Touchstone の基底名を指定。末尾の拡張子を除く。このパス自体には波形を書かない |
 | `--raw-out <ファイル>` | 動作点、DC スイープ、AC、過渡解析、周期定常解析、雑音解析の結果を ASCII の SPICE3 raw ファイルに書く。雑音は密度と積分値の 2 プロット |
 | `--osdi <絶対パス>` | `N` 素子用の [OSDI 0.5 ライブラリ](notes/verilog-a-osdi-plan.ja.md#run)を 1 個開く。ネイティブコードが実行され得るため信頼できるものだけを指定。バッチ専用で `--control` との併用は不可 |

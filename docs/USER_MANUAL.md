@@ -68,9 +68,10 @@ ctest --test-dir build --output-on-failure
   for the latest measured totals.
 
 The program is `build/kirimaspice`; `build/kirimaspice --version` prints
-its version, for example `kirimaspice 0.0.6`, and the first line it logs
-in a run gives it too. Keep the version, and the commit you built, with
-any result you want to reproduce.
+its version, for example `kirimaspice 0.0.7-dev (1234abcd)`, and the first line it logs
+in a run gives it too. `-dev` marks a build between releases, and the hash is the commit
+that was built, followed by `-dirty` if its files had been changed. A build of a source archive has no hash.
+Keep this version with any result you want to reproduce.
 
 ### Embed a transient session
 

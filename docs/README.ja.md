@@ -4,7 +4,7 @@
 
 **2027-01-01 更新**　[公開版 v0.0.6](https://github.com/kurochan001/kirimaspice/releases/tag/v0.0.6) では、過渡解析を制御し、
 [収束しなかったステップを再試行](RUN_CONTROL.ja.md#収束しなかった過渡ステップを試し直す)して、実行結果を JSON で取得できます。
-結果を報告するときは `kirimaspice --version` で版を確認し、開発版の場合はビルドしたコミットも添えてください。
+結果を報告するときは `kirimaspice --version` の出力を添えてください。開発版では、ビルドしたコミットも表示します。
 過去の測定値には測定時の版やコミットを記しています。
 
 v0.0.6 では [`.PSS`](PERIODIC_ANALYSIS.ja.md) で駆動回路の定常波形を 1 周期分保存できます。

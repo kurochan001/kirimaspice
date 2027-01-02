@@ -63,9 +63,10 @@ ctest --test-dir build --output-on-failure
 - `python3 tools/local_ci.py` はビルドとテストを実行し、失敗・スキップ・無効の件数を報告します。
   最新の実測値は [README の「現状」](../README.ja.md#現状) にあります。
 
-プログラムは `build/kirimaspice` です。`build/kirimaspice --version` が版を表示します（例：`kirimaspice 0.0.6`）。
-実行のときに最初に出すログの行にも版があります。結果を再現したいときは、版とビルドしたコミットを結果と
-一緒に残してください。
+プログラムは `build/kirimaspice` です。`build/kirimaspice --version` が版を表示します（例：`kirimaspice 0.0.7-dev (1234abcd)`）。
+実行のときに最初に出すログの行にも版があります。`-dev` はリリースとリリースの間のビルドを表し、かっこの中はビルドしたコミットです。
+ファイルを変更してビルドすると、その後ろに `-dirty` が付きます。ソースのアーカイブからのビルドでは、コミットは出ません。
+結果を再現したいときは、この版を結果と一緒に残してください。
 
 ### 過渡解析を別のプログラムから使う
 

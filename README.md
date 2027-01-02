@@ -366,7 +366,8 @@ and can [show voltages and currents on it](https://github.com/kurochan001/kirima
 ## Building
 
 Check which source tree you are building. The [v0.0.6 tag](https://github.com/kurochan001/kirimaspice/tree/v0.0.6)
-and `main` both report `0.0.6`, but their build defaults differ.
+and `main` have different build defaults. `kirimaspice --version` tells them apart: the release reports `0.0.6`, and `main` reports
+`0.0.7-dev` with the commit that was built.
 
 | Source | C++ mode | Minimum CMake | How to select it |
 | --- | --- | --- | --- |

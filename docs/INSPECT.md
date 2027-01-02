@@ -82,7 +82,7 @@ Its output, with line breaks added, one of the two models, one of the four eleme
 | Field | Content |
 | --- | --- |
 | `schema` | `kirimaspice.inspect/1`. New fields may join it, and a reader ignores those it does not know. A change that breaks a reader raises the number |
-| `tool` | name and version of the program |
+| `tool` | name and version of the program, such as `0.0.6`, or `0.0.7-dev` between releases |
 | `files` | every file that was read, in the order of reading: the netlist, those of `.INCLUDE` and `.LIB`, and the points of `PWL FILE=`. `path` is the netlist as given on the command line; the path of an included file is absolute. `sha256` is the digest of the bytes read |
 | `circuits` | the top level first, with the name `""`, then the [subcircuits](#circuits) |
 | `instances` | every subcircuit instance, also those inside others |

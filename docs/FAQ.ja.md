@@ -223,8 +223,9 @@ print(f"{20 * math.log10(abs(v)):.2f} dB, {math.degrees(cmath.phase(v)):.2f}°")
 ### 結果を再現できるように、何を残せばよいですか？
 
 版（`kirimaspice --version`、またはプログラムが最初にログに出す行
-`kirimaspice: info: kirimaspice v0.0.6 - SPICE circuit simulator`）、ビルドしたコミット、ネットリスト、
-コマンドライン、OS、コンパイラと SuiteSparse の版です。
+`kirimaspice: info: kirimaspice v0.0.7-dev (1234abcd) - SPICE circuit simulator` など）、ネットリスト、
+コマンドライン、OS、コンパイラと SuiteSparse の版です。かっこの中は、ビルドしたコミットです。v0.0.6 以前の版は
+コミットを表示しないので、別に控えておいてください。
 
 ### ログの行はどこに出ますか？
 
