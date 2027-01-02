@@ -317,7 +317,7 @@ of ngspice:
 | --- | --- |
 | `^`, `**` | power; for several in a row see [below](#powers-in-a-row). A minus sign before a number comes after its power, `-2^2` is −4, and the sign of an exponent before the powers of the exponent, `2^-3^2` is 2<sup>−9</sup> |
 | `==`, `!=`, `<>`, `<`, `<=`, `>`, `>=` | 1 where it holds, else 0 |
-| `!`, `&&`, `\|\|` or `not`, `and`, `or` | logic, in this order; every value but 0 is true |
+| `!`, `&&`, `\|\|` or `not`, `and`, `or` | logic, in this order; every value but 0 is true. PSpice's `~` is `!` |
 | `<x> ? <y> : <z>`, `ternary_fcn(x, y, z)` | y where x is not 0, else z |
 | `ln(x)`, `log(x)`, `log10(x)` | the first two are the natural logarithm |
 | `int(x)`, `nint(x)`, `floor(x)`, `ceil(x)` | without the digits after the point; the nearest whole number, of two equally near the even one |

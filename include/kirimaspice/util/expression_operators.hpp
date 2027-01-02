@@ -13,8 +13,9 @@
 namespace kirimaspice::util {
 
 /// An expression with the operators of SPICE written as ExprTk reads them:
-/// ** as ^, && and || as `and` and `or`, !x as not(x), and powers in a row
-/// from the left, 2^3^x as (2^3)^x, where ExprTk takes them from the right.
+/// ** as ^, && and || as `and` and `or`, !x and PSpice's ~x as not(x), and
+/// powers in a row from the left, 2^3^x as (2^3)^x, where ExprTk takes them
+/// from the right. ExprTk would take ~(x) for x, without an error.
 /// ngspice-47 reads them so, both in braces and in a B expression, and
 /// 2^-x^3 as 2^(-(x^3)) in the latter (run 2026-12-24). Everything else is
 /// kept as written. The arguments of V( and I( must be gone, as a node's name
@@ -36,6 +37,7 @@ private:
 
     char peek(std::size_t ahead = 0) const { return at_ + ahead < text_.size() ? text_[at_ + ahead] : '\0'; }
     bool next_is(std::string_view operation) const { return text_.substr(at_).starts_with(operation); }
+    bool next_is_not() const { return peek() == '~' || (peek() == '!' && peek(1) != '='); }
     static bool is_word(char c) { return util::is_alnum(c) || c == '_' || c == '.'; }
     static bool opens(char c) { return c == '(' || c == '[' || c == '{'; }
     static bool closes(char c) { return c == ')' || c == ']' || c == '}'; }
@@ -52,7 +54,7 @@ private:
         while (at_ < text_.size() && !closes(peek())) {
             if (is_word(peek()) || opens(peek())) {
                 out += powers();
-            } else if (peek() == '!' && peek(1) != '=') {
+            } else if (next_is_not()) {
                 out += signed_operand();
             } else if (next_is("&&") || next_is("||")) {
                 out += peek() == '&' ? " and " : " or ";
@@ -67,7 +69,7 @@ private:
     /// An operand with the signs and the ! before it and its powers, -x^2
     std::string signed_operand() {
         std::string out = blanks();
-        if (peek() == '!' && peek(1) != '=') {
+        if (next_is_not()) {
             ++at_;
             return out + "not(" + signed_operand() + ")";
         }
@@ -92,7 +94,7 @@ private:
             at_ += length;
             if (count > 0) out = "(" + out + ")";
             const std::string space = blanks();
-            const bool has_sign = peek() == '-' || peek() == '+' || peek() == '!';
+            const bool has_sign = peek() == '-' || peek() == '+' || next_is_not();
             out += "^" + space + (has_sign ? "(" + signed_operand() + ")" : operand());
         }
     }
@@ -195,7 +197,7 @@ private:
         at_ += length;
         sign += blanks();
         std::string exponent;
-        while (peek() == '-' || peek() == '+' || peek() == '!') {
+        while (peek() == '-' || peek() == '+' || peek() == '!' || peek() == '~') {
             exponent += text_[at_++];
             exponent += blanks();
         }

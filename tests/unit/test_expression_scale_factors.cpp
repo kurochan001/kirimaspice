@@ -86,6 +86,32 @@ TEST(SpiceOperators, AreWrittenAsExprTkReadsThem) {
     }
 }
 
+// PSpice's ~ is the same as !. ngspice-47 gives these values with
+// ngbehavior=psa (run 2027-01-02); ExprTk alone takes ~(x) for x.
+TEST(SpiceOperators, TildeIsNot) {
+    const std::vector<std::pair<std::string, double>> values = {
+        {"~(V(a)==3)", 0.0}, {"~(V(a)==3)+5", 5.0}, {"~V(n)", 1.0}, {"~V(n)+5", 6.0}, {"~V(n)*3", 3.0},
+        {"~~V(a)", 1.0}, {"-~V(n)", -1.0}, {"5-~V(n)", 4.0}, {"~V(n)^2", 1.0}, {"2^~V(n)", 2.0},
+        {"~ (V(a)>5)", 1.0}, {"~V(a)>1", 0.0}, {"~(V(a)>1)|(V(n)==0)", 1.0}, {"IF(~(V(a)>1)&(V(n)==0),1,2)", 2.0},
+    };
+    std::string netlist = "t\nV1 a 0 3\nV2 n 0 0\nR1 a n 1k\n";
+    for (std::size_t k = 0; k < values.size(); ++k) {
+        netlist += "E" + std::to_string(k) + " o" + std::to_string(k) + " 0 VALUE={" + values[k].first + "}\n";
+    }
+    parser::NetlistParser parser;
+    auto parsed = parser.parse_string(netlist + ".param p={~0+2}\n.end\n");
+    EXPECT_DOUBLE_EQ(parsed.config.global_params.at("p"), 3.0);
+    solvers::DCSolver solver(*parsed.circuit, parsed.config);
+    DenseVector x;
+    SolverStats stats;
+    ASSERT_EQ(solver.solve(x, stats), ConvergenceStatus::SUCCESS);
+    for (std::size_t k = 0; k < values.size(); ++k) {
+        EXPECT_NEAR(x[parsed.circuit->get_node_id("o" + std::to_string(k)) - 1], values[k].second, 1e-12)
+            << values[k].first;
+    }
+    EXPECT_EQ(util::PowersFromTheRight::bracketed("2^~x^3"), "2^(~x^3)");
+}
+
 // In commands and bare expressions of .PRINT. Only powers in a row get
 // brackets; the names of nodes and the expression of par('...') stay as they are.
 TEST(PowersFromTheRight, HaveBrackets) {

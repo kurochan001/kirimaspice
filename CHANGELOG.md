@@ -41,6 +41,8 @@
   The example of the issue, with 10,000 steps in the line, took 2.4 s and now takes 0.05 s. The waveforms agree within rounding.
 - [#18](https://github.com/kurochan001/kirimaspice/issues/18) A build of `main` now shows a version of its own, `0.0.7-dev`, in every output that has the version.
   `--version` and the first line of the log also name [the commit that was built](docs/DEVELOPMENT.md#versions-and-releases).
+- PSpice's `~` in expressions is now [logical NOT](docs/REFERENCE_MANUAL.md#expressions), the same as `!`.
+  `~(V(a)==3)` gave the value of the bracket without NOT, and no warning.
 - Raw and CSV files no longer have separators in their counts when a C++ host sets a global locale that groups digits.
 
 ## v0.0.6 — 2026-12-31
