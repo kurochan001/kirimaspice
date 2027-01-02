@@ -13,7 +13,10 @@ document on 2027-01-02.
 
 - `.INCLUDE` and `.LIB` are inserted in one pass, so that each may stand in a
   file or a section that the other inserts. A path is relative to the file that
-  names it, then to the netlist's directory for `.LIB`, as today.
+  names it, as today. A file that is not there is looked for from the directories
+  of the files around that one, from the inside out to the netlist's; until now
+  only `.LIB` had the netlist's. ngspice goes the other way, from the working
+  directory and the netlist's inwards.
 - A file or a section that inserts itself is an error, also through the other
   directive. The limit is 10 levels for both together.
 

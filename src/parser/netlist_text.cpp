@@ -1207,23 +1207,23 @@ PlacedText library_section(const PlacedText& library, const std::string& section
 // Puts the files that .INCLUDE (or its short form .INC, as in ngspice) and
 // .LIB name in place of these lines, in one pass: each may stand in what the
 // other one inserts (docs/spec/MODEL_LIBRARIES.md, rule 1). A path starts at
-// the directory of the file that names it; a library that is not there is
-// looked for from the directory of the netlist.
+// the directory of the file that names it; what is not there is looked for from
+// the directories of the files around it, from the inside out to the netlist's.
 class FileInsertion {
 public:
     /// `with_includes`: whether the .INCLUDE lines of the netlist itself count
     FileInsertion(std::filesystem::path folder, bool with_includes, SourceLines& source)
-        : folder_(std::move(folder)), with_includes_(with_includes), source_(source) {}
+        : folders_{std::move(folder)}, with_includes_(with_includes), source_(source) {}
 
     /// The netlist, whose lines are those of the source, which gets the lines of the result
     std::string insert(std::string netlist) {
-        auto whole = inserted({std::move(netlist), std::move(source_.lines)}, folder_, 0);
+        auto whole = inserted({std::move(netlist), std::move(source_.lines)}, 0);
         source_.lines = std::move(whole.lines);
         return std::move(whole.text);
     }
 
 private:
-    PlacedText inserted(const PlacedText& content, const std::filesystem::path& folder, int depth) {
+    PlacedText inserted(const PlacedText& content, int depth) {
         constexpr int kMostLevels = 10;  // as in ngspice
         if (depth > kMostLevels) throw ParseError(fmt::format("Include depth limit exceeded (max {})", kMostLevels), 0);
         PlacedText out;
@@ -1236,9 +1236,9 @@ private:
             const std::string directive = first_word(line);
             std::optional<PlacedText> file;
             if ((with_includes_ || depth > 0) && (directive == ".INCLUDE" || directive == ".INC")) {
-                file = included(util::trim_copy(util::ltrim_view(line).substr(directive.size())), folder, number, depth);
+                file = included(util::trim_copy(util::ltrim_view(line).substr(directive.size())), number, depth);
             } else if (directive.starts_with(".LIB")) {
-                file = library(util::trim_copy(util::ltrim_view(line).substr(4)), folder, number, depth);
+                file = library(util::trim_copy(util::ltrim_view(line).substr(4)), number, depth);
             }
             if (file) {
                 out.text += file->text;
@@ -1251,22 +1251,30 @@ private:
         return out;
     }
 
-    PlacedText included(std::string name, const std::filesystem::path& folder, std::size_t number, int depth) {
+    /// The path that a line of the innermost file names; where no file is, that
+    /// from `otherwise`, for the message
+    std::filesystem::path looked_for(const std::string& name, const std::filesystem::path& otherwise) const {
+        std::error_code ec;
+        for (auto folder = folders_.rbegin(); folder != folders_.rend(); ++folder) {
+            if (auto path = *folder / name; std::filesystem::is_regular_file(path, ec)) return path;
+        }
+        return otherwise / name;
+    }
+
+    PlacedText included(std::string name, std::size_t number, int depth) {
         if (name.size() >= 2 && (name.front() == '"' || name.front() == '\'') && name.back() == name.front()) {
             name = name.substr(1, name.size() - 2);
         }
         if (name.empty()) throw ParseError("Invalid .INCLUDE syntax: missing filepath", number);
-        const auto path = existing(folder / name, "include", number);
+        const auto path = existing(looked_for(name, folders_.back()), "include", number);
         return file_inserted(path, "", number, depth, fmt::format("Circular include detected: '{}'", path.string()));
     }
 
-    PlacedText library(const std::string& words, const std::filesystem::path& folder, std::size_t number, int depth) {
+    PlacedText library(const std::string& words, std::size_t number, int depth) {
         if (words.empty()) throw ParseError("Invalid .LIB syntax: missing filepath", number);
         const auto reference = read_library_reference(words);
         if (reference.path.empty()) throw ParseError("Invalid .LIB syntax: empty filepath", number);
-        std::error_code ec;
-        const bool next_to_it = std::filesystem::is_regular_file(folder / reference.path, ec);
-        const auto path = existing((next_to_it ? folder : folder_) / reference.path, "library", number);
+        const auto path = existing(looked_for(reference.path, folders_.front()), "library", number);
         return file_inserted(path, reference.section, number, depth,
             reference.section.empty()
                 ? fmt::format("Circular library include detected: '{}'", path.string())
@@ -1307,12 +1315,14 @@ private:
                                  number);
             }
         }
-        auto out = inserted(content, path.parent_path(), depth + 1);
+        folders_.push_back(path.parent_path());
+        auto out = inserted(content, depth + 1);
+        folders_.pop_back();
         inserting_.erase(key);
         return out;
     }
 
-    std::filesystem::path folder_;  ///< of the netlist
+    std::vector<std::filesystem::path> folders_;  ///< of the netlist and of the files around the line
     bool with_includes_;
     SourceLines& source_;
     /// The files being inserted, each with the name of its section in capitals, "" for all of it

@@ -54,6 +54,24 @@ TEST(LibraryPaths, LibraryOfAnIncludedFileIsFoundNextToIt) {
     EXPECT_NEAR(x[parsed.circuit->get_node_id("a") - 1], 3.0, 1e-9);  // 4 V * 3k / (1k + 3k)
 }
 
+// A kit names its files from the directory that holds the kit: kit/all.lib has
+// .include "kit/cells/x.inc", and that file "kit/cells/y.inc". ngspice-47 finds
+// them from the netlist's directory (run 2027-01-02), and also from that of a
+// file between the two; there it begins at the outer end.
+TEST(LibraryPaths, AFileIsLookedForOutwardsToTheNetlist) {
+    const auto dir = kirimaspice::test::test_output_path("netlist").parent_path();
+    write(dir / "kit" / "all.lib", ".lib tt\n.include \"kit/cells/x.inc\"\n.endl\n");
+    write(dir / "kit" / "cells" / "x.inc", ".include \"kit/cells/y.inc\"\n.lib kit/cells/z.lib s\n");
+    write(dir / "kit" / "cells" / "y.inc", "R2 a 0 6k\n");
+    write(dir / "kit" / "cells" / "z.lib", ".lib s\nR3 a 0 6k\n.endl\n");
+    EXPECT_NEAR(voltage_with(dir, ".lib \"kit/all.lib\" tt\n"), 3.0, 1e-9);
+    // The nearest counts
+    write(dir / "kit" / "cells" / "kit" / "cells" / "y.inc", "R2 a 0 1k\n");
+    EXPECT_NEAR(voltage_with(dir, ".lib kit/all.lib tt\n"), 4.0 * 6.0 / 13.0, 1e-9);
+    write(dir / "kit" / "cells" / "x.inc", ".include kit/none.inc\n");
+    EXPECT_THROW(voltage_with(dir, ".lib kit/all.lib tt\n"), parser::ParseError);
+}
+
 // The section may stand after a tab, as in ngspice-42 (run 2026-12-18), the
 // file may be in quotes and then hold blanks, and a ';' comment ends any of
 // the lines (REFERENCE_MANUAL, Lines). Before, only a space ended the file
