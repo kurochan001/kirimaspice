@@ -79,6 +79,15 @@ struct ParseState {
     // case of the .MODEL cards in them
     std::size_t open_blocks = 0;
     std::set<std::string> cards_in_blocks;
+    // The bodies that hold the current one, from the outside inwards, with
+    // what goes on behind its .ENDS
+    struct OuterBody {
+        circuit::SubcircuitDefinition definition;
+        std::map<std::string, std::string> instance_cards;
+        std::size_t open_blocks;
+        std::set<std::string> cards_in_blocks;
+    };
+    std::vector<OuterBody> outer_bodies;
     std::set<std::string> warned_directives;  // each named in one warning
     std::set<std::string> warned_card_names;  // "<what>: <name>", each in one warning
                                                // (BodyLineReader keeps them for the bodies)

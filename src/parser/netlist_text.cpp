@@ -4,6 +4,9 @@
 // src/parser/netlist_text.cpp
 #include "netlist_text.hpp"
 
+#include "open_subcircuits.hpp"
+
+#include "kirimaspice/circuit/subcircuit.hpp"
 #include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/ascii_regex.hpp"
 #include "kirimaspice/util/conditional_blocks.hpp"
@@ -614,6 +617,97 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
     return out;
 }
 
+// The netlist with each .SUBCKT that stands in the body of another named
+// <outer>.<inner>, on its own lines and on the X lines that mean it: those of
+// that body and of the definitions inside it. The nearest definition of a name
+// counts (docs/spec/MODEL_LIBRARIES.md, rule 4). around: the names of the outer
+// ones, by those of the inner ones.
+std::string name_nested_subcircuits(const std::string& content, std::map<std::string, std::string>& around) {
+    std::vector<std::string> lines;
+    std::istringstream input(content);
+    bool any = false;
+    OpenSubcircuits open;
+    for (std::string line; std::getline(input, line);) {
+        if (!lines.empty()) open.read(line);
+        any = any || open.names().size() > 1;
+        lines.push_back(std::move(line));
+    }
+    // Without the .ENDS of a definition the next one seems to stand in it: the
+    // parser names what has no end
+    if (!any || open.inside()) return content;
+
+    const auto replace_word = [](std::string& line, std::size_t from, const std::string& word, const std::string& name) {
+        line.replace(line.find(word, from), word.size(), name);
+    };
+    struct Body {
+        std::string name;
+        std::size_t blocks = 0;  // the .IF blocks around the line
+    };
+    std::vector<Body> bodies;
+    std::map<std::string, std::string> known;  // by the name in upper case
+    std::vector<std::pair<std::size_t, std::string>> instances;  // the X lines in bodies, each with its body
+    for (std::size_t i = 1; i < lines.size(); ++i) {
+        std::string& line = lines[i];
+        const auto text = util::ltrim_view(line);
+        if (text.empty()) continue;
+        if (text[0] != '.') {
+            if (!bodies.empty() && util::to_upper(text[0]) == 'X') instances.emplace_back(i, bodies.back().name);
+            continue;
+        }
+        if (bodies.empty() && first_word(line) != ".SUBCKT") continue;
+        if (const auto block = util::conditional_directive(line)) {
+            if (block->name == ".IF") ++bodies.back().blocks;
+            if (block->name == ".ENDIF") --bodies.back().blocks;
+            continue;
+        }
+        const auto tokens = util::split_netlist_line(line);
+        const std::string directive = util::to_upper_copy(tokens[0]);
+        const std::size_t behind = line.find('.') + directive.size();
+        if (directive == ".SUBCKT" && tokens.size() > 1) {
+            std::string name = tokens[1];
+            if (!bodies.empty()) {
+                if (bodies.back().blocks > 0) {
+                    throw ParseError(fmt::format(".SUBCKT {} stands in an .IF block of the body of {}: the blocks of a body "
+                                                 "are decided by each instance, and a definition is the same in all of them",
+                                                 name, bodies.back().name), i + 1);
+                }
+                name = bodies.back().name + "." + name;
+                replace_word(line, behind, tokens[1], name);
+                around[name] = bodies.back().name;
+            }
+            known.emplace(util::to_upper_copy(name), name);
+            bodies.push_back({name});
+        } else if (directive == ".ENDS") {
+            const std::string& name = bodies.back().name;
+            if (tokens.size() > 1 && util::ends_with_icase(name, "." + tokens[1])) replace_word(line, behind, tokens[1], name);
+            bodies.pop_back();
+        }
+    }
+    for (const auto& [i, body] : instances) {
+        std::string& line = lines[i];
+        const std::string type = circuit::split_instance_line(util::split_netlist_line(line)).type;
+        if (type.empty()) continue;
+        for (std::string scope = body; !scope.empty(); scope = around.contains(scope) ? around.at(scope) : "") {
+            const auto found = known.find(util::to_upper_copy(scope + "." + type));
+            if (found == known.end()) continue;
+            // The type is the last word before the values
+            const auto values = std::min(line.find('='), line.size());
+            std::size_t begin = std::string::npos;
+            for (std::size_t at = line.find(type); at != std::string::npos && at < values; at = line.find(type, at + 1)) {
+                const auto apart = [&](std::size_t k) { return k >= line.size() || line[k] == ' ' || line[k] == '\t'; };
+                const auto next = line.find_first_not_of(" \t", at + type.size());
+                if (at > 0 && apart(at - 1) && apart(at + type.size()) && (next == std::string::npos || line[next] != '=')) begin = at;
+            }
+            if (begin != std::string::npos) line.replace(begin, type.size(), scope + "." + type);
+            break;
+        }
+    }
+    std::string out;
+    out.reserve(content.size());
+    for (const auto& line : lines) out += line + '\n';
+    return out;
+}
+
 // db(v(out)), mag(), ph(), real() and imag() of one voltage or current, on the lines
 // that name AC outputs, as the signals vdb(out), vm(out), vp(out), vr(out) and
 // vi(out), which are the same in ngspice-47 (run 2026-12-25). db(v(out)[2]) is vdb(out)[2].
@@ -750,8 +844,8 @@ static LibraryReference read_library_reference(const std::string& text) {
 // The .MODEL cards that are like another one, .model new AKO:base [type]
 // (IS=2f), "a kind of" in PSpice, written out: the type and the parameters of
 // the base, then their own, of which the later ones count. ngspice-47 does so
-// in its PSpice mode. The base is a card of the same .SUBCKT or a global one,
-// anywhere in the netlist, and may be like another one itself.
+// in its PSpice mode. The base is a card of the same .SUBCKT, of one around it
+// or a global one, anywhere in the netlist, and may be like another one itself.
 std::string write_out_like_cards(const std::string& content) {
     struct Card {
         std::string name, type, parameters, base;  // the base in capitals
@@ -761,9 +855,13 @@ std::string write_out_like_cards(const std::string& content) {
     std::map<std::pair<std::string, std::string>, Card> cards;
     std::vector<std::string> lines;
     std::istringstream input(content);
-    std::string scope, line;
+    std::string line;
+    OpenSubcircuits open;
     bool any = false;
-    struct Like { std::string scope, name; };
+    struct Like {
+        std::vector<std::string> scopes;  // its own first, then those around it, at last ""
+        std::string name;
+    };
     std::map<std::size_t, Like> likes;
     while (std::getline(input, line)) {
         lines.push_back(line);
@@ -772,10 +870,11 @@ std::string write_out_like_cards(const std::string& content) {
         std::istringstream words(text);
         std::string directive, name;
         words >> directive;
-        if (util::equals_icase(directive, ".ENDS")) scope.clear();
+        open.read(text);
         if (!(words >> name)) continue;
-        if (util::equals_icase(directive, ".SUBCKT")) scope = util::to_upper_copy(name);
         if (!util::equals_icase(directive, ".MODEL")) continue;
+        std::vector<std::string> scopes{""};
+        for (const auto& around : open.names()) scopes.insert(scopes.begin(), util::to_upper_copy(around));
         std::string rest;
         std::getline(words, rest);
         rest = util::trim_copy(rest);
@@ -793,7 +892,7 @@ std::string write_out_like_cards(const std::string& content) {
             card.base = util::to_upper_copy(take_word());
             if (card.base.empty()) throw ParseError(".MODEL " + name + ": AKO: needs the name of a model", card.line);
             any = true;
-            likes[lines.size() - 1] = {scope, util::to_upper_copy(name)};
+            likes[lines.size() - 1] = {scopes, util::to_upper_copy(name)};
         }
         // The type is there unless a parameter follows an AKO
         const auto parameter_follows = [&] {
@@ -804,21 +903,21 @@ std::string write_out_like_cards(const std::string& content) {
         if (card.base.empty() || (!rest.empty() && !parameter_follows())) card.type = take_word();
         if (!rest.empty() && rest.front() == '(' && rest.back() == ')') rest = rest.substr(1, rest.size() - 2);
         card.parameters = rest;
-        cards.emplace(std::pair(scope, util::to_upper_copy(name)), std::move(card));  // the first of a name counts
+        cards.emplace(std::pair(scopes.front(), util::to_upper_copy(name)), std::move(card));  // the first of a name counts
     }
     if (!any) return content;
 
     const auto written_out = [&](auto& self, const Like& like, std::size_t depth) -> Card {
-        const Card card = cards.at({like.scope, like.name});
+        const Card card = cards.at({like.scopes.front(), like.name});
         if (card.base.empty()) return card;
         const auto fail = [&](const std::string& why) {
             return ParseError(fmt::format(".MODEL {}: {}", card.name, why), card.line);
         };
         // Of a chain of all these cards no one is left to refer to
         if (depth == likes.size()) throw fail("the AKO: cards refer to each other in a circle");
-        const std::string base_scope = cards.contains({like.scope, card.base}) ? like.scope : "";
-        if (!cards.contains({base_scope, card.base})) throw fail("no .MODEL " + card.base + " for AKO:");
-        Card base = self(self, {base_scope, card.base}, depth + 1);
+        const auto base_scope = std::ranges::find_if(like.scopes, [&](const auto& scope) { return cards.contains({scope, card.base}); });
+        if (base_scope == like.scopes.end()) throw fail("no .MODEL " + card.base + " for AKO:");
+        Card base = self(self, {{base_scope, like.scopes.end()}, card.base}, depth + 1);
         if (!card.type.empty() && !util::equals_icase(card.type, base.type)) {
             throw fail(fmt::format("the type {} is not {}, that of {}", card.type, base.type, card.base));
         }
@@ -851,14 +950,17 @@ std::string evaluate_directive_values(const std::string& content, parser::Expres
     std::string out;
     out.reserve(content.size());
     std::string line;
-    bool elsewhere = false;  // in a .SUBCKT body or a .CONTROL block
+    OpenSubcircuits open_subcircuits;
+    bool inside_control = false;
     for (std::size_t number = 1; std::getline(input, line); ++number) {
         const std::size_t first = line.find_first_not_of(" \t");
         if (number > 1 && first != std::string::npos && line[first] == '.') {
             const std::string directive =
                 util::to_upper_copy(util::trim_copy(line.substr(first, line.find_first_of(" \t", first) - first)));
-            if (directive == ".SUBCKT" || directive == ".CONTROL") elsewhere = true;
-            if (directive == ".ENDS" || directive == ".ENDC") elsewhere = false;
+            open_subcircuits.read(line);
+            if (directive == ".CONTROL") inside_control = true;
+            if (directive == ".ENDC") inside_control = false;
+            const bool elsewhere = inside_control || open_subcircuits.inside();
             // Behind the frequency of .FOUR stand signals, par({...}) among them
             const bool first_only = directive.starts_with(".FOUR");
             std::size_t open = !elsewhere && kWithNumbers.contains(directive) ? line.find('{') : std::string::npos;

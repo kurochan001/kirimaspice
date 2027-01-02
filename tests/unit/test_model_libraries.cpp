@@ -13,6 +13,7 @@
 #include <random>
 #include <string>
 
+#include "control_commands.hpp"
 #include "kirimaspice/parser/netlist_parser.hpp"
 #include "kirimaspice/solvers/dc_solver.hpp"
 
@@ -221,4 +222,71 @@ TEST(ModelLibraries, ANameOfAnInstanceAroundIsNotDrawnAgain) {
 TEST(ModelLibraries, ParamsIsAnotherSpellingOfParam) {
     EXPECT_NEAR(resistance(".params g=2k\n.subckt s p\n  .Params h={g*2}\nR1 p 0 {h}\n.ends\nX1 a s"), 4000.0, 1e-9);
     EXPECT_NEAR(resistance(".params f(x)='2*x'\nR1 a 0 {f(1k)}"), 2000.0, 1e-9);
+}
+
+// Rule 4: a .SUBCKT in the body of another
+
+TEST(ModelLibraries, ADefinitionInsideASubcircuit) {
+    const std::string inner = ".subckt t p\nR1 p 0 1k\n.ends t\n";
+    EXPECT_NEAR(resistance(".subckt s p\n" + inner + "X2 p t\n.ends s\nX1 a s"), 1000.0, 1e-9);
+    EXPECT_NEAR(resistance(".subckt s p\nX2 p T\n" + inner + ".ends\nX1 a s"), 1000.0, 1e-9);
+    // It hides an outer one, in this body alone
+    const std::string outer = ".subckt t p\nR1 p 0 3k\n.ends\n";
+    EXPECT_NEAR(resistance(outer + ".subckt s p\n" + inner + "X2 p t\n.ends\nX1 a s"), 1000.0, 1e-9);
+    EXPECT_NEAR(resistance(outer + ".subckt s p\n" + inner + "X2 p t\n.ends\nX1 a t"), 3000.0, 1e-9);
+    EXPECT_NEAR(resistance(".subckt s p\n" + inner + "X2 p t\n.ends\n.subckt u p\n" + outer + "X2 p t\n.ends\nX1 a u"), 3000.0, 1e-9);
+    // Also one of its own name, and one whose name a node has
+    EXPECT_NEAR(resistance(".subckt s p\n.subckt s p\nR1 p 0 2k\n.ends\nX2 p s\n.ends\nX1 a s"), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(".subckt s p\n.subckt t p t\nR1 p t 2k\n.ends\nX2 p t t t={1}\nR2 t 0 1k\n.ends\nX1 a s"), 3000.0, 1e-9);
+    // The definitions beside it and those around it are known in it
+    EXPECT_NEAR(resistance(".subckt s p\n.subckt v p\n.subckt w p\nX4 p t\n.ends\nX3 p w\n.ends\n" + inner + "X2 p v\n.ends\nX1 a s"), 1000.0, 1e-9);
+}
+
+TEST(ModelLibraries, ADefinitionInsideSeesParametersAndModelsButNoNodes) {
+    EXPECT_NEAR(resistance(".subckt s p w=1k\n.param q={w+1}\n.subckt t p r=w\nR1 p n {r}\nR2 n 0 q\n.ends\nX2 p t\n.ends\nX1 a s w=3k"), 6001.0, 1e-9);
+    // A parameter of the inner one is none of the outer one
+    EXPECT_NEAR(resistance(".param q=1k\n.subckt s p\n.subckt t p\n.param q=3k\nR1 p 0 {q}\n.ends\nX2 p t\nR1 p 0 {3*q}\n.ends\nX1 a s"), 1500.0, 1e-9);
+    const auto with_cards = [](const std::string& outer, const std::string& inner, const std::string& lines) {
+        return Solved(".model rm r r=9k\n.subckt s p k=1\n" + outer + ".subckt t p k=5\n" + inner + "R1 p 0 rm\n.ends\nX2 p t\n.ends\n" + lines);
+    };
+    const std::string two = "I1 0 a 1\nX1 a s\nI2 0 b 1\nX2 b s k=3";
+    EXPECT_NEAR(with_cards(".model rm r r=2k\n", "", two)("a"), 2000.0, 1e-9);
+    // A card with the parameters of the outer instance, or in a branch of it
+    const Solved each = with_cards(".model rm r r={k*1k}\n", "", two);
+    EXPECT_NEAR(each("a"), 1000.0, 1e-9);
+    EXPECT_NEAR(each("b"), 3000.0, 1e-9);
+    const Solved branch = with_cards(".if (k==3)\n.model rm r r=4k\n.endif\n", "", two);
+    EXPECT_NEAR(branch("a"), 9000.0, 1e-9);
+    EXPECT_NEAR(branch("b"), 4000.0, 1e-9);
+    // The inner card hides it, whether each of them is one of the instance or not
+    for (const std::string outer : {".model rm r r=2k\n", ".model rm r r={k*1k}\n"}) {
+        EXPECT_NEAR(with_cards(outer, ".model rm r r=7k\n", two)("b"), 7000.0, 1e-9) << outer;
+        EXPECT_NEAR(with_cards(outer, ".model rm r r={k*1k}\n", two)("b"), 5000.0, 1e-9) << outer;
+    }
+    // The base of an AKO card, which ngspice-47 reads in its PSpice mode only
+    EXPECT_NEAR(resistance(".subckt s p\n.model base r tc1=0 r=2k\n.subckt t p\n.model rm AKO:base r=6k\nR1 p 0 rm\n.ends\nX2 p t\n.ends\nX1 a s"),
+                6000.0, 1e-9);
+    // A node of the outer body is another one
+    const Solved nodes("I1 0 a 1\nX1 a s\n.subckt s p\nR1 p n 1k\nR2 n 0 1k\n.subckt t p\nR1 p n 1k\nR2 n 0 3k\n.ends\nX2 n t\n.ends");
+    EXPECT_NEAR(nodes("x1.n"), 800.0, 1e-9);
+    EXPECT_NEAR(nodes("x1.x2.n"), 600.0, 1e-9);
+}
+
+// The instances inside go by their paths, as all do
+TEST(ModelLibraries, CommandsReachIntoADefinitionInside) {
+    const std::string circuit = "t\nV1 a 0 6\nX1 a s\nX2 a s\n.subckt s p\n.model rm r rsh=1k\n.subckt t p\nR1 p 0 rm l=1 w=1\n.ends\nX3 p t\n.ends\n";
+    EXPECT_EQ(test::printed("op\nlet y = i(x1.x3.r1)\necho $&y", circuit), "0.006\n");
+    // The card belongs to the instance of the outer one
+    EXPECT_EQ(test::printed("altermod x1:rm rsh=3k\nop\nlet y = i(x1.x3.r1)\nlet z = i(x2.x3.r1)\necho $&y $&z", circuit), "0.002 0.006\n");
+}
+
+TEST(ModelLibraries, DefinitionsInsideThatAreRefused) {
+    const std::string inner = ".subckt t p\nR1 p 0 1k\n.ends\n";
+    EXPECT_EQ(error_of(".subckt s p\n" + inner + "X2 p t\n.ends\nX1 a t"),
+              "9: Error parsing device 'X1': Subcircuit instance 'X1' references undefined subcircuit type 't'");
+    EXPECT_EQ(error_of(".subckt s p\n.if (1)\n" + inner + ".endif\nX2 p t\n.ends\nX1 a s").substr(0, 53),
+              "5: .SUBCKT t stands in an .IF block of the body of s:");
+    EXPECT_EQ(error_of(".subckt s p\n" + inner + inner + "X2 p t\n.ends\nX1 a s"), "7: Subcircuit 's.t' is already defined");
+    EXPECT_EQ(error_of(".subckt s p\n" + inner + "X1 a s"), "3: .SUBCKT s has no .ENDS");
+    EXPECT_EQ(error_of(".subckt s p\n.subckt t p\nX3 p s\n.ends\nX2 p t\n.ends\nX1 a s").substr(0, 2), "5:");
 }

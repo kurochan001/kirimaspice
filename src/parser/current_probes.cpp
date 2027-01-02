@@ -7,6 +7,7 @@
 #include "directives.hpp"
 #include "element_words.hpp"
 #include "elements.hpp"
+#include "open_subcircuits.hpp"
 #include "semiconductors.hpp"
 
 #include "kirimaspice/circuit/behavioral_lines.hpp"
@@ -99,26 +100,24 @@ bool has_fourth_terminal(const std::vector<std::string>& tokens) {
 
 Scopes read_scopes(const std::string& content) {
     Scopes scopes;
-    std::string scope;
+    OpenSubcircuits open;
     const auto same = [](const std::string& name) { return name; };
     for_each_line(content, [&](const std::string& line, std::size_t, bool in_control) {
         if (in_control) return;
         const auto tokens = util::split_netlist_line(line);
         if (tokens.empty()) return;
         if (line[0] == '.') {
+            open.read(line);
             if (util::equals_icase(tokens[0], ".SUBCKT") && tokens.size() > 1) {
-                scope = util::to_upper_copy(tokens[1]);
-                auto& pins = scopes[scope].pins;
+                auto& pins = scopes[util::to_upper_copy(tokens[1])].pins;
                 for (std::size_t k = 2; k < tokens.size(); ++k) {
                     if (tokens[k].find('=') != std::string::npos || util::equals_icase(tokens[k], "PARAMS:")) break;
                     pins.push_back(tokens[k]);
                 }
-            } else if (util::equals_icase(tokens[0], ".ENDS")) {
-                scope.clear();
             }
             return;
         }
-        Scope& here = scopes[scope];
+        Scope& here = scopes[open.inside() ? util::to_upper_copy(open.names().back()) : ""];
         const std::string name = util::to_upper_copy(tokens[0]);
         Element& element = here.elements[name];
         element = {tokens[0], name[0], most_terminals(tokens, name[0]), has_fourth_terminal(tokens),

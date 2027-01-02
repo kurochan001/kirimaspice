@@ -112,17 +112,17 @@ they or the top level use. The others, such as the rest of a library, are named 
 
 | Field | Content |
 | --- | --- |
-| `name` | as written after `.SUBCKT` |
+| `name` | as written after `.SUBCKT`; of a definition `b` in the body of `a`, `a.b` |
 | `location`, `end` | file and line of the `.SUBCKT`, and the [end](#places) of its pins and parameters; the top level has none |
 | `ports` | the nets of its pins, in order |
 | `models` | the [models](#models) that it defines |
-| `elements` | its [elements](#elements) in the order of the lines. Those in a branch of `.IF` that is not taken are left out |
+| `elements` | its [elements](#elements) in the order of the lines. Those in a branch of `.IF` that is not taken are left out. In the body of a subcircuit the defaults of its parameters decide; where a condition has no value with them, the elements of every branch are there |
 
 ### Models
 
 An entry of `models` is a model that an element line can name. Those of the top level
-are for every circuit, and those of a subcircuit only for its own elements, where they go
-first. Releases up to 0.0.4 do not have this list.
+are for every circuit, and those of a subcircuit only for its own elements and those of
+the definitions in its body, where they go first. Releases up to 0.0.4 do not have this list.
 
 | Field | Content |
 | --- | --- |

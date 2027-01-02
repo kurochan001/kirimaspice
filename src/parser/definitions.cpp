@@ -37,9 +37,21 @@ static ModelTable& model_scope(ParseState& state) {
                                    : state.config->models;
 }
 
+// Whether the body of a subcircuit, or one around its definition, has cards of its own
+bool has_subcircuit_models(const SimulationConfig& config, const std::string& subcircuit) {
+    const auto own = config.subcircuit_models.find(subcircuit);
+    if (own != config.subcircuit_models.end() && !own->second.empty()) return true;
+    const auto around = config.subcircuit_around.find(subcircuit);
+    return around != config.subcircuit_around.end() && has_subcircuit_models(config, around->second);
+}
+
 // Puts the cards of a subcircuit's own .MODEL lines in place of the cards of
-// the netlist with their names
+// the netlist with their names, and before them those of the bodies around its
+// definition
 void use_subcircuit_models(SimulationConfig& config, const std::string& subcircuit) {
+    if (const auto around = config.subcircuit_around.find(subcircuit); around != config.subcircuit_around.end()) {
+        use_subcircuit_models(config, std::string(around->second));
+    }
     const auto own = config.subcircuit_models.find(subcircuit);
     if (own == config.subcircuit_models.end()) return;
     for (const auto& [name, model] : own->second) {
@@ -428,11 +440,6 @@ void parse_subckt_directive(const std::vector<std::string>& tokens, ParseState& 
                         state.line_number);
     }
 
-    if (state.inside_subcircuit) {
-        throw ParseError("Nested .SUBCKT definitions are not allowed (use X instances instead)",
-                        state.line_number);
-    }
-
     std::string subckt_name = tokens[1];
     std::vector<std::string> pins;
     std::map<std::string, Real> params;
@@ -481,6 +488,10 @@ void parse_subckt_directive(const std::vector<std::string>& tokens, ParseState& 
     def.default_params = params;
     def.default_expressions = expressions;
 
+    if (state.inside_subcircuit) {
+        state.outer_bodies.push_back({std::move(*state.current_subcircuit), std::move(state.instance_cards),
+                                      state.open_blocks, std::move(state.cards_in_blocks)});
+    }
     state.current_subcircuit = def;
     state.inside_subcircuit = true;
     state.instance_cards.clear();
@@ -517,9 +528,18 @@ void parse_ends_directive(const std::vector<std::string>& tokens, ParseState& st
                  state.current_subcircuit->name,
                  state.current_subcircuit->internal_netlist_lines.size());
 
-    // Reset state
-    state.current_subcircuit.reset();
-    state.inside_subcircuit = false;
+    // The body around it goes on, if any
+    state.inside_subcircuit = !state.outer_bodies.empty();
+    if (state.inside_subcircuit) {
+        auto& outer = state.outer_bodies.back();
+        state.current_subcircuit = std::move(outer.definition);
+        state.instance_cards = std::move(outer.instance_cards);
+        state.open_blocks = outer.open_blocks;
+        state.cards_in_blocks = std::move(outer.cards_in_blocks);
+        state.outer_bodies.pop_back();
+    } else {
+        state.current_subcircuit.reset();
+    }
 }
 
 } // namespace kirimaspice::parser

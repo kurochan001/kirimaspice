@@ -73,6 +73,7 @@ std::string braces_for_quotes(const std::string& content);
 std::string functions_of_param_lines(const std::string& content);
 std::string measures_written_out(const std::string& content);
 std::string ac_parts_written_out(const std::string& content);
+std::string name_nested_subcircuits(const std::string& content, std::map<std::string, std::string>& around);
 std::string braces_for_parameter_names(const std::string& content, const std::map<std::string, Real>& global_params);
 std::string preprocess_conditionals(
     const std::string& content,

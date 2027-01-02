@@ -16,6 +16,7 @@
 #include "elements.hpp"
 #include "inspected_lines.hpp"
 #include "netlist_text.hpp"
+#include "open_subcircuits.hpp"
 #include "parse_state.hpp"
 #include "semiconductors.hpp"
 
@@ -245,7 +246,7 @@ static void read_model_context(const std::string& content, ParseState& state) {
     std::istringstream input(content);
     std::string line;
     std::getline(input, line);  // the title
-    bool inside_subcircuit = false;
+    OpenSubcircuits open;
     std::size_t line_number = 1;
     while (std::getline(input, line)) {
         ++line_number;
@@ -254,21 +255,18 @@ static void read_model_context(const std::string& content, ParseState& state) {
             continue;
         }
         const auto directive = statement.substr(0, statement.find_first_of(" \t\v\f\r"));
+        open.read(statement);
         if (util::equals_icase(directive, ".MODEL")) {
             const auto rest = util::ltrim_view(statement.substr(directive.size()));
             const auto name = util::to_upper_copy(rest.substr(0, rest.find_first_of(" \t\v\f\r")));
             if (kKeywords.count(name)) {
                 state.keyword_named_cards.insert(name);
             }
-            if (const auto base = binned_model_base(name); !base.empty() && !inside_subcircuit) {
+            if (const auto base = binned_model_base(name); !base.empty() && !open.inside()) {
                 state.cards_by_size[std::string(base)].insert(name);
             }
-        } else if (util::equals_icase(directive, ".SUBCKT")) {
-            inside_subcircuit = true;
-        } else if (util::equals_icase(directive, ".ENDS")) {
-            inside_subcircuit = false;
-        } else if (!inside_subcircuit && (util::equals_icase(directive, ".OPTION") ||
-                                         util::equals_icase(directive, ".OPTIONS"))) {
+        } else if (!open.inside() && (util::equals_icase(directive, ".OPTION") ||
+                                      util::equals_icase(directive, ".OPTIONS"))) {
             const auto tokens = util::split_netlist_line(statement);
             for (std::size_t i = 1; i < tokens.size(); ++i) {
                 const auto [name, value] = split_option(tokens[i]);
@@ -510,6 +508,7 @@ public:
             evaluator_.set_variable(name, value);
         }
         evaluator_.set_functions(config_.global_funcs, config_.global_params, &config_.random);
+        for (const auto& [inner, outer] : config_.subcircuit_around) outer_subcircuits_.insert(outer);
     }
 
     const std::map<std::string, Real>& global_params() const override {
@@ -532,18 +531,17 @@ public:
         if (tokens.empty()) {
             return;
         }
-        if (instance_name != instance_) enter(instance_name);
+        if (instance_name != instance_) enter(subcircuit_name, instance_name);
         if (tokens[0][0] == '.') {
             // A .MODEL line here is a card of this instance
             // (keep_card_for_instances). .PARAM lines are the parameters'
             // (substitute_parameters); the other directives of a body are read
             // with the netlist
             if (util::equals_icase(tokens[0], ".MODEL")) {
-                SimulationConfig& config = is_altered(instance_name) ? altered_config(subcircuit_name, instance_name)
-                                                                     : own_config(subcircuit_name);
+                SimulationConfig& config = config_of_instance();
                 const std::string card_name = util::to_upper_copy(tokens[1]);
-                if (cards_of_instance_.contains(card_name)) return;  // the first of a name counts
-                cards_of_instance_.emplace(card_name, HiddenCard{&config, config.models.extract(tokens[1])});
+                if (!own_cards_.insert(card_name).second) return;  // the first of a name counts
+                put_card(config, card_name);
                 ParseState state;
                 state.config = &config;
                 state.evaluator = &evaluator_;
@@ -554,13 +552,13 @@ public:
                 if (const auto card = config.models.find(tokens[1]); card != config.models.end()) {
                     card->second.of_subcircuit = true;
                     alter_model_card(card->second, instance_name, altered_);
+                    if (outer_subcircuits_.contains(subcircuit_name)) cards_for_inner_[instance_name].insert(*card);
                 }
             }
             return;
         }
         if (inspecting_ && inspect_external(tokens, line_number)) return;
-        SimulationConfig& config = is_altered(instance_name) ? altered_config(subcircuit_name, instance_name)
-                                                             : config_for(subcircuit_name);
+        SimulationConfig& config = is_altered() ? altered_config() : config_for(subcircuit_name);
         // The current probes of this body (read_current_probes): the probe's
         // line is a line of the body too, read after the element's
         std::optional<std::vector<std::string>> probe;
@@ -613,11 +611,7 @@ private:
     /// netlist's, with the subcircuit's own .MODEL lines in place of the
     /// global models of their names (SimulationConfig::subcircuit_models)
     SimulationConfig& config_for(const std::string& subcircuit_name) {
-        const auto local = config_.subcircuit_models.find(subcircuit_name);
-        if (!scoped_configs_.contains(subcircuit_name) &&
-            (local == config_.subcircuit_models.end() || local->second.empty())) {
-            return config_;
-        }
+        if (!scoped_configs_.contains(subcircuit_name) && !has_subcircuit_models(config_, subcircuit_name)) return config_;
         return own_config(subcircuit_name);
     }
 
@@ -634,31 +628,86 @@ private:
         ModelTable::node_type card;
     };
 
+    /// A subcircuit whose cards the lines see, and the instance that has them
+    struct Level {
+        std::string subcircuit;
+        std::string instance;
+    };
+
     /// The lines that follow are those of another instance: the cards that the
-    /// one before it had of its own are gone
-    void enter(const std::string& instance_name) {
+    /// one before it had of its own are gone. Those of the instances in whose
+    /// bodies its subcircuit is defined are there.
+    void enter(const std::string& subcircuit_name, const std::string& instance_name) {
         for (auto& [name, hidden] : cards_of_instance_) {
             hidden.config->models.erase(name);
             if (hidden.card) hidden.config->models.insert(std::move(hidden.card));
         }
         cards_of_instance_.clear();
+        own_cards_.clear();
         instance_ = instance_name;
+        if (outer_subcircuits_.contains(subcircuit_name)) outer_instances_[instance_name] = subcircuit_name;
+        levels_ = {{subcircuit_name, instance_name}};
+        std::string path = instance_name;
+        for (auto outer = config_.subcircuit_around.find(subcircuit_name); outer != config_.subcircuit_around.end();
+             outer = config_.subcircuit_around.find(outer->second)) {
+            // The instance of the outer one around this one: no subcircuit
+            // holds itself, so that there is one
+            do {
+                path.resize(std::min(path.rfind('.'), path.size()));
+                const auto around = outer_instances_.find(path);
+                if (around != outer_instances_.end() && around->second == outer->second) break;
+            } while (path.find('.') != std::string::npos);
+            levels_.push_back({outer->second, path});
+        }
+        for (std::size_t k = 1; k < levels_.size(); ++k) {
+            const auto cards = cards_for_inner_.find(levels_[k].instance);
+            if (cards == cards_for_inner_.end()) continue;
+            for (const auto& [name, card] : cards->second) {
+                if (cards_of_instance_.contains(util::to_upper_copy(name)) || level_of(name) < k) continue;
+                put_card(config_of_instance(), util::to_upper_copy(name));
+                config_of_instance().models.emplace(name, card);
+            }
+        }
     }
 
-    /// Whether altermod has changed a card of this instance
-    bool is_altered(const std::string& instance_name) const {
-        return std::ranges::any_of(altered_, [&](const auto& one) { return util::equals_icase(one.instance, instance_name); });
+    /// The index in levels_ of the subcircuit with the .MODEL line of a name
+    /// that is the same in all its instances, or the number of them
+    std::size_t level_of(const std::string& name) const {
+        for (std::size_t k = 0; k < levels_.size(); ++k) {
+            const auto cards = config_.subcircuit_models.find(levels_[k].subcircuit);
+            if (cards != config_.subcircuit_models.end() && cards->second.contains(name)) return k;
+        }
+        return levels_.size();
     }
 
-    /// The configuration of that instance alone
-    SimulationConfig& altered_config(const std::string& subcircuit_name, const std::string& instance_name) {
-        const auto known = altered_configs_.find(instance_name);
+    /// Makes place for a card of this instance
+    void put_card(SimulationConfig& config, const std::string& name) {
+        auto hidden = config.models.extract(name);
+        cards_of_instance_.try_emplace(name, HiddenCard{&config, std::move(hidden)});
+    }
+
+    /// Whether altermod has changed a card that this instance sees
+    bool is_altered() const {
+        return std::ranges::any_of(altered_, [&](const auto& one) {
+            return std::ranges::any_of(levels_, [&](const auto& level) { return util::equals_icase(one.instance, level.instance); });
+        });
+    }
+
+    /// The configuration of this instance alone
+    SimulationConfig& altered_config() {
+        const auto known = altered_configs_.find(instance_);
         if (known != altered_configs_.end()) return known->second;
-        auto& config = altered_configs_.emplace(instance_name, config_for(subcircuit_name)).first->second;
+        auto& config = altered_configs_.emplace(instance_, config_for(levels_.front().subcircuit)).first->second;
         for (auto& [name, card] : config.models) {
-            if (card.of_subcircuit) alter_model_card(card, instance_name, altered_);
+            const auto level = card.of_subcircuit ? level_of(name) : levels_.size();
+            if (level < levels_.size()) alter_model_card(card, levels_[level].instance, altered_);
         }
         return config;
+    }
+
+    /// The configuration that the cards of this instance go to
+    SimulationConfig& config_of_instance() {
+        return is_altered() ? altered_config() : own_config(levels_.front().subcircuit);
     }
 
     SimulationConfig config_;
@@ -666,7 +715,12 @@ private:
     std::map<std::string, SimulationConfig> altered_configs_;
     std::vector<AlteredModel> altered_;
     std::string instance_;  ///< the one whose lines are read
-    std::map<std::string, HiddenCard> cards_of_instance_;  ///< by the names of its own cards
+    std::vector<Level> levels_;  ///< itself, then those in whose bodies its subcircuit is defined
+    std::map<std::string, HiddenCard> cards_of_instance_;  ///< by the names of the cards that are there for it alone
+    std::set<std::string> own_cards_;  ///< the names of those that its own lines gave
+    std::set<std::string> outer_subcircuits_;  ///< those with definitions in their bodies
+    std::map<std::string, std::string> outer_instances_;  ///< the instances of those, with their subcircuits
+    std::map<std::string, ModelTable> cards_for_inner_;  ///< the cards of those instances
     std::set<std::string> warned_;  ///< over all bodies, so that each line warns once
     std::shared_ptr<const SourceLines> source_;  ///< of the netlist's lines
     bool inspecting_;
@@ -1201,7 +1255,8 @@ private:
         std::string preprocessed_content = read_output_probes(
             evaluate_directive_values(
                 braces_for_parameter_names(
-                    measures_written_out(ac_parts_written_out(write_out_like_cards(preprocess_conditionals(content, eval)))),
+                    measures_written_out(ac_parts_written_out(write_out_like_cards(
+                        name_nested_subcircuits(preprocess_conditionals(content, eval), config.subcircuit_around)))),
                                            config.global_params), eval), config);
 
         // Preprocess .CONTROL/.ENDC blocks
@@ -1245,9 +1300,9 @@ private:
         // A .SUBCKT must end with .ENDS, as ngspice requires ("Mismatch of
         // .subckt ... .ends"); otherwise every later line would be its body
         if (state.inside_subcircuit && state.current_subcircuit) {
-            throw ParseError(fmt::format(".SUBCKT {} has no .ENDS",
-                                         state.current_subcircuit->name),
-                             state.current_subcircuit->definition_line);
+            // Of several that are open, one in the other, the outermost
+            const auto& first = state.outer_bodies.empty() ? *state.current_subcircuit : state.outer_bodies.front().definition;
+            throw ParseError(fmt::format(".SUBCKT {} has no .ENDS", first.name), first.definition_line);
         }
 
         // Check after the last line so restrictions hold in both orders,

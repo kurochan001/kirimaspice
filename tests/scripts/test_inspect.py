@@ -473,6 +473,18 @@ Rt t2 0 1
         self.assertEqual({c["name"].lower(): [e["name"] for e in c["elements"]] for c in document["circuits"] if c["name"]},
                          {"s": ["R1"], "u": ["R3", "R4"]})
 
+    def test_a_definition_inside_a_subcircuit(self):
+        """It is named with the outer one, and its elements may name the models of that one"""
+        self.write("inside.cir", "inside\n.subckt s p k=1\n.model dx d is=1e-9\n.model mx NMOS(LEVEL=1 VTO={k})\n"
+                                 ".subckt T p\nD1 p 0 dx\nM1 p p 0 0 mx\n.ends\nX2 p t\n.ends\nV1 a 0 1\nX1 a s\n.op\n.end\n")
+        document, _ = run(self.folder / "inside.cir")
+        self.assertEqual(wrong_places(document, self.folder)[0], [])
+        outer, inner = document["circuits"][1:]
+        self.assertEqual((outer["name"], inner["name"], inner["location"]["line"]), ("s", "s.T", 5))
+        self.assertEqual([(e["kind"], e["model"]["name"]) for e in inner["elements"]], [("diode", "dx"), ("nmos", "mx")])
+        self.assertEqual([(e["name"], e["model"]["name"], e["circuit"], e["terminals"][0]["name"]) for e in outer["elements"]],
+                         [("X2", "t", 2, "p")])
+
     def test_errors_name_the_file_and_the_line(self):
         self.write("ok.inc", "R5 a 0 1k\nR6 a 0 1k\n")
         self.write("bad.inc", "* text\nR9 a 0\n")

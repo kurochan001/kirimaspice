@@ -357,26 +357,51 @@ private:
         for (std::size_t k = 0; k < shown_.size(); ++k) places_[util::to_upper_copy(shown_[k]->name)] = k + 1;
     }
 
+    std::vector<std::size_t> lines_by_default(const circuit::SubcircuitDefinition& definition) const {
+        return definition.lines_by_default(netlist_.config.global_params, netlist_.config.global_funcs);
+    }
+
+    /// The name of a subcircuit as an X line has it: of one that is defined in
+    /// the body of another, <outer>.<inner>, the last part
+    std::string written_name(const std::string& name) const {
+        const auto& definitions = registry_.get_definitions();
+        const auto definition = definitions.find(util::to_upper_copy(name));
+        if (definition == definitions.end()) return name;
+        const auto outer = netlist_.config.subcircuit_around.find(definition->second.name);
+        return outer == netlist_.config.subcircuit_around.end() ? name : name.substr(outer->second.size() + 1);
+    }
+
     Json circuit(const circuit::SubcircuitDefinition& definition) const {
         // The models of the body go before those of the netlist. The values of
         // a card with parameters are those of each instance; its type is not.
         const auto& lines = definition.internal_netlist_lines;
-        const auto taken = definition.lines_by_default(netlist_.config.global_params, netlist_.config.global_funcs);
+        const auto taken = lines_by_default(definition);
         SimulationConfig own;
-        const bool has_cards = netlist_.config.subcircuit_models.contains(definition.name) ||
-            std::ranges::any_of(lines, is_card);
+        // Those of the bodies around the definition are seen there too
+        std::vector<const circuit::SubcircuitDefinition*> bodies{&definition};
+        const auto& around = netlist_.config.subcircuit_around;
+        for (auto outer = around.find(definition.name); outer != around.end(); outer = around.find(outer->second)) {
+            bodies.push_back(&registry_.get_subcircuit(outer->second));
+        }
+        const bool has_cards = has_subcircuit_models(netlist_.config, definition.name) ||
+            std::ranges::any_of(bodies, [](const auto* body) { return std::ranges::any_of(body->internal_netlist_lines, is_card); });
         if (has_cards) {
             own = netlist_.config;
             use_subcircuit_models(own, definition.name);
-            std::set<std::string> own_cards;  // the first of a name counts
-            for (const std::size_t k : taken) {
-                const auto tokens = util::split_netlist_line(lines[k]);
-                if (tokens.size() < 3 || !util::equals_icase(tokens[0], ".MODEL")) continue;
-                ModelDefinition card;
-                card.name = tokens[1];
-                card.device_type = model_card_type(tokens, definition.internal_line_numbers[k]);
-                card.of_subcircuit = true;
-                if (own_cards.insert(util::to_upper_copy(tokens[1])).second) own.models.insert_or_assign(tokens[1], std::move(card));
+            std::set<std::string> known;  // the nearest body, and the first card of a name in it, count
+            for (const auto* body : bodies) {
+                const auto local = netlist_.config.subcircuit_models.find(body->name);
+                for (const std::size_t k : body == &definition ? taken : lines_by_default(*body)) {
+                    const auto tokens = util::split_netlist_line(body->internal_netlist_lines[k]);
+                    if (tokens.size() < 3 || !util::equals_icase(tokens[0], ".MODEL")) continue;
+                    ModelDefinition card;
+                    card.name = tokens[1];
+                    card.device_type = model_card_type(tokens, body->internal_line_numbers[k]);
+                    card.of_subcircuit = true;
+                    if (known.insert(util::to_upper_copy(tokens[1])).second) own.models.insert_or_assign(tokens[1], std::move(card));
+                }
+                if (local == netlist_.config.subcircuit_models.end()) continue;
+                for (const auto& [name, card] : local->second) known.insert(util::to_upper_copy(name));
             }
         }
         const SimulationConfig& config = has_cards ? own : netlist_.config;
@@ -444,7 +469,7 @@ private:
         const std::size_t behind = std::max({std::size_t{1}, words.nodes.empty() ? 0 : words.nodes.back() + 1,
                                              words.elements.empty() ? 0 : words.elements.back() + 1});
         const auto add_model = [&] {
-            const std::string& name = words.tokens[words.model];
+            const std::string name = words.type == 'X' ? written_name(words.tokens[words.model]) : words.tokens[words.model];
             out["model"] = {{"name", name}, {"location", statement.find(name)}};
             if (subcircuit != places_.end()) out["circuit"] = subcircuit->second;
         };

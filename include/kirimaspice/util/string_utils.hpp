@@ -83,6 +83,11 @@ inline bool equals_icase(std::string_view a, std::string_view b) noexcept {
     return a.size() == b.size() && starts_with_icase(a, b);
 }
 
+/// Check if string ends with suffix (case-insensitive)
+inline bool ends_with_icase(std::string_view str, std::string_view suffix) noexcept {
+    return str.size() >= suffix.size() && equals_icase(str.substr(str.size() - suffix.size()), suffix);
+}
+
 /// The alphabetical order that ignores ASCII case, for tables whose keys are
 /// names of a netlist. Names that begin alike stay next to each other.
 struct LessIcase {

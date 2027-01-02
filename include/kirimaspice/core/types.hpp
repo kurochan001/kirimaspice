@@ -1079,6 +1079,9 @@ struct SimulationConfig {
     /// are local to its body, where they hide a global model of their name,
     /// as in ngspice-47 (the parser's BodyLineReader)
     std::map<std::string, ModelTable> subcircuit_models;
+    /// The .SUBCKT whose body holds the definition of another, by the name of
+    /// that one, which is <outer>.<inner>: its models are visible there too
+    std::map<std::string, std::string> subcircuit_around;
     /// The elements whose current a B expression reads, I(name), and which
     /// have no branch current of their own: by scope (the name of the
     /// .SUBCKT in upper case, "" for the top level) and by the element's name
