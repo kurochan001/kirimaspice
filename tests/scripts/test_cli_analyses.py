@@ -578,11 +578,11 @@ class CliAnalyses(unittest.TestCase):
                 self.assertEqual(list(map(float, levels)), [2, -4, -6])
 
     def test_alter_keeps_single_requests_and_skips_rejected_changes(self):
-        # Each kind occurs only once, and the rejected negative resistance
+        # Each kind occurs only once, and the rejected infinite resistance
         # cannot change the 1:3 division. The final assignment has no plot.
         result, _ = self.run_deck(
             "Single requests\nVin in 0 4 AC 4\nR1 in out 1k\nR2 out 0 1k\n.control\n"
-            "op\nalter R1=3k\nalter R1=-2\nac lin 3 1 3\nmeas ac tap find vr(out) at=2\n"
+            "op\nalter R1=3k\nalter R1=1/0\nac lin 3 1 3\nmeas ac tap find vr(out) at=2\n"
             "if 0\nalter R1=1k\nend\ntran 1u 3u\nmeas tran bias find v(out) at=2u\n"
             "alter R1=7k\n.endc\n.end\n")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
@@ -2203,10 +2203,10 @@ class CliAnalyses(unittest.TestCase):
                 self.assertAlmostEqual(other, factor * (value + offset), delta=1e-6)
 
     def test_mc_names_the_runs_that_fail_and_what_it_cannot_do(self):
-        # A resistance of -1k is an error of the runs that draw it
+        # A SCALE of -1 is an error of the runs that draw it
         result, table, columns = self.monte_carlo(
-            "t\nI1 0 a 1\nR1 a 0 {limit(1k,2k)}\n.op\n.mc 40 dc seed=1\n.end\n")
-        failed = result.stderr.count("Resistor resistance must be positive")
+            "t\nI1 0 a 1\nR1 a 0 1k SCALE={limit(1,2)}\n.op\n.mc 40 dc seed=1\n.end\n")
+        failed = result.stderr.count("R1: SCALE must be positive")
         self.assertEqual(columns["v(a)"].count(None), failed)
         self.assertGreater(failed, 5)
         self.assertLess(failed, 35)
@@ -2214,8 +2214,8 @@ class CliAnalyses(unittest.TestCase):
         self.assertEqual(table["v(a)"][:2], [40 - failed, 3000])
         divider = "t\nI1 0 a 1\nR1 a 0 {%s}\n"
         for deck, code, message in (
-                (divider % "limit(-1k,1)" + ".mc 3 dc\n", 2, "Resistor resistance must be positive"),
-                (divider % "1k+0*limit(1,1)" + ".if (limit(0,1) != 0)\nR2 a 0 -1\n.endif\n.mc 3 dc\n", 1,
+                ("t\nI1 0 a 1\nR1 a 0 1k SCALE={limit(-1,0.1)}\n.mc 3 dc\n", 2, "R1: SCALE must be positive"),
+                (divider % "1k+0*limit(1,1)" + ".if (limit(0,1) != 0)\nR2 a 0 1 SCALE=-1\n.endif\n.mc 3 dc\n", 1,
                  "Monte Carlo analysis failed: no run succeeded"),
                 (divider % "1k" + ".mc 3 dc\n", 0, "the netlist calls no random function"),
                 (divider % "unif(1k,0.1)" + ".tran 1u 2u\n.mc 3 tran\n", 0, "has no result to give statistics of"),

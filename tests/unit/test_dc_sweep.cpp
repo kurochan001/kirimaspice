@@ -900,8 +900,8 @@ TEST(DCSweepQuantities, TemperatureIsThatOfTheOption) {
 }
 
 TEST(DCSweepQuantities, ValuesThatAQuantityCannotHaveAreErrors) {
-    for (const std::string line : {".dc R1 0 1k 100", ".dc R1 1k -1k 100", ".dc TEMP -300 0 100", ".dc D1 0 1 1",
-                                   ".dc V1 0 1 1 R1 0 1k 100", ".dc V1 0 1 1 nothing 0 1 1"}) {
+    for (const std::string line : {".dc TEMP -300 0 100", ".dc TEMP 27 -300 -327", ".dc D1 0 1 1",
+                                   ".dc V1 0 1 1 TEMP -300 0 100", ".dc V1 0 1 1 nothing 0 1 1"}) {
         SCOPED_TRACE(line);
         const auto run = run_dc_line(line);
         EXPECT_NE(run.status, ConvergenceStatus::SUCCESS);

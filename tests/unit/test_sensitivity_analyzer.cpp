@@ -241,8 +241,8 @@ R1 in out 1000
     auto r_no_device = sens_analyzer.get_parameter_value("R99", "resistance");
     EXPECT_FALSE(r_no_device.has_value());
 
-    // Try setting invalid value (negative resistance)
-    bool invalid_set = sens_analyzer.set_parameter_value("R1", "resistance", -100.0);
+    // Try setting invalid value (no number)
+    bool invalid_set = sens_analyzer.set_parameter_value("R1", "resistance", std::nan(""));
     EXPECT_FALSE(invalid_set);
 }
 

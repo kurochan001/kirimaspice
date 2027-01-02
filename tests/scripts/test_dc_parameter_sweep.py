@@ -119,7 +119,7 @@ class ParameterSweep(unittest.TestCase):
 
     def test_errors(self):
         self.assertIn("the netlist has no .PARAM rx", self.run_deck(".dc param rx 1 2 1", code=2))
-        self.assertIn("rl = 0", self.run_deck(".dc param rl 0 2 1", code=2))
+        self.assertIn("rl = 0", self.run_deck("R9 b 0 1k SCALE={rl}\n.dc param rl 0 2 1", code=2))
         self.assertIn(".DC PARAM rl", self.run_deck(".dc rl 1k 2k 1k", code=1))
 
 

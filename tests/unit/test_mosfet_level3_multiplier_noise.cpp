@@ -128,18 +128,21 @@ TEST(Level3Multiplier, IsDevicesInParallel) {
 }
 
 // An M that is no multiplier is named and the device stays single, as at
-// level 1; the library refuses such parameters
+// level 1; the library refuses such parameters. With M=0 a netlist has no
+// such device (test_zero_and_negative_values.cpp)
 TEST(Level3Multiplier, MustBePositive) {
     const std::string model = "\n.model m NMOS(LEVEL=3 VTO=0.7 " + kChannel + ")";
-    for (const char* m : {"0", "-2"}) {
+    for (const char* m : {"-1", "-2"}) {
         const std::string deck = "Vd d 0 1\nM1 d d 0 0 m W=10u L=2u M=" + std::string(m) + model;
         EXPECT_NE(warnings_of(deck).find("M1: MOSFET parallel multiplier M must be positive"), std::string::npos) << m;
         const auto parsed = parse(deck);
         const auto* device = dynamic_cast<const devices::MOSFET_Level3_N*>(parsed.circuit->get_device("M1").get());
         ASSERT_TRUE(device);
         EXPECT_EQ(device->parameters().copies, 1.0);
+    }
+    for (const Real m : {0.0, -2.0}) {
         devices::MOSFETLevel3Params p;
-        p.copies = std::stod(m);
+        p.copies = m;
         EXPECT_FALSE(p.validate());
     }
     EXPECT_EQ(warnings_of("Vd d 0 1\nM1 d d 0 0 m W=10u L=2u M=2" + model), "");

@@ -305,12 +305,12 @@ Vin 1 0 DC 1.0
         EXPECT_NO_THROW(parser.parse_string(netlist));
     }
 
-    // Invalid: k < 0
+    // Invalid: k < -1
     {
-        std::string netlist = R"(Test k<0
+        std::string netlist = R"(Test k<-1
 L1 1 0 1mH
 L2 2 0 1mH
-K1 L1 L2 -0.1
+K1 L1 L2 -1.1
 Vin 1 0 DC 1.0
 .end
 )";

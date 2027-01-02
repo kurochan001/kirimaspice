@@ -359,7 +359,7 @@ class ElementParameters(unittest.TestCase):
 
     def test_lines_that_are_errors(self):
         for circuit, message in {
-            "R1 a 0 1k M=0": "R1: M must be positive",
+            "R1 a 0 1k M=-1": "R1: M must be positive",
             "D1 a 0 dm M=-1": "D1: M must be positive",
             "D1 a 0 dm -2": "D1: the area must be positive",
             "Q1 a a 0 qn AREA=0": "Q1: the area must be positive",
@@ -367,7 +367,7 @@ class ElementParameters(unittest.TestCase):
             ".subckt s p n\nM1 p p n mf\n.ends\nX1 a 0 s M=2\n.model mf NMOS(level=12)":
                 "X1.M1: the FinFET (level 12) has no parallel multiplier",
             ".subckt s p n\nS1 p n n VBF=3\n.ends\nX1 a 0 s M=2": "X1.S1: a subcircuit instance with M cannot hold",
-            ".subckt s p n\nR1 p n 1k\n.ends\nX1 a 0 s M=0": "X1: M must be positive",
+            ".subckt s p n\nR1 p n 1k\n.ends\nX1 a 0 s M=-1": "X1: M must be positive",
             "R1 a 0 L=10u": "R1: no value: neither the line nor a resistor model gives one",
             "R1 a 0 rn": "R1: no value",
             "R1 a 0 1k R=2k": "R1: the value is given twice",

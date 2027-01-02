@@ -354,7 +354,7 @@ TEST(PowerMosfet, FormsOfTheElementLine) {
     EXPECT_NE(error_of("VTO=4", "M1 d g 0 QM THERMAL").find("THERMAL"), std::string::npos);
     EXPECT_EQ(error_of("VTO=4\n.model NM NMOS VTO=1", "M1 d g 0 QM\nM2 d g 0 thermal NM"), "");  // a node
     EXPECT_NE(warnings_of("VTO=4", "M1 d g 0 QM W=1").find("'W=1' is not used"), std::string::npos);
-    EXPECT_NE(error_of("VTO=4", "M1 d g 0 QM M=0"), "");
+    EXPECT_NE(error_of("VTO=4", "M1 d g 0 QM M=-1"), "");
 }
 
 TEST(PowerMosfet, ValuesThatTheModelCannotTakeAreErrors) {

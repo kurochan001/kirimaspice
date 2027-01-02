@@ -257,8 +257,8 @@ TEST(DCParameterSweep, SweepsThatCannotBe) {
                ".dc param rl list 1k 2k"), ConvergenceStatus::NUMERICAL_ERROR);
     // Without PARAM the name is that of an element
     solve(read(kDivider + ".dc rl 1k 2k 1k"), ConvergenceStatus::NUMERICAL_ERROR);
-    // A resistor has a resistance above 0 at each value of a list
-    solve(read(kDivider + ".dc r2 list 1k 0 2k"), ConvergenceStatus::NUMERICAL_ERROR);
+    // A temperature is above 0 K at each value of a list
+    solve(read(kDivider + ".dc temp list 27 -300 50"), ConvergenceStatus::NUMERICAL_ERROR);
 
     // A circuit that no netlist gave
     circuit::CircuitGraph circuit;
@@ -270,10 +270,10 @@ TEST(DCParameterSweep, SweepsThatCannotBe) {
               ConvergenceStatus::NUMERICAL_ERROR);
 
     // A value with which the netlist cannot be read is named
-    const auto parsed = read(kDivider + ".dc param rl 2k -1k -1k");
+    const auto parsed = read(kDivider + "R9 b 0 1k SCALE={rl}\n.dc param rl 2k -1k -1k");
     try {
         solvers::DCSolver(*parsed.circuit, parsed.config).solve_sweep(parsed.config.dc_sweep, result);
-        ADD_FAILURE() << "a resistance of 0";
+        ADD_FAILURE() << "a SCALE of 0";
     } catch (const parser::ParseError& e) {
         EXPECT_NE(std::string(e.what()).find("rl = 0"), std::string::npos) << e.what();
     }
