@@ -182,13 +182,10 @@ TEST_F(ACSolverTest, RCLowPassFilter_FrequencyResponseAccuracy) {
     }
 }
 
-// Test: Floating source/capacitor network should converge via AC Gmin injection
-TEST_F(ACSolverTest, FloatingBranchHasNoOperatingPoint) {
-    // n1 and n2 have no path to ground, so the circuit has no operating
-    // point; dynamic gmin does not leave its shunt in the solution, so the
-    // AC analysis reports the failure of its operating point instead of
-    // solving a circuit with that shunt (ngspice-47 reports that its gmin
-    // and source stepping fail on such a circuit, run 2026-11-21)
+// n1 and n2 have no path to ground, so the first of them gets one and has 0 V
+// (docs/spec/FLOATING_NODES.md). The voltage between them is that of the source.
+// Dynamic gmin leaves nothing of its shunt in the solution.
+TEST_F(ACSolverTest, FloatingBranchHasTheVoltageOfItsSource) {
     circuit::CircuitGraph circuit;
     // Floating voltage source between nodes n1 and n2
     circuit.add_voltage_source("V1", "n1", "n2", 0.0, 1.0);
@@ -210,7 +207,11 @@ TEST_F(ACSolverTest, FloatingBranchHasNoOperatingPoint) {
     ACSolver solver(circuit, config);
     ACResult result = solver.solve();
 
-    EXPECT_NE(result.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(result.status, ConvergenceStatus::SUCCESS);
+    ASSERT_EQ(result.frequency_points.size(), 1u);
+    const auto& voltages = result.frequency_points[0].solution;
+    EXPECT_NEAR(std::abs(voltages[circuit.get_node_id("n1") - 1]), 0.0, 1e-12);
+    EXPECT_NEAR(std::abs(voltages[circuit.get_node_id("n2") - 1] + 1.0), 0.0, 1e-12);
 }
 
 // Test: Resistor divider (frequency-independent)

@@ -2500,9 +2500,16 @@ class CliAnalyses(unittest.TestCase):
         for f, real, imaginary in rows:
             z = 2 / (2j * math.pi * f * 1e-12) + 2j * math.pi * f * 5e-9
             self.assertLess(abs(complex(real, imaginary) - 50 / (z + 100)), 1e-5)
-        # A nonlinear circuit does need one
-        result, _ = self.run_deck(f"{band_pass}V1 a 0 AC 1\nD1 b 0 d\n.model d D\n.ac lin 2 2g 3g\n.end\n")
-        self.assertEqual(result.returncode, 1)
+        # Nor does a current source that charges a capacitor; a nonlinear
+        # circuit does need one
+        charge = "t\nI1 0 b 1u AC 1\nC1 b 0 1p\n"
+        result, _ = self.run_deck(f"{charge}.ac lin 1 1g 1g\n.print ac vm(b)\n.end\n")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("no operating point", result.stdout + result.stderr)
+        _, rows = self.table(result.stdout, "AC Analysis Table")
+        self.assertAlmostEqual(rows[0][1], 1 / (2 * math.pi * 1e9 * 1e-12), 3)
+        result, _ = self.run_deck(f"{charge}D1 a 0 d\nR1 a 0 1k\n.model d D\n.ac lin 2 2g 3g\n.end\n")
+        self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
 
     def touchstone(self, name):
         """The lines before the data and {frequency: numbers after it} of a file."""

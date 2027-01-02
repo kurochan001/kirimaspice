@@ -86,11 +86,11 @@ TEST(SingularMatrixReport, ColumnIsTakenModuloTheUnknowns) {
               "factorization failed");
 }
 
-TEST(SingularMatrixReport, FloatingNodeIsNamed) {
-    const std::string errors = dc_errors("t\nV1 in 0 1\nR1 in 0 1k\nR2 a b 1k\n.end\n");
-    EXPECT_TRUE(errors.find("singular matrix: check V(a)") != std::string::npos ||
-                errors.find("singular matrix: check V(b)") != std::string::npos)
-        << errors;
+// Only a capacitor and the output of a controlled source reach a. A node that
+// no source feeds gets a path to ground (docs/spec/FLOATING_NODES.md).
+TEST(SingularMatrixReport, NodeOfAControlledCurrentIsNamed) {
+    const std::string errors = dc_errors("t\nV1 in 0 1\nR1 in 0 1k\nG1 0 a in 0 1m\nC1 a 0 1n\n.end\n");
+    EXPECT_NE(errors.find("singular matrix: check V(a)"), std::string::npos) << errors;
 }
 
 TEST(SingularMatrixReport, VoltageSourceLoopIsNamed) {
