@@ -53,6 +53,7 @@ RC 回路、電流の向き、特異行列の例は 2027-01-01 に `7c84adfe`（
 | `1M` がとても小さな値になる | `M` はミリ、メガは `MEG` | [答え](#1m-が-1-ミリオームになるのはなぜですか) |
 | 行末にコメントを書くには？ | `; load`、`$ load`、`//load` を空白の後に書く | [答え](#行の終わりにコメントを書くにはどうしますか) |
 | `no DC path to ground from x` | `x` の名前を確認する。キャパシタだけでつながるノードなら、直流では 0 V になる | [答え](USER_MANUAL.ja.md#no-dc-path-to-ground-from-ノード-1-tohm-to-ground-added-が出る) |
+| `the fixed step of 1 us is too long` | 刻みが `V(x)` の上下に追いついていない。`TSTEP` を短くするか、`ADAPTIVE_STEP=1` を使う | [答え](USER_MANUAL.ja.md#the-fixed-step-of-時間-is-too-long-for-vノード-が出る) |
 | `singular matrix: check V(x)` | `x` につながる制御電源を確認する | [答え](#動作点が収束しないときはどうすればよいですか) |
 | `no capacitance holds V(x)` | 容量のないノードで過渡解析が止まった。負荷か `.OPTIONS CSHUNT` を足す | [答え](#過渡解析が-newton-iteration-limit-で止まるときはどうすればよいですか) |
 | `S` の行で `Undefined SCR model` | スイッチのモデル名の前にはノードが 4 つ要る。3 つなら SCR になる | [答え](#スイッチはどう書けばよいですか) |
@@ -818,7 +819,7 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 省略時と `.OPTIONS ADAPTIVE_STEP=0` は固定刻みです。`tstep`（`tmax` が短ければ `tmax`）で刻み、電源の角にも刻みを合わせます
 （[TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.ja.md)）。`.OPTIONS ADAPTIVE_STEP=1` を指定すると、
 [LTE](GLOSSARY.ja.md#lte) から刻みを選び、`tmax` まで伸ばします。刻みを伸ばすには、`tstep` より長い `tmax` を
-与えてください。二つの刻み方と ngspice-47 の比較は[表](TRANSIENT_ANALYSIS.ja.md#固定刻みと可変刻みの選び方)にあります。
+与えてください。固定刻みが波形に対して粗すぎると、[警告](USER_MANUAL.ja.md#the-fixed-step-of-時間-is-too-long-for-vノード-が出る)が出ます。二つの刻み方と ngspice-47 の比較は[表](TRANSIENT_ANALYSIS.ja.md#固定刻みと可変刻みの選び方)にあります。
 
 可変刻みの点は、切りのよい時刻に乗りません。値は `.MEASURE TRAN v1 FIND v(out) AT=1m` で読んでください。両側の点から
 補間します。

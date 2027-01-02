@@ -58,6 +58,7 @@ whole answer.
 | `1M` gives a very small value | `M` is milli, `MEG` is mega | [Answer](#why-is-1m-one-milliohm) |
 | How do I add an end comment? | Write `; load`, `$ load` or `//load` after a space | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
 | `no DC path to ground from x` | Check the name of `x`. If only capacitors reach it, it has 0 V at DC | [Answer](USER_MANUAL.md#no-dc-path-to-ground-from-nodes-1-tohm-to-ground-added) |
+| `the fixed step of 1 us is too long` | `V(x)` swings faster than the steps follow: shorten `TSTEP` or use `ADAPTIVE_STEP=1` | [Answer](USER_MANUAL.md#the-fixed-step-of-time-is-too-long-for-vnode) |
 | `singular matrix: check V(x)` | Check the controlled sources at `x` | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
 | `no capacitance holds V(x)` | A transient stopped at a node without capacitance; add a load or `.OPTIONS CSHUNT` | [Answer](#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
 | `Undefined SCR model` on an `S` line | A switch has four nodes before its model; three nodes make an SCR | [Answer](#how-do-i-write-a-switch) |
@@ -886,7 +887,8 @@ of `tstep` or `tmax`, whichever is shorter. It also stops at source breakpoints
 ([TRANSIENT_ANALYSIS](TRANSIENT_ANALYSIS.md)). With
 `.OPTIONS ADAPTIVE_STEP=1` it chooses each step from the
 [LTE](GLOSSARY.md#lte), up to `tmax`; give a `tmax` longer than `tstep`
-to let the step grow. See the [comparison of both modes with ngspice-47](TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps).
+to let the step grow. A warning names waveforms that
+[fixed steps are too long for](USER_MANUAL.md#the-fixed-step-of-time-is-too-long-for-vnode). See the [comparison of both modes with ngspice-47](TRANSIENT_ANALYSIS.md#fixed-or-adaptive-steps).
 
 The points of an adaptive run do not fall on round times. Read a value
 with `.MEASURE TRAN v1 FIND v(out) AT=1m`, which interpolates between the

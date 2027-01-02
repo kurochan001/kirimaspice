@@ -428,7 +428,8 @@ at full endpoints.
 
 To compare methods on one circuit, start with fixed steps and change only `METHOD`.
 Then halve the step for each method. If `TMAX` limits the step, adjust it too so
-that the actual step halves.
+that the actual step halves. Where a waveform swings in fewer than five fixed steps, a
+[warning](USER_MANUAL.md#the-fixed-step-of-time-is-too-long-for-vnode) names it.
 
 ```spice
 .OPTIONS METHOD=tr_bdf2 ADAPTIVE_STEP=0
@@ -960,6 +961,7 @@ expected values needs human review under the project rules.
 | [Configuration](../include/kirimaspice/core/types.hpp) | `SimulationConfig::Transient`, `IntegrationMethod`, `ErrorEstimation` |
 | [Netlist parser](../src/parser/directives.cpp) · [`option_directives.cpp`](../src/parser/option_directives.cpp) | `parse_tran_directive`, `parse_options_directive`, nodal initial conditions and model parameters |
 | [CLI](../src/main.cpp) | `run_analyses`, output routing and exit status |
+| [`step_check.cpp`](../src/solvers/step_check.cpp) | `find_long_steps`: looks for waveforms that the fixed step is too long for ([rules](spec/FIXED_STEPS.md)) |
 | [Transient session](../src/solvers/transient_session.cpp) | `TransientSession`: the fixed step one step at a time, with `commit` and `rollback`, for a mixed-signal host ([MIXED_SIGNAL](MIXED_SIGNAL.md)) |
 | [Device interface](../include/kirimaspice/devices/device.hpp) | Stamping, state save/restore, acceptance and physical LTE hooks |
 | [Shared device helpers](../include/kirimaspice/core/device_utils.hpp) | `capacitor_companion`, its dual `inductor_companion`, and method fallback |

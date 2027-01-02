@@ -1184,6 +1184,7 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
     // Advance time
     t = advance_time(t, t_stop, dt_attempt);
     if (!follow_corners(t, dt)) step_count++;
+    else if (result.fixed_step) result.corners.push_back(t);
 
     // Save timepoint
     result.timepoints.push_back(time_point(t, solution));
@@ -1296,12 +1297,15 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
     };
     tell_monitor(result, step_count);
     take_up_changes();
+    if (!tran.use_adaptive_timestep) result.fixed_step = fixed_step_;
 
     while (next_end < ends.size()) {
         const SegmentEnd end = ends[next_end];
         if (tran.use_adaptive_timestep) {
+            result.fixed_step.reset();
             run_adaptive_timestepping(result, solution, t, end, dt, step_count);
         } else {
+            if (result.fixed_step) result.fixed_step = std::max(*result.fixed_step, fixed_step_);
             run_fixed_timestepping(result, solution, t, end, dt, step_count);
         }
         if (result.status != ConvergenceStatus::SUCCESS) {
@@ -1309,7 +1313,10 @@ bool TransientSolver::run_timestepping_loop(TransientResult& result, Real t_star
         }
         if (segment_finished(t, end, dt)) {
             // Neither step ratios nor the extrapolator may span a source corner.
-            if (end.restart) restart_integration();
+            if (end.restart) {
+                restart_integration();
+                if (result.fixed_step) result.corners.push_back(t);
+            }
             ++next_end;
         }
         take_up_changes();

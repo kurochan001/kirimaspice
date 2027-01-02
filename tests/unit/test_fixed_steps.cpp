@@ -8,12 +8,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <vector>
 
 #include <fmt/format.h>
 
 #include "kirimaspice/parser/netlist_parser.hpp"
+#include "kirimaspice/solvers/step_check.hpp"
 #include "kirimaspice/solvers/transient_session.hpp"
 #include "kirimaspice/solvers/transient_solver.hpp"
 
@@ -36,6 +38,7 @@ struct Transient {
         for (const auto& point : result.timepoints) values.push_back(point.node_voltages.at(parsed.circuit->get_node_id(node) - 1));
         return values;
     }
+    auto long_steps() const { return solvers::find_long_steps(*parsed.circuit, result, parsed.config.transient); }
 
     parser::NetlistParseResult parsed;
     solvers::TransientResult result;
@@ -63,6 +66,38 @@ Real period(const Transient& run, const std::string& node, Real level) {
     return periods.empty() ? 0.0 : periods[periods.size() / 2];
 }
 
+/// A transient of 1 us steps whose nodes n1, n2, ... follow `waves` of the step
+struct Points {
+    explicit Points(const std::vector<std::function<Real(std::size_t)>>& waves, std::size_t count = 60) {
+        std::string lines = "t\n";
+        for (std::size_t i = 1; i <= waves.size(); ++i) lines += fmt::format("R{0} n{0} 0 1\n", i);
+        parsed = parser::NetlistParser().parse_string(lines + ".end\n");
+        result.fixed_step = 1e-6;
+        for (std::size_t k = 0; k < count; ++k) {
+            DenseVector values(waves.size());
+            for (std::size_t i = 0; i < waves.size(); ++i) {
+                values[parsed.circuit->get_node_id(fmt::format("n{}", i + 1)) - 1] = waves[i](k);
+            }
+            result.timepoints.push_back({static_cast<Real>(k) * 1e-6, values, {}});
+        }
+    }
+    auto long_steps() const { return solvers::find_long_steps(*parsed.circuit, result, parsed.config.transient); }
+
+    parser::NetlistParseResult parsed;
+    solvers::TransientResult result{};
+};
+
+/// Up and down between 0 V and `height`, each way in `steps`, from step
+/// `first` on, `swings` times; at rest before and behind
+std::function<Real(std::size_t)> triangles(std::size_t steps, std::size_t swings, Real height = 1.0, std::size_t first = 10) {
+    return [=](std::size_t k) {
+        if (k <= first) return 0.0;
+        const std::size_t done = std::min((k - first) / steps, swings);
+        const Real part = done == swings ? 0.0 : static_cast<Real>((k - first) % steps) / static_cast<Real>(steps);
+        return height * (done % 2 == 0 ? part : 1.0 - part);
+    };
+}
+
 } // namespace
 
 TEST(FixedSteps, ComparatorKeepsItsStateForEveryMethod) {
@@ -78,6 +113,7 @@ TEST(FixedSteps, ComparatorKeepsItsStateForEveryMethod) {
             const Transient run(comparator(fmt::format(".options method={}\n.tran {} 2m", method, step)));
             // Each of the two changes comes up to a step late
             EXPECT_NEAR(period(run, "n", 2.5), expected, 2.0 * step + 2e-3 * expected) << method << " " << step;
+            EXPECT_FALSE(run.long_steps()) << method << " " << step;
         }
     }
 }
@@ -100,4 +136,83 @@ TEST(FixedSteps, RetakenStepsOfAComparatorAreTheSame) {
         ASSERT_EQ(once.point().time, twice.point().time);
         ASSERT_EQ(once.point().node_voltages, twice.point().node_voltages) << once.point().time;
     }
+}
+
+TEST(FixedSteps, SixShortSwingsInARowAreTooMany) {
+    // The first swing begins with the rest before it, and the last has no turn behind it
+    const auto found = Points({triangles(4, 8)}).long_steps();
+    ASSERT_TRUE(found);
+    EXPECT_EQ(found->node, "n1");
+    EXPECT_EQ(found->others, 0u);
+    EXPECT_EQ(found->step, 1e-6);
+    EXPECT_NEAR(found->from, 14e-6, 1e-12);
+    EXPECT_EQ(found->swings, 6u);
+    EXPECT_EQ(found->message(), "the fixed step of 1 us is too long for V(n1): from 14 us on, 6 swings take fewer than "
+                                "5 steps each; give a shorter TSTEP, or .OPTIONS ADAPTIVE_STEP=1");
+
+    EXPECT_FALSE(Points({triangles(4, 7)}).long_steps());
+    EXPECT_FALSE(Points({triangles(5, 9)}).long_steps());
+    EXPECT_FALSE(Points({triangles(5, 9)}, 3).long_steps());
+}
+
+TEST(FixedSteps, TheWorstNodeIsNamed) {
+    const auto found = Points({triangles(4, 8), triangles(5, 9), triangles(2, 15), triangles(3, 9)}).long_steps();
+    ASSERT_TRUE(found);
+    EXPECT_EQ(found->node, "n3");
+    EXPECT_EQ(found->others, 2u);
+    EXPECT_EQ(found->swings, 13u);
+    EXPECT_NE(found->message().find("V(n3) and 2 other nodes: "), std::string::npos) << found->message();
+
+    const auto two = Points({triangles(4, 8), triangles(2, 15)}).long_steps();
+    ASSERT_TRUE(two);
+    EXPECT_NE(two->message().find("V(n2) and 1 other node: "), std::string::npos) << two->message();
+}
+
+TEST(FixedSteps, SmallSwingsDoNotCount) {
+    // 20 % and 30 % of the range, which the rise at the end sets
+    const auto with_rise = [](Real height) {
+        return Points({[=](std::size_t k) { return k > 50 ? 1.0 : triangles(3, 9, height)(k); }}).long_steps();
+    };
+    EXPECT_FALSE(with_rise(0.2));
+    EXPECT_TRUE(with_rise(0.3));
+    // The last digits of a node at rest, within RELTOL
+    EXPECT_FALSE(Points({[](std::size_t k) { return 5.0 + (k % 2 == 0 ? 1e-3 : 0.0); }}).long_steps());
+    EXPECT_TRUE(Points({[](std::size_t k) { return 5.0 + (k % 2 == 0 ? 1e-2 : 0.0); }}).long_steps());
+}
+
+TEST(FixedSteps, CornersOfSourcesBeginAnew) {
+    Points points({triangles(4, 11)});
+    ASSERT_TRUE(points.long_steps());
+    points.result.corners = {30e-6};  // four short swings before it, five behind
+    EXPECT_FALSE(points.long_steps());
+}
+
+TEST(FixedSteps, AdaptiveStepsAreNotJudged) {
+    Points points({triangles(2, 15)});
+    points.result.fixed_step.reset();
+    EXPECT_FALSE(points.long_steps());
+}
+
+TEST(FixedSteps, RingingOfAnLcCircuit) {
+    // 1 uH and 1 nF ring with a period of 199 ns behind the corner at 1 us: in
+    // seven steps of 30 ns with a warning, in thirteen of 15 ns without
+    const auto at = [](const std::string& step, const std::string& options = "") {
+        return Transient("V1 in 0 PULSE(0 1 1u 1n 1n 1 2)\nR1 in a 1\nL1 a b 1u\nC1 b 0 1n\n" + options + ".tran " + step + " 4u");
+    };
+    const auto coarse = at("30n").long_steps();
+    ASSERT_TRUE(coarse);
+    EXPECT_EQ(coarse->node, "b");
+    EXPECT_NEAR(coarse->from, 1e-6, 120e-9);
+    EXPECT_FALSE(at("15n").long_steps());
+    EXPECT_FALSE(at("30n", ".options adaptive_step=1\n").long_steps());
+}
+
+TEST(FixedSteps, CornersOfAClockAndOfALineAreKnown) {
+    // A clock with five steps in a period, and the echoes on an open line of one step
+    const Transient clock("V1 a 0 PULSE(0 1 0 10n 10n 490n 1u)\nR1 a b 1k\nC1 b 0 50p\n.tran 200n 20u");
+    EXPECT_FALSE(clock.long_steps());
+    EXPECT_FALSE(clock.result.corners.empty());
+    const Transient line("V1 a 0 PULSE(0 1 0 1p 1p 1 2)\nR1 a b 1\nT1 b 0 c 0 Z0=50 TD=10n\nR2 c 0 1meg\n.tran 10n 1u");
+    EXPECT_FALSE(line.long_steps());
+    EXPECT_GT(line.result.corners.size(), 20u);
 }

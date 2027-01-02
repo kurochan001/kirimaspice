@@ -41,6 +41,28 @@ class CliAnalyses(unittest.TestCase):
                      if line.startswith("Plotname:")]
         return result, plots
 
+    def test_a_fixed_step_too_long_is_told_once(self):
+        # 1 uH and 1 nF ring behind the step of V1 with a period of 199 ns
+        circuit = (".param c=1n\nV1 in 0 PULSE(0 1 1u 1n 1n 1 2)\nR1 in a 1\nL1 a b 1u\n"
+                   "C1 b 0 {c}\nR2 b 0 5k\n")
+        loop = ".control\nforeach r 4k 5k\nalter r2=$r\ntran 50n 10u\nend\n.endc\n"
+        for lines, steps in ((".tran 50n 10u\n", ["50 ns"]),
+                             (".tran 50n 10u\n.step param c list 0.9n 1n 1.1n\n", ["50 ns"]),
+                             (".tran 50n 10u\n.temp 0 27 100\n", ["50 ns"]),
+                             (".tran 50n 10u\n.mc 3 tran\n.param d=agauss(1,0.01,3)\nR3 b 0 {10k*d}\n", ["50 ns"]),
+                             (loop, ["50 ns"]),
+                             (".tran 50n 10u\n.tran 40n 10u\n", ["50 ns", "40 ns"]),
+                             (".tran 5n 10u\n", []),
+                             (".tran 50n 10u 0 5n\n", []),
+                             (".tran 50n 10u\n.options adaptive_step=1\n", [])):
+            with self.subTest(lines=lines):
+                result, _ = self.run_deck("Ringing\n" + circuit + lines + ".end\n")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(re.findall(r"warning: the fixed step of (.*?) is too long for V\(b\): "
+                                            r"from \S+ us on, \d+ swings take fewer than 5 steps each; give a shorter TSTEP, "
+                                            r"or \.OPTIONS ADAPTIVE_STEP=1", result.stderr), steps)
+                self.assertEqual(result.stderr.count("the fixed step of"), len(steps), result.stderr)
+
     def test_control_end_comments_keep_variables(self):
         result, plots = self.run_deck(
             "Divider\nV1 in 0 6\nR1 in out 1k\nR2 out 0 1k\n.control $ begin\n"

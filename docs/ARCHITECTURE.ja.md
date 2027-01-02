@@ -88,6 +88,7 @@ flowchart LR
 | `solvers/output_signal` | `v(a,b)`、`i(V1)`、`@M1[gm]` のような出力を読み、解の中からその値を取り出す |
 | `solvers/operating_point_table` | トランジスタとダイオードの動作点の値 |
 | `solvers/fourier_analyzer` | 信号の高調波とその表。`.FOUR` とコマンド `fourier` に使う |
+| `solvers/step_check` | 過渡解析の結果から、固定刻みが粗すぎる波形を探す（`find_long_steps`）。警告はプログラムが出す |
 | `solvers/spectrum` | 等間隔の時刻への変換（`EvenTimes`）、窓、スペクトル（`Spectrum`）。コマンド `linearize`、`fft`、`psd`、`spec` に使う |
 | `solvers/named_results` | 雑音、`.TF`、`.PZ`、`.SENS`、`.SP`、`.DISTO` の結果とファイルの中の結果を、名前の付いた信号として、コマンドに渡す（`NamedResults`） |
 | `output/raw_plot_reader` | raw ファイルの中のプロット。コマンド `load` に使う（`read_raw_plots`） |

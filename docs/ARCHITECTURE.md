@@ -96,6 +96,7 @@ Parts that several places share:
 | `solvers/output_signal` | reads an output such as `v(a,b)`, `i(V1)` or `@M1[gm]` and finds its value in a solution |
 | `solvers/operating_point_table` | the operating values of the transistors and diodes |
 | `solvers/fourier_analyzer` | the harmonics of a signal and their table, for `.FOUR` and the command `fourier` |
+| `solvers/step_check` | looks in the result of a transient for waveforms that its fixed step is too long for (`find_long_steps`); the program warns of them |
 | `solvers/spectrum` | even times (`EvenTimes`), windows and spectra (`Spectrum`) for the commands `linearize`, `fft`, `psd` and `spec` |
 | `solvers/named_results` | the results of noise, `.TF`, `.PZ`, `.SENS`, `.SP`, `.DISTO` and of a file as signals with names, for the commands (`NamedResults`) |
 | `output/raw_plot_reader` | the plots of a raw file, for the command `load` (`read_raw_plots`) |

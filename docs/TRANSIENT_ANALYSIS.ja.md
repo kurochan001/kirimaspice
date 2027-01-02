@@ -358,6 +358,7 @@ TR-BDF2は `gamma = 2 - sqrt(2)` を使う2段法として実装されていま�
 同じ回路で積分法の違いを見るには、まず固定刻みで次のように指定します。
 `METHOD` だけを替えて比較し、次に各方式で刻みを半分にします。
 `TMAX` で刻みを制限しているときは、実際の刻みが半分になるように `TMAX` も調整します。
+固定刻みで、5 刻み未満の上下を繰り返す波形があると、[警告](USER_MANUAL.ja.md#the-fixed-step-of-時間-is-too-long-for-vノード-が出る)がその名前を挙げます。
 
 ```spice
 .OPTIONS METHOD=tr_bdf2 ADAPTIVE_STEP=0
@@ -811,6 +812,7 @@ v0.0.6 以降で [`retryStep/1`](RUN_CONTROL.ja.md#収束しなかった過渡�
 | [設定](../include/kirimaspice/core/types.hpp) | `SimulationConfig::Transient`、`IntegrationMethod`、`ErrorEstimation` |
 | [ネットリストパーサー](../src/parser/directives.cpp) · [`option_directives.cpp`](../src/parser/option_directives.cpp) | `parse_tran_directive`、`parse_options_directive`、ノード初期条件とモデルパラメータ |
 | [CLI](../src/main.cpp) | `run_analyses`、出力先と終了状態 |
+| [`step_check.cpp`](../src/solvers/step_check.cpp) | `find_long_steps`。固定刻みが粗すぎる波形を探す（[規則](spec/FIXED_STEPS.ja.md)） |
 | [過渡解析のセッション](../src/solvers/transient_session.cpp) | `TransientSession`。ミックスドシグナルのホストのために、固定刻みを 1 ステップずつ、`commit` と `rollback` とともに進める（[MIXED_SIGNAL](MIXED_SIGNAL.ja.md)） |
 | [素子インターフェース](../include/kirimaspice/devices/device.hpp) | スタンプ、状態の保存・復元、受理、物理量LTEのフック |
 | [共通の素子ヘルパー](../include/kirimaspice/core/device_utils.hpp) | `capacitor_companion`、その双対の `inductor_companion`、積分法の切り替え |

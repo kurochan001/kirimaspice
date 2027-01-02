@@ -389,6 +389,7 @@ add_library(kirimaspice_lib STATIC
     src/solvers/klu_solver.cpp
     src/solvers/factorization_failure.cpp
     src/solvers/solver_factory.cpp
+    src/solvers/step_check.cpp  # Warns of fixed steps that are too long for a waveform
     src/solvers/dc_solver.cpp
     src/solvers/element_value.cpp  # The value of a source or resistor that .DC sweeps
     src/solvers/convergence_checker.cpp

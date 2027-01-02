@@ -19,6 +19,7 @@
 #include "kirimaspice/solvers/operating_point_table.hpp"
 #include "kirimaspice/solvers/output_signal.hpp"
 #include "kirimaspice/solvers/requested_analysis.hpp"
+#include "kirimaspice/solvers/step_check.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "output/hdf5_writer.hpp"
 #include "output/output_paths.hpp"
@@ -48,6 +49,7 @@
 
 #include <spdlog/spdlog.h>
 #include <spdlog/sinks/base_sink.h>
+#include <array>
 #include <iostream>
 #include <cmath>
 #include <complex>
@@ -587,11 +589,13 @@ static int run_periodic(const circuit::CircuitGraph& circuit, const SimulationCo
 // .INCLUDE and .LIB text, in the branch of .IF taken, never in a comment.
 // Returns the exit code. raw_append_mode and raw_binary_plots, the number of
 // plots in the binary raw file, carry over from run to run, so the raw files
-// hold the plots of every run. With `control`, another program follows the
+// hold the plots of every run; so does told_steps, the .TRAN lines whose fixed
+// step a warning has called too long. With `control`, another program follows the
 // analyses and can hold up a transient or end the run (solvers::RunStopped).
 static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationConfig& config,
                         const SimulationConfig::ControlSweeps& control_sweeps, const OtherReadings& others,
                         const OutputFiles& files, bool& raw_append_mode, std::size_t& raw_binary_plots,
+                        std::set<std::array<Real, 4>>& told_steps,
                         analysis::RunControl* control) {
     parser::ControlAlterations unchanged;
     auto& edits = control_sweeps.alterations ? *control_sweeps.alterations : unchanged;
@@ -1013,6 +1017,15 @@ static int run_analyses(circuit::CircuitGraph& circuit_graph, const SimulationCo
             return false;
         }
         auto& result = std::get<solvers::TransientResult>(computed.values);
+        if (!derived) {
+            const auto& line = requests[index].sweep;
+            const std::array times{line.initial_step, line.end_time, line.start_time, line.max_step};
+            const auto too_long = told_steps.contains(times) ? std::nullopt : solvers::find_long_steps(*circuit, result, line);
+            if (too_long) {
+                spdlog::warn("{}", too_long->message());
+                told_steps.insert(times);
+            }
+        }
         result.fourier_failed = !derived && !solvers::run_fourier_analyses(*circuit, config, result);
 
         print_transient_table(derived ? "Transient Analysis Results (linearized)" : "Transient Analysis Results",
@@ -1520,6 +1533,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
     const auto& raw_binary_output_file = asked.raw_binary;
     const auto& wav_output_file = asked.wav;
     bool raw_append_mode = false;
+    std::set<std::array<Real, 4>> told_steps;
     std::size_t raw_binary_plots = 0;
 
     // Whether the analyses have started: an exception before is an error of
@@ -1716,7 +1730,7 @@ static int run_netlist(const OutputFiles& asked, const std::shared_ptr<const par
                     }
                     const int code = run_analyses(again.circuit ? *again.circuit : *circuit, run_config,
                                                   again.config ? again.config->control_sweeps : control_sweeps,
-                                                  others[reading], files, raw_append_mode, raw_binary_plots, control);
+                                                  others[reading], files, raw_append_mode, raw_binary_plots, told_steps, control);
                     if (code != 0) {
                         return code;
                     }

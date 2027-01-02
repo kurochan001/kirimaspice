@@ -1029,6 +1029,22 @@ The analysis goes on, and the first of the nodes has 0 V at DC.
 source charges a capacitor, so that there is no operating point. Start the transient with
 `UIC`, or give the voltage with `.IC`. [Rules](spec/FLOATING_NODES.md)
 
+### `the fixed step of <time> is too long for V(<node>)`
+
+The named node swings up and down in fewer than five time steps each, at least six times in a row.
+Its period and its edges are then a matter of the steps, not of the circuit: an oscillator may run
+several times too slow or too fast. The results are written as before, and the exit code is 0.
+
+- **Give a shorter `TSTEP`**, or a `TMAX` to keep the points apart as they are. Ten steps for each
+  swing leave an error of about 1 % in the period of an LC oscillation.
+- **Or let the program choose the steps** with `.OPTIONS ADAPTIVE_STEP=1`.
+- If the node alternates at every point however short the step is, it is ringing of the trapezoidal
+  rule behind a jump. [Compare `METHOD=tr_bdf2`](TRANSIENT_ANALYSIS.md#choose-a-method-from-the-waveform).
+
+A source that is faster than the steps gives no warning, as its corners have points of their own.
+No warning is no proof that the step is short enough: halve it and compare.
+[Rules](spec/FIXED_STEPS.md#2-the-warning)
+
 ### A `B` source gives `cannot compile the expression`
 
 The expression uses something ExprTk does not know, such as a name that

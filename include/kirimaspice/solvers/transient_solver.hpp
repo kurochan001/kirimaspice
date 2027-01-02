@@ -81,6 +81,11 @@ struct TransientResult {
     bool fourier_failed = false;  ///< A .FOUR signal failed after the transient succeeded.
     /// Last accepted time and width of the failed trial, absent for the initial bias.
     std::optional<std::pair<Real, Real>> failed_step{};
+    std::optional<Real> fixed_step{};  ///< Of a transient without adaptive steps [s]
+    /// Times, in ascending order, at which a transient with fixed steps has a
+    /// point of its own for a corner of a source, also one that arrives over a
+    /// line, or for the jump of a switch
+    std::vector<Real> corners{};
 };
 
 /// The Fourier analysis of each signal of .FOUR over the last period of a

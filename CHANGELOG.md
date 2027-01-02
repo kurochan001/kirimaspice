@@ -29,6 +29,8 @@
   could change after every step or two since v0.0.3: an oscillator with a period of 216 µs ran with 4 µs at a `TSTEP` of 1 µs, without a warning.
   The iterations of a step [started at a wrong place](docs/spec/FIXED_STEPS.md) after a jump. Circuits without jumps
   give the same results within the tolerance of the solver.
+- A transient with fixed steps now [warns of waveforms](docs/USER_MANUAL.md#the-fixed-step-of-time-is-too-long-for-vnode)
+  that swing up and down in fewer than five steps each. The results and the exit code stay the same.
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.md#analyses) now reports `.PSS`
   in `analyses` with kind `pss`, the original text and its location for both file input and `--stdin`.
 - Building the tests now requires Python 3.12 or later. Use `-DBUILD_TESTS=OFF` to omit them.
