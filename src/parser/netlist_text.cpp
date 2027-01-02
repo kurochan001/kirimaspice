@@ -670,218 +670,29 @@ std::string measures_written_out(const std::string& content) {
 }
 
 // What a .LIB line gives after its keyword: the file, in quotes or not, and
-// the section after it, separated by blanks or tabs ("" without one). `file`
-// and `size` are the position and length of the file as written, quotes
-// included. A file name in quotes may hold blanks.
+// the section after it, separated by blanks or tabs ("" without one). A file
+// name in quotes may hold blanks.
 struct LibraryReference {
     std::string path;
     std::string section;
-    std::size_t file = 0;
-    std::size_t size = 0;
 };
 
 static LibraryReference read_library_reference(const std::string& text) {
     LibraryReference reference;
-    reference.file = std::min(text.find_first_not_of(" \t"), text.size());
-    std::size_t end = reference.file;
-    if (end < text.size() && (text[end] == '"' || text[end] == '\'')) {
-        const std::size_t close = text.find(text[end], end + 1);
+    std::size_t end = 0;
+    if (!text.empty() && (text[0] == '"' || text[0] == '\'')) {
+        const std::size_t close = text.find(text[0], 1);
         if (close != std::string::npos) {
-            reference.path = text.substr(end + 1, close - end - 1);
+            reference.path = text.substr(1, close - 1);
             end = close + 1;
         }
     }
-    if (end == reference.file) {
-        end = std::min(text.find_first_of(" \t", end), text.size());
-        reference.path = text.substr(reference.file, end - reference.file);
+    if (end == 0) {
+        end = std::min(text.find_first_of(" \t"), text.size());
+        reference.path = text.substr(0, end);
     }
-    reference.size = end - reference.file;
     reference.section = util::trim_copy(text.substr(end));
     return reference;
-}
-
-// The .LIB lines of an included file name their library relative to that
-// file, but they are read after every include has been inserted, from the
-// netlist's directory (preprocess_lib_sections). Each such line names a
-// library that lies next to the included file by its absolute path, so it
-// is found where the manual says, relative to the file that names it.
-static std::string anchor_library_paths(const std::string& content,
-                                        const std::filesystem::path& dir) {
-    std::istringstream input(content);
-    std::ostringstream output;
-    std::string line;
-    while (std::getline(input, line)) {
-        const std::size_t start = line.find_first_not_of(" \t");
-        if (start != std::string::npos && line.size() >= start + 5) {
-            std::string keyword = line.substr(start, 4);
-            std::transform(keyword.begin(), keyword.end(), keyword.begin(), util::to_upper);
-            const char after = line[start + 4];
-            if (keyword == ".LIB" && (after == ' ' || after == '\t')) {
-                const auto library = read_library_reference(line.substr(start + 4));
-                const std::filesystem::path path(library.path);
-                std::error_code ec;
-                if (!library.path.empty() && !path.is_absolute() &&
-                    std::filesystem::is_regular_file(dir / path, ec)) {
-                    line.replace(start + 4 + library.file, library.size,
-                                 "\"" + (dir / path).string() + "\"");
-                }
-            }
-        }
-        output << line << '\n';
-    }
-    return output.str();
-}
-
-// Preprocess .INCLUDE directives recursively
-// @param content: netlist content (may contain .INCLUDE directives)
-// @param base_path: base directory for resolving relative paths
-// @param included_files: set of already included files (for circular detection)
-// @param depth: current include depth (for depth limit)
-// @param source: has the lines of `content`, and gets those of the result
-// @return: preprocessed netlist with all .INCLUDE directives expanded
-static std::string preprocess_includes(
-    const std::string& content,
-    const std::filesystem::path& base_path,
-    std::set<std::filesystem::path>& included_files,
-    int depth,
-    SourceLines& source)
-{
-    const auto lines_of_content = std::exchange(source.lines, {});
-    // Depth limit: 10 levels max (ngspice-compatible)
-    constexpr int MAX_INCLUDE_DEPTH = 10;
-    if (depth > MAX_INCLUDE_DEPTH) {
-        throw ParseError(fmt::format("Include depth limit exceeded (max {})", MAX_INCLUDE_DEPTH), 0);
-    }
-
-    std::istringstream input(content);
-    std::ostringstream output;
-    std::string line;
-    int line_number = 0;
-
-    while (std::getline(input, line)) {
-        ++line_number;
-        source.at = lines_of_content.at(static_cast<std::size_t>(line_number) - 1);
-
-        std::string trimmed = line;
-        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](char ch) {
-            return !util::is_space(ch);
-        }));
-        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](char ch) {
-            return !util::is_space(ch);
-        }).base(), trimmed.end());
-
-        // Check for .INCLUDE directive, or its short form .INC (as in ngspice)
-        std::string directive_upper = trimmed.substr(0, trimmed.find_first_of(" \t"));
-        std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), util::to_upper);
-        {
-            if (directive_upper == ".INCLUDE" || directive_upper == ".INC") {
-                // Extract filepath (everything after the keyword)
-                std::string filepath_str = trimmed.substr(directive_upper.size());
-
-                // Trim leading/trailing whitespace
-                filepath_str.erase(filepath_str.begin(), std::find_if(filepath_str.begin(), filepath_str.end(), [](char ch) {
-                    return !util::is_space(ch);
-                }));
-                filepath_str.erase(std::find_if(filepath_str.rbegin(), filepath_str.rend(), [](char ch) {
-                    return !util::is_space(ch);
-                }).base(), filepath_str.end());
-
-                // Remove quotes if present
-                if (filepath_str.size() >= 2 &&
-                    ((filepath_str.front() == '"' && filepath_str.back() == '"') ||
-                     (filepath_str.front() == '\'' && filepath_str.back() == '\''))) {
-                    filepath_str = filepath_str.substr(1, filepath_str.size() - 2);
-                }
-
-                if (filepath_str.empty()) {
-                    throw ParseError("Invalid .INCLUDE syntax: missing filepath", line_number);
-                }
-
-                // Resolve filepath (absolute or relative to base_path)
-                std::filesystem::path include_path(filepath_str);
-                if (!include_path.is_absolute()) {
-                    include_path = base_path / include_path;
-                }
-
-                // Canonicalize path (resolve .. and symlinks)
-                std::filesystem::path canonical_path;
-                try {
-                    canonical_path = std::filesystem::canonical(include_path);
-                } catch (const std::filesystem::filesystem_error& e) {
-                    throw ParseError(
-                        fmt::format("Cannot resolve include path '{}': {}",
-                                  include_path.string(), e.code().message()),
-                        line_number);
-                }
-
-                // Check for circular includes
-                if (included_files.count(canonical_path)) {
-                    throw ParseError(
-                        fmt::format("Circular include detected: '{}'", canonical_path.string()),
-                        line_number);
-                }
-
-                // Check if file exists
-                if (!std::filesystem::exists(canonical_path)) {
-                    throw ParseError(
-                        fmt::format("Include file not found: '{}'", canonical_path.string()),
-                        line_number);
-                }
-
-                // Check if readable
-                if (!std::filesystem::is_regular_file(canonical_path)) {
-                    throw ParseError(
-                        fmt::format("Include path is not a regular file: '{}'", canonical_path.string()),
-                        line_number);
-                }
-
-                // Read included file
-                std::ifstream include_file(canonical_path);
-                if (!include_file) {
-                    throw ParseError(
-                        fmt::format("Cannot open include file: '{}'", canonical_path.string()),
-                        line_number);
-                }
-
-                std::vector<SourceLines::Line> before;
-                before.swap(source.lines);
-                const std::string include_content =
-                    anchor_library_paths(read_netlist_file(include_file, canonical_path, false, source),
-                                         canonical_path.parent_path());
-
-                spdlog::debug("Including file: {} (depth {})", canonical_path.string(), depth);
-
-                // Add to included files set
-                included_files.insert(canonical_path);
-
-                // Recursively preprocess included file
-                std::string processed_content = preprocess_includes(
-                    include_content,
-                    canonical_path.parent_path(),  // Base path for included file
-                    included_files,
-                    depth + 1,
-                    source
-                );
-                before.insert(before.end(), source.lines.begin(), source.lines.end());
-                source.lines = std::move(before);
-
-                // Remove from set (allow re-including from different branches)
-                included_files.erase(canonical_path);
-
-                // Insert processed content
-                output << processed_content;
-
-                // Continue to next line (don't output .INCLUDE directive itself)
-                continue;
-            }
-        }
-
-        // Not an .INCLUDE directive, output as-is
-        output << line << '\n';
-        source.lines.push_back(*source.at);
-    }
-
-    return output.str();
 }
 
 // A directive of .IF preprocessing: its name in upper case, .IF, .ELIF, .ELSE
@@ -1225,243 +1036,162 @@ std::string preprocess_conditionals(
     return output.str();
 }
 
-/// Extract a specific section from a library file
-/// Searches for .LIB section_name ... .ENDL blocks
-static std::string extract_lib_section(
-    const std::string& content,
-    const std::string& section_name,
-    std::vector<SourceLines::Line>& lines)
-{
-    const auto lines_of_content = std::exchange(lines, {});
-    std::size_t number = 0;
-    std::istringstream input(content);
-    std::ostringstream output;
-    std::string line;
-    bool inside_section = false;
-    bool found_section = false;
+namespace {
 
-    while (std::getline(input, line)) {
-        ++number;
-        const std::string trimmed = util::trim_copy(line);
+// A text and the place of each of its lines
+struct PlacedText {
+    std::string text;
+    std::vector<SourceLines::Line> lines;
+};
 
-        // Check for .LIB directive
-        if (trimmed.size() >= 4) {
-            std::string directive_upper = trimmed.substr(0, std::min<size_t>(5, trimmed.size()));
-            std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), util::to_upper);
-
-            if (directive_upper == ".LIB " || directive_upper.substr(0, 4) == ".LIB") {
-                // Extract section name
-                std::string lib_section = trimmed.substr(4);
-                lib_section.erase(lib_section.begin(), std::find_if(lib_section.begin(), lib_section.end(), [](char ch) {
-                    return !util::is_space(ch);
-                }));
-                lib_section.erase(std::find_if(lib_section.rbegin(), lib_section.rend(), [](char ch) {
-                    return !util::is_space(ch);
-                }).base(), lib_section.end());
-
-                // Case-insensitive section name comparison
-                std::string lib_section_upper = lib_section;
-                std::string target_section_upper = section_name;
-                std::transform(lib_section_upper.begin(), lib_section_upper.end(),
-                             lib_section_upper.begin(), util::to_upper);
-                std::transform(target_section_upper.begin(), target_section_upper.end(),
-                             target_section_upper.begin(), util::to_upper);
-
-                if (lib_section_upper == target_section_upper) {
-                    inside_section = true;
-                    found_section = true;
-                    continue;  // Don't output .LIB directive
-                }
-            } else if (trimmed.size() >= 5 && directive_upper == ".ENDL") {
-                if (inside_section) {
-                    inside_section = false;
-                    continue;  // Don't output .ENDL directive
-                }
-            }
-        }
-
-        // Output lines inside the target section
-        if (inside_section) {
-            output << line << '\n';
-            lines.push_back(lines_of_content.at(number - 1));
-        }
-    }
-
-    if (!found_section) {
-        throw std::runtime_error(
-            fmt::format("Library section '{}' not found", section_name));
-    }
-
-    return output.str();
+// The word that a line begins with, in capitals
+std::string first_word(std::string_view line) {
+    const auto text = util::ltrim_view(line);
+    return util::to_upper_copy(text.substr(0, text.find_first_of(" \t")));
 }
 
-// The library sections being inserted, each a file and the upper-case name
-// of its section ("" for a whole file). A section that is already being
-// inserted would never end; another section of the same file is fine.
-using LibraryChain = std::set<std::pair<std::filesystem::path, std::string>>;
+// The lines between .LIB <section> and .ENDL of a library
+PlacedText library_section(const PlacedText& library, const std::string& section) {
+    PlacedText out;
+    std::istringstream input(library.text);
+    bool inside = false, found = false;
+    std::string line;
+    for (std::size_t number = 0; std::getline(input, line); ++number) {
+        const std::string text = util::trim_copy(line);
+        if (util::starts_with_icase(text, ".LIB")) {
+            if (util::equals_icase(util::trim_copy(text.substr(4)), section)) {
+                inside = found = true;
+                continue;
+            }
+        } else if (inside && util::starts_with_icase(text, ".ENDL")) {
+            inside = false;
+            continue;
+        }
+        if (inside) {
+            out.text += line + '\n';
+            out.lines.push_back(library.lines.at(number));
+        }
+    }
+    if (!found) throw std::runtime_error(fmt::format("Library section '{}' not found", section));
+    return out;
+}
 
-/// Preprocess .LIB directives with optional section selection
-static std::string preprocess_lib_sections(
-    const std::string& content,
-    const std::filesystem::path& base_path,
-    LibraryChain& inserting,
-    int depth,
-    SourceLines& source)
-{
-    const auto lines_of_content = std::exchange(source.lines, {});
-    // Depth limit: 10 levels max (ngspice-compatible)
-    constexpr int MAX_LIB_DEPTH = 10;
-    if (depth > MAX_LIB_DEPTH) {
-        throw ParseError(fmt::format("Library include depth limit exceeded (max {})", MAX_LIB_DEPTH), 0);
+// Puts the files that .INCLUDE (or its short form .INC, as in ngspice) and
+// .LIB name in place of these lines, in one pass: each may stand in what the
+// other one inserts (docs/spec/MODEL_LIBRARIES.md, rule 1). A path starts at
+// the directory of the file that names it; a library that is not there is
+// looked for from the directory of the netlist.
+class FileInsertion {
+public:
+    /// `with_includes`: whether the .INCLUDE lines of the netlist itself count
+    FileInsertion(std::filesystem::path folder, bool with_includes, SourceLines& source)
+        : folder_(std::move(folder)), with_includes_(with_includes), source_(source) {}
+
+    /// The netlist, whose lines are those of the source, which gets the lines of the result
+    std::string insert(std::string netlist) {
+        auto whole = inserted({std::move(netlist), std::move(source_.lines)}, folder_, 0);
+        source_.lines = std::move(whole.lines);
+        return std::move(whole.text);
     }
 
-    std::istringstream input(content);
-    std::ostringstream output;
-    std::string line;
-    int line_number = 0;
-
-    while (std::getline(input, line)) {
-        ++line_number;
-        source.at = lines_of_content.at(static_cast<std::size_t>(line_number) - 1);
-
-        std::string trimmed = line;
-        trimmed.erase(trimmed.begin(), std::find_if(trimmed.begin(), trimmed.end(), [](char ch) {
-            return !util::is_space(ch);
-        }));
-        trimmed.erase(std::find_if(trimmed.rbegin(), trimmed.rend(), [](char ch) {
-            return !util::is_space(ch);
-        }).base(), trimmed.end());
-
-        // Check for .LIB directive
-        if (trimmed.size() >= 4) {
-            std::string directive_upper = trimmed.substr(0, 4);
-            std::transform(directive_upper.begin(), directive_upper.end(), directive_upper.begin(), util::to_upper);
-
-            if (directive_upper == ".LIB") {
-                // Extract filepath and optional section
-                std::string args = trimmed.substr(4);
-                args.erase(args.begin(), std::find_if(args.begin(), args.end(), [](char ch) {
-                    return !util::is_space(ch);
-                }));
-                args.erase(std::find_if(args.rbegin(), args.rend(), [](char ch) {
-                    return !util::is_space(ch);
-                }).base(), args.end());
-
-                if (args.empty()) {
-                    throw ParseError("Invalid .LIB syntax: missing filepath", line_number);
-                }
-
-                const auto library = read_library_reference(args);
-                const std::string& filepath_str = library.path;
-                const std::string& section_name = library.section;
-
-                if (filepath_str.empty()) {
-                    throw ParseError("Invalid .LIB syntax: empty filepath", line_number);
-                }
-
-                // Resolve filepath (absolute or relative to base_path)
-                std::filesystem::path lib_path(filepath_str);
-                if (!lib_path.is_absolute()) {
-                    lib_path = base_path / lib_path;
-                }
-
-                // Canonicalize path
-                std::filesystem::path canonical_path;
-                try {
-                    canonical_path = std::filesystem::canonical(lib_path);
-                } catch (const std::filesystem::filesystem_error& e) {
-                    throw ParseError(
-                        fmt::format("Cannot resolve library path '{}': {}",
-                                  lib_path.string(), e.code().message()),
-                        line_number);
-                }
-
-                // Check for circular includes: the same section of the same file
-                std::string section_upper = section_name;
-                std::transform(section_upper.begin(), section_upper.end(), section_upper.begin(), util::to_upper);
-                const auto key = std::make_pair(canonical_path, section_upper);
-                if (inserting.count(key)) {
-                    throw ParseError(
-                        section_name.empty()
-                            ? fmt::format("Circular library include detected: '{}'",
-                                          canonical_path.string())
-                            : fmt::format("Circular library include detected: section '{}' of '{}'",
-                                          section_name, canonical_path.string()),
-                        line_number);
-                }
-
-                // Check if file exists
-                if (!std::filesystem::exists(canonical_path)) {
-                    throw ParseError(
-                        fmt::format("Library file not found: '{}'", canonical_path.string()),
-                        line_number);
-                }
-
-                // Check if readable
-                if (!std::filesystem::is_regular_file(canonical_path)) {
-                    throw ParseError(
-                        fmt::format("Library path is not a regular file: '{}'", canonical_path.string()),
-                        line_number);
-                }
-
-                // Read library file
-                std::ifstream lib_file(canonical_path);
-                if (!lib_file) {
-                    throw ParseError(
-                        fmt::format("Cannot open library file: '{}'", canonical_path.string()),
-                        line_number);
-                }
-
-                std::vector<SourceLines::Line> before;
-                before.swap(source.lines);
-                std::string file_content = read_netlist_file(lib_file, canonical_path, false, source);
-                source.at = lines_of_content.at(static_cast<std::size_t>(line_number) - 1);
-
-                // Extract section if specified
-                if (!section_name.empty()) {
-                    spdlog::debug("Loading library section '{}' from: {} (depth {})",
-                                section_name, canonical_path.string(), depth);
-                    try {
-                        file_content = extract_lib_section(file_content, section_name, source.lines);
-                    } catch (const std::exception& e) {
-                        throw ParseError(
-                            fmt::format("Failed to extract section '{}' from '{}': {}",
-                                      section_name, canonical_path.string(), e.what()),
-                            line_number);
-                    }
-                } else {
-                    spdlog::debug("Loading entire library file: {} (depth {})",
-                                canonical_path.string(), depth);
-                }
-
-                // Recursively preprocess library file, with this section on
-                // the chain while it is inserted (it may be inserted again in
-                // a different branch)
-                inserting.insert(key);
-                std::string processed_content = preprocess_lib_sections(
-                    file_content,
-                    canonical_path.parent_path(),
-                    inserting,
-                    depth + 1,
-                    source);
-                inserting.erase(key);
-                before.insert(before.end(), source.lines.begin(), source.lines.end());
-                source.lines = std::move(before);
-
-                // Output processed content
-                output << processed_content;
-
-                continue;  // Skip original .LIB directive
+private:
+    PlacedText inserted(const PlacedText& content, const std::filesystem::path& folder, int depth) {
+        constexpr int kMostLevels = 10;  // as in ngspice
+        if (depth > kMostLevels) throw ParseError(fmt::format("Include depth limit exceeded (max {})", kMostLevels), 0);
+        PlacedText out;
+        out.text.reserve(content.text.size());
+        std::istringstream input(content.text);
+        std::string line;
+        for (std::size_t number = 1; std::getline(input, line); ++number) {
+            const auto place = content.lines.at(number - 1);
+            source_.at = place;
+            const std::string directive = first_word(line);
+            std::optional<PlacedText> file;
+            if ((with_includes_ || depth > 0) && (directive == ".INCLUDE" || directive == ".INC")) {
+                file = included(util::trim_copy(util::ltrim_view(line).substr(directive.size())), folder, number, depth);
+            } else if (directive.starts_with(".LIB")) {
+                file = library(util::trim_copy(util::ltrim_view(line).substr(4)), folder, number, depth);
+            }
+            if (file) {
+                out.text += file->text;
+                out.lines.insert(out.lines.end(), file->lines.begin(), file->lines.end());
+            } else {
+                out.text += line + '\n';
+                out.lines.push_back(place);
             }
         }
-
-        // Regular line - output as-is
-        output << line << '\n';
-        source.lines.push_back(*source.at);
+        return out;
     }
 
-    return output.str();
-}
+    PlacedText included(std::string name, const std::filesystem::path& folder, std::size_t number, int depth) {
+        if (name.size() >= 2 && (name.front() == '"' || name.front() == '\'') && name.back() == name.front()) {
+            name = name.substr(1, name.size() - 2);
+        }
+        if (name.empty()) throw ParseError("Invalid .INCLUDE syntax: missing filepath", number);
+        const auto path = existing(folder / name, "include", number);
+        return file_inserted(path, "", number, depth, fmt::format("Circular include detected: '{}'", path.string()));
+    }
+
+    PlacedText library(const std::string& words, const std::filesystem::path& folder, std::size_t number, int depth) {
+        if (words.empty()) throw ParseError("Invalid .LIB syntax: missing filepath", number);
+        const auto reference = read_library_reference(words);
+        if (reference.path.empty()) throw ParseError("Invalid .LIB syntax: empty filepath", number);
+        std::error_code ec;
+        const bool next_to_it = std::filesystem::is_regular_file(folder / reference.path, ec);
+        const auto path = existing((next_to_it ? folder : folder_) / reference.path, "library", number);
+        return file_inserted(path, reference.section, number, depth,
+            reference.section.empty()
+                ? fmt::format("Circular library include detected: '{}'", path.string())
+                : fmt::format("Circular library include detected: section '{}' of '{}'", reference.section, path.string()));
+    }
+
+    /// The file without .. and symbolic links in its path
+    static std::filesystem::path existing(const std::filesystem::path& path, const char* kind, std::size_t number) {
+        std::error_code error;
+        auto canonical = std::filesystem::canonical(path, error);
+        if (error) {
+            throw ParseError(fmt::format("Cannot resolve {} path '{}': {}", kind, path.string(), error.message()), number);
+        }
+        if (!std::filesystem::is_regular_file(canonical, error)) {
+            throw ParseError(fmt::format("The {} path is not a regular file: '{}'", kind, canonical.string()), number);
+        }
+        return canonical;
+    }
+
+    PlacedText file_inserted(const std::filesystem::path& path, const std::string& section, std::size_t number,
+                             int depth, const std::string& circle) {
+        // What is being inserted may stand again in another branch, not in itself
+        const auto key = std::pair(path, util::to_upper_copy(section));
+        if (!inserting_.insert(key).second) throw ParseError(circle, number);
+        std::ifstream file(path);
+        if (!file) throw ParseError(fmt::format("Cannot open file: '{}'", path.string()), number);
+        const auto named_at = source_.at;
+        PlacedText content;
+        content.text = read_netlist_file(file, path, false, source_);
+        content.lines = std::exchange(source_.lines, {});
+        source_.at = named_at;
+        spdlog::debug("Inserting {} (depth {})", section.empty() ? path.string() : path.string() + " " + section, depth);
+        if (!section.empty()) {
+            try {
+                content = library_section(content, section);
+            } catch (const std::exception& e) {
+                throw ParseError(fmt::format("Failed to extract section '{}' from '{}': {}", section, path.string(), e.what()),
+                                 number);
+            }
+        }
+        auto out = inserted(content, path.parent_path(), depth + 1);
+        inserting_.erase(key);
+        return out;
+    }
+
+    std::filesystem::path folder_;  ///< of the netlist
+    bool with_includes_;
+    SourceLines& source_;
+    /// The files being inserted, each with the name of its section in capitals, "" for all of it
+    std::set<std::pair<std::filesystem::path, std::string>> inserting_;
+};
+
+}  // namespace
 
 // The netlist in `input` with the files that it includes in place of the lines
 // that name them, and with its continuation lines joined. `path` is that of the
@@ -1472,12 +1202,7 @@ std::string whole_netlist(std::istream& input, const std::filesystem::path& path
     const auto folder = path.has_parent_path() ? path.parent_path() : std::filesystem::current_path();
     try {
         std::string text = read_netlist_file(input, path, true, source);
-        if (with_includes) {
-            std::set<std::filesystem::path> included;
-            text = preprocess_includes(text, folder, included, 0, source);
-        }
-        LibraryChain inserting;
-        text = preprocess_lib_sections(text, folder, inserting, 0, source);
+        text = FileInsertion(folder, with_includes, source).insert(std::move(text));
         source.at.reset();
         return preprocess_continuations(text);
     } catch (const ParseError& error) {

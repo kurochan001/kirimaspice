@@ -198,7 +198,7 @@ TEST(NetlistLines, ModelParameterSpacing) {
 }
 
 // A .LIB section may insert another section of the same file; only a section
-// that is already being inserted is circular (preprocess_lib_sections).
+// that is already being inserted is circular (FileInsertion).
 // ngspice-47 reads the first netlist so and draws 0.5 mA from V1.
 TEST(NetlistLines, LibrarySectionFromTheSameFile) {
     const TemporaryDirectory directory;
