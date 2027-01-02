@@ -75,6 +75,10 @@ struct ParseState {
     // own parameters (keep_card_for_instances): the names as written, by name
     // in upper case
     std::map<std::string, std::string> instance_cards;
+    // The .IF blocks of the current body that are open, and the names in upper
+    // case of the .MODEL cards in them
+    std::size_t open_blocks = 0;
+    std::set<std::string> cards_in_blocks;
     std::set<std::string> warned_directives;  // each named in one warning
     std::set<std::string> warned_card_names;  // "<what>: <name>", each in one warning
                                                // (BodyLineReader keeps them for the bodies)

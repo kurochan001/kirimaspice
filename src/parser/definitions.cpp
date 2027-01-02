@@ -73,17 +73,24 @@ static bool warn_if_model_defined(const std::string& model_name, ParseState& sta
 }
 
 // Keeps a .MODEL line of a .SUBCKT body with the body when it holds an
-// expression in braces, which may use the parameters of the instance:
+// expression in braces, which may use the parameters of the instance, or
+// stands in an .IF block, which each instance decides:
 // SubcircuitDefinition::substitute_parameters evaluates it for each instance,
 // and BodyLineReader reads the card then. False for a card that is the same
 // in every instance.
 bool keep_card_for_instances(const std::vector<std::string>& tokens, const std::string& line,
                              ParseState& state) {
-    if (!state.inside_subcircuit || tokens.size() < 3 || line.find('{') == std::string::npos) {
-        return false;
-    }
+    if (!state.inside_subcircuit || tokens.size() < 3) return false;
+    const std::string name = util::to_upper_copy(tokens[1]);
+    const bool in_block = state.open_blocks > 0;
+    // Behind a card in a block only the instance knows whether it is the first of its name
+    if (!in_block && !state.cards_in_blocks.contains(name) && line.find('{') == std::string::npos) return false;
     if (!warn_if_model_defined(tokens[1], state)) {
-        state.instance_cards.emplace(util::to_upper_copy(tokens[1]), tokens[1]);
+        if (in_block) {
+            state.cards_in_blocks.insert(name);
+        } else if (!state.cards_in_blocks.contains(name)) {
+            state.instance_cards.emplace(name, tokens[1]);
+        }
         state.current_subcircuit->add_line(line, state.line_number);
     }
     return true;
@@ -477,6 +484,8 @@ void parse_subckt_directive(const std::vector<std::string>& tokens, ParseState& 
     state.current_subcircuit = def;
     state.inside_subcircuit = true;
     state.instance_cards.clear();
+    state.open_blocks = 0;
+    state.cards_in_blocks.clear();
 
     spdlog::debug("Started .SUBCKT: name={}, pins={}, params={}",
                  subckt_name, pins.size(), params.size());

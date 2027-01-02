@@ -463,6 +463,16 @@ Rt t2 0 1
         self.assertEqual(self.elements(document)["R1"]["value"]["text"], "1k")
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ["deck.cir"])
 
+    def test_the_blocks_of_a_body(self):
+        """A body shows the lines that an instance without values takes; where a
+        condition has no value without one, those of every branch."""
+        self.write("blocks.cir", "blocks\n.subckt s p k=1\n.if (k==1)\nR1 p 0 1k\n.else\nR2 p 0 2k\n.endif\n.ends\n"
+                                 ".subckt u p k=1\n.if (k==j)\nR3 p 0 1k\n.else\nR4 p 0 2k\n.endif\n.ends\n"
+                                 "V1 a 0 1\nX1 a s k=2\n.op\n.end\n")
+        document, _ = run(self.folder / "blocks.cir")
+        self.assertEqual({c["name"].lower(): [e["name"] for e in c["elements"]] for c in document["circuits"] if c["name"]},
+                         {"s": ["R1"], "u": ["R3", "R4"]})
+
     def test_errors_name_the_file_and_the_line(self):
         self.write("ok.inc", "R5 a 0 1k\nR6 a 0 1k\n")
         self.write("bad.inc", "* text\nR9 a 0\n")

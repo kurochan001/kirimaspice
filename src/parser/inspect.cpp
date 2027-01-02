@@ -361,20 +361,22 @@ private:
         // The models of the body go before those of the netlist. The values of
         // a card with parameters are those of each instance; its type is not.
         const auto& lines = definition.internal_netlist_lines;
+        const auto taken = definition.lines_by_default(netlist_.config.global_params, netlist_.config.global_funcs);
         SimulationConfig own;
         const bool has_cards = netlist_.config.subcircuit_models.contains(definition.name) ||
             std::ranges::any_of(lines, is_card);
         if (has_cards) {
             own = netlist_.config;
             use_subcircuit_models(own, definition.name);
-            for (std::size_t k = 0; k < lines.size(); ++k) {
+            std::set<std::string> own_cards;  // the first of a name counts
+            for (const std::size_t k : taken) {
                 const auto tokens = util::split_netlist_line(lines[k]);
                 if (tokens.size() < 3 || !util::equals_icase(tokens[0], ".MODEL")) continue;
                 ModelDefinition card;
                 card.name = tokens[1];
                 card.device_type = model_card_type(tokens, definition.internal_line_numbers[k]);
                 card.of_subcircuit = true;
-                own.models.insert_or_assign(tokens[1], std::move(card));
+                if (own_cards.insert(util::to_upper_copy(tokens[1])).second) own.models.insert_or_assign(tokens[1], std::move(card));
             }
         }
         const SimulationConfig& config = has_cards ? own : netlist_.config;
@@ -382,7 +384,7 @@ private:
                     {"end", Statement(files_, definition.definition_line).end()}, {"ports", Json::array()},
                     {"models", models(definition.definition_line, config)}, {"elements", Json::array()}};
         for (const auto& pin : definition.pins) out["ports"].push_back(net_name(pin));
-        for (std::size_t k = 0; k < lines.size(); ++k) {
+        for (const std::size_t k : taken) {
             if (is_element(lines[k])) out["elements"].push_back(element(lines[k], definition.internal_line_numbers[k], config));
         }
         return out;

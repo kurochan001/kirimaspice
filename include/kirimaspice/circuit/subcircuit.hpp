@@ -81,6 +81,11 @@ struct SubcircuitDefinition {
         internal_line_numbers.push_back(line_number);
     }
 
+    /// The number in the netlist of a line of the body, by its index
+    std::size_t line_of(std::size_t index) const {
+        return index < internal_line_numbers.size() ? internal_line_numbers[index] : definition_line;
+    }
+
     /// Check if subcircuit has a given parameter
     bool has_parameter(const std::string& param_name) const {
         return default_params.contains(param_name) || default_expressions.contains(param_name);
@@ -109,7 +114,11 @@ struct SubcircuitDefinition {
     /// body sees them all. A definition in terms of its own name, w={2*w},
     /// takes that name from outside itself: the instance, the definition
     /// before it or the global value. .PARAM lines are not returned; .MODEL
-    /// lines (those with braces are kept in the body) come first.
+    /// lines (those with braces and those in .IF blocks are kept in the body)
+    /// come first.
+    /// The .IF blocks of the body are decided in the order of the lines, with
+    /// these parameters; a .PARAM line in one counts from its branch on
+    /// (docs/spec/MODEL_LIBRARIES.md, rule 2). Only the lines taken are returned.
     /// Braces may call the .FUNC functions of the netlist.
     /// @param instance_params Parameters from instance (e.g., X1 ... GAIN=20)
     /// @param global_params The global .PARAM values
@@ -123,6 +132,12 @@ struct SubcircuitDefinition {
         const std::map<std::string, Real>& global_params = {},
         const std::map<std::string, std::string>& functions = {},
         const RandomNumbers& random = {}) const;
+
+    /// The indices of the lines of elements and models that an instance takes
+    /// that gives no parameter a value: where a condition cannot be decided
+    /// without one, those of every branch
+    std::vector<std::size_t> lines_by_default(const std::map<std::string, Real>& global_params,
+                                              const std::map<std::string, std::string>& functions) const;
 };
 
 /// Subcircuit instance (X device)

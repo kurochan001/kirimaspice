@@ -25,7 +25,8 @@ document on 2027-01-02.
   the body hides the global one.
 - A `.PARAM` or `.MODEL` in a branch counts only where the branch is taken.
   Blocks are decided in the order of the text; a condition sees the `.PARAM`
-  lines outside every block and those of the branches taken before it.
+  lines outside every block and those of the branches taken before it. ngspice
+  takes the `.PARAM` lines of all branches, which its manual does not allow there.
 - Conditions of a subcircuit without an instance, and those inside a branch not
   taken, are not evaluated. (ngspice stops at an undefined name in the latter.)
 - **Before:** such a condition saw global parameters only. With a global

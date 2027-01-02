@@ -7,6 +7,7 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/ascii_regex.hpp"
+#include "kirimaspice/util/conditional_blocks.hpp"
 #include "kirimaspice/util/definition_order.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -15,6 +16,7 @@
 #include <algorithm>
 #include <optional>
 #include <charconv>
+#include <numeric>
 #include <stdexcept>
 #include <string_view>
 #include <regex>
@@ -271,53 +273,101 @@ bool SubcircuitDefinition::uses_parameter(const std::string& param_name) const {
                        [&](const auto& entry) { return reads(entry.second); });
 }
 
-std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
-    const std::map<std::string, Real>& instance_params,
-    const std::map<std::string, Real>& global_params,
-    const std::map<std::string, std::string>& functions,
-    const RandomNumbers& random) const {
+namespace {
 
-    // Names are not case-sensitive, as in ExprTk, so each is kept in upper
-    // case: RV and rv are one parameter.
-    const auto upper = [](std::string param_name) {
-        std::transform(param_name.begin(), param_name.end(), param_name.begin(), util::to_upper);
-        return param_name;
-    };
-    // The parameters as far as they are known: in the end, those that the
-    // lines of the body see
-    std::map<std::string, Real> scope;
+// Names are not case-sensitive, as in ExprTk, so each is kept in upper
+// case: RV and rv are one parameter.
+std::string upper(std::string_view name) { return util::to_upper_copy(name); }
 
-    // The same constants and .FUNC functions as at the top level, added
-    // first as there; the functions' bodies see this instance's parameters
-    util::KnownParameters known(functions, random);
-    auto& netlist_functions = known.functions();
-    auto evaluate = [&](const std::string& expression) -> Real {
-        return known.evaluate(expression, fmt::format(
-            "Failed to parse parameter expression '{{{}}}' in subcircuit '{}'", expression, name));
-    };
+// The random numbers of an instance whose parameters are solved once more, as
+// a branch of an .IF adds a definition: each definition draws those again
+// that it has drawn before.
+class RepeatedNumbers {
+public:
+    explicit RepeatedNumbers(RandomNumbers source) : source_(std::move(source)) {}
 
-    const std::regex& assignment = parameter_assignment();
-    const auto is_param_line = [&](const std::string& line) { return is_directive(line, ".PARAM"); };
+    /// The source, by way of this object
+    RandomNumbers numbers() {
+        RandomNumbers out = source_;
+        if (out.uniform) out.uniform = [this] { return draw(source_.uniform); };
+        if (out.normal) out.normal = [this] { return draw(source_.normal); };
+        return out;
+    }
 
-    const auto line_of = [&](std::size_t index) {
-        return index < internal_line_numbers.size() ? internal_line_numbers[index] : definition_line;
-    };
+    /// What follows draws for `definition`, or new numbers without one
+    void draw_for(const std::string& definition) {
+        drawn_for_ = &drawn_[definition];
+        next_ = definition.empty() ? drawn_for_->size() : 0;
+    }
 
-    // The definitions of each name, in order: the default of the .SUBCKT
-    // line, then the .PARAM lines of the body
+private:
+    Real draw(const std::function<Real()>& number) {
+        if (next_ == drawn_for_->size()) drawn_for_->push_back(number());
+        return (*drawn_for_)[next_++];
+    }
+
+    RandomNumbers source_;
+    std::map<std::string, std::vector<Real>> drawn_;
+    std::vector<Real>* drawn_for_ = &drawn_[""];
+    std::size_t next_ = 0;
+};
+
+// The parameters that the lines of one instance's body see
+class InstanceParameters {
+public:
+    InstanceParameters(const SubcircuitDefinition& definition, std::map<std::string, Real> instance_params,
+                       const std::map<std::string, Real>& global_params,
+                       const std::map<std::string, std::string>& functions, const RandomNumbers& random)
+        : definition_(definition), instance_params_(std::move(instance_params)), global_params_(global_params),
+          functions_(functions), repeated_(random), random_(repeated_.numbers()) {}
+
+    /// Solve the parameters with the .PARAM lines `lines` of the body. What
+    /// cannot be solved is an error when a line needs it, or in the end
+    /// (require_all).
+    void solve(const std::set<std::size_t>& lines);
+
+    void require_all() const {
+        if (error_) throw LineError(*error_);
+    }
+
+    Real evaluate(const std::string& expression) {
+        return known_->evaluate(expression, fmt::format("Failed to parse parameter expression '{{{}}}' in subcircuit '{}'",
+                                                        expression, definition_.name));
+    }
+
+    const std::map<std::string, Real>& scope() const { return scope_; }
+
+private:
+    /// A definition of a name, with its line
     struct Definition {
         std::string text;
         std::size_t line;
     };
-    std::map<std::string, std::vector<Definition>> definitions;
-    for (const auto& [key, text] : default_expressions) {
-        definitions[upper(key)].push_back({text, definition_line});
+
+    /// The definitions of each name, in order: the default of the .SUBCKT
+    /// line, then the .PARAM lines of the body
+    std::map<std::string, std::vector<Definition>> definitions(const std::set<std::size_t>& lines) const;
+
+    const SubcircuitDefinition& definition_;
+    std::map<std::string, Real> instance_params_;
+    const std::map<std::string, Real>& global_params_;
+    const std::map<std::string, std::string>& functions_;
+    RepeatedNumbers repeated_;
+    RandomNumbers random_;  ///< the source, by way of `repeated_`
+    std::map<std::string, Real> scope_;
+    std::unique_ptr<util::KnownParameters> known_;
+    std::optional<LineError> error_;
+};
+
+std::map<std::string, std::vector<InstanceParameters::Definition>>
+InstanceParameters::definitions(const std::set<std::size_t>& lines) const {
+    std::map<std::string, std::vector<Definition>> out;
+    for (const auto& [key, text] : definition_.default_expressions) {
+        out[upper(key)].push_back({text, definition_.definition_line});
     }
-    for (std::size_t i = 0; i < internal_netlist_lines.size(); ++i) {
-        const std::string& line = internal_netlist_lines[i];
-        if (!is_param_line(line)) {
-            continue;
-        }
+    const std::regex& assignment = parameter_assignment();
+    for (const std::size_t i : lines) {
+        const std::string& line = definition_.internal_netlist_lines[i];
         // Every character after .PARAM belongs to an assignment: what none
         // takes, such as x={1k without its closing brace, is an error, as on
         // a global .PARAM line, not dropped
@@ -325,34 +375,45 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         rest = std::regex_replace(rest, assignment, " ");
         const auto bad = rest.find_first_not_of(" \t,");
         if (bad != std::string::npos) {
-            throw LineError(fmt::format(
-                "Cannot read '{}' of a .PARAM line in subcircuit '{}'", rest.substr(bad), name), line_of(i));
+            throw LineError(fmt::format("Cannot read '{}' of a .PARAM line in subcircuit '{}'", rest.substr(bad),
+                                        definition_.name), definition_.line_of(i));
         }
         for (auto it = std::sregex_iterator(line.begin(), line.end(), assignment);
              it != std::sregex_iterator(); ++it) {
-            definitions[upper((*it)[1].str())].push_back({(*it)[2].str(), line_of(i)});
+            out[upper((*it)[1].str())].push_back({(*it)[2].str(), definition_.line_of(i)});
         }
     }
-    auto given = instance_params;
-    for (const auto& [key, text] : altered_params) {
-        definitions[key] = {{text, definition_line}};
+    for (const auto& [key, text] : definition_.altered_params) out[key] = {{text, definition_.definition_line}};
+    return out;
+}
+
+void InstanceParameters::solve(const std::set<std::size_t>& lines) {
+    scope_.clear();
+    error_.reset();
+    // The same constants and .FUNC functions as at the top level, added
+    // first as there; the functions' bodies see this instance's parameters
+    known_ = std::make_unique<util::KnownParameters>(functions_, random_);
+    auto& netlist_functions = known_->functions();
+    const auto definitions = this->definitions(lines);
+    auto given = instance_params_;
+    for (const auto& [key, text] : definition_.altered_params) {
         std::erase_if(given, [&key = key](const auto& entry) { return util::equals_icase(entry.first, key); });
     }
 
     // A parameter of the instance hides the global one of its name, with the
     // definition from which that one draws its random numbers
     const auto hide_global = [&](const std::string& key) { netlist_functions.redrawn().erase(key); };
-    for (const auto& [key, value] : global_params) {
-        scope[upper(key)] = value;
+    for (const auto& [key, value] : global_params_) {
+        scope_[upper(key)] = value;
     }
-    for (const auto& [key, value] : default_params) {
-        if (!default_expressions.contains(key)) {
-            scope[upper(key)] = value;
+    for (const auto& [key, value] : definition_.default_params) {
+        if (!definition_.default_expressions.contains(key)) {
+            scope_[upper(key)] = value;
             hide_global(upper(key));
         }
     }
     for (const auto& [key, value] : given) {
-        scope[upper(key)] = value;
+        scope_[upper(key)] = value;
         hide_global(upper(key));
     }
 
@@ -384,7 +445,7 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
             [&key = key](const auto& entry) { return util::equals_icase(entry.first, key); });
         if (first != texts.begin() && !on_instance) {
             --first;  // a definition of its own starts the name anew
-        } else if (const auto outer = scope.find(key); outer != scope.end()) {
+        } else if (const auto outer = scope_.find(key); outer != scope_.end()) {
             entry.before = outer->second;
         }
         entry.steps.assign(first, texts.end());
@@ -395,16 +456,16 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     // A name that has no value yet is in no scope, so that a definition that
     // uses it waits for it and does not take a global value of that name
     for (const auto& entry : pending) {
-        scope.erase(entry.name);
+        scope_.erase(entry.name);
         hide_global(entry.name);
     }
-    for (const auto& [key, value] : scope) known.add(key, value);
+    for (const auto& [key, value] : scope_) known_->add(key, value);
     std::vector<util::NamedExpression> unsolved;
     for (const auto& entry : pending) {
         unsolved.push_back({entry.name, {}});
         for (const auto& step : entry.steps) unsolved.back().text += step.text + "\n";
     }
-    std::vector<std::size_t> tried_line(pending.size(), definition_line);
+    std::vector<std::size_t> tried_line(pending.size(), definition_.definition_line);
     const auto errors = util::solve_definitions(unsolved, [&](std::size_t k) {
         const auto& entry = pending[k];
         auto value = entry.before;
@@ -414,23 +475,97 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
             const std::string text = util::substitute_parameter_names(step.text, [&](const std::string& word) {
                 return util::equals_icase(word, entry.name) ? value : std::nullopt;
             });
+            repeated_.draw_for(entry.name + "=" + step.text);
             // A number or an expression, in braces or not, as on a
             // global .PARAM line (util::read_parameter_value)
-            value = util::read_parameter_value(text, evaluate);
+            value = util::read_parameter_value(text, [&](const std::string& expression) { return evaluate(expression); });
             redrawn = netlist_functions.redrawn_definition(text);
         }
-        scope[entry.name] = *value;
-        known.add(entry.name, *value);
+        scope_[entry.name] = *value;
+        known_->add(entry.name, *value);
         if (redrawn) netlist_functions.redrawn()[entry.name] = *redrawn;
     });
+    repeated_.draw_for("");
     if (!errors.empty()) {
         const auto& [k, message] = *errors.begin();
-        throw LineError(fmt::format("Error evaluating .PARAM {} in subcircuit '{}': {}", pending[k].name, name, message),
-                        tried_line[k]);
+        error_.emplace(fmt::format("Error evaluating .PARAM {} in subcircuit '{}': {}", pending[k].name, definition_.name,
+                                   message), tried_line[k]);
     }
+}
+
+// Solves the parameters of an instance and decides its .IF blocks: the
+// indices of the lines of its elements and models, in their order
+std::vector<std::size_t> decide_lines(const SubcircuitDefinition& definition, InstanceParameters& parameters) {
+    const auto& body = definition.internal_netlist_lines;
+    // The .PARAM lines in effect: those outside of every .IF block, and as the
+    // blocks are read those of the branches taken
+    std::set<std::size_t> param_lines;
+    std::size_t depth = 0;
+    for (std::size_t i = 0; i < body.size(); ++i) {
+        if (const auto directive = util::conditional_directive(body[i])) {
+            if (directive->name == ".IF") ++depth;
+            if (directive->name == ".ENDIF" && depth > 0) --depth;
+        } else if (depth == 0 && is_directive(body[i], ".PARAM")) {
+            param_lines.insert(i);
+        }
+    }
+    parameters.solve(param_lines);
+
+    util::ConditionalBlocks blocks;
+    bool solved = true;
+    std::vector<std::size_t> lines;
+    lines.reserve(body.size());
+    for (std::size_t i = 0; i < body.size(); ++i) {
+        if (const auto directive = util::conditional_directive(body[i])) {
+            try {
+                blocks.read(*directive, [&](const std::string& condition) {
+                    if (!std::exchange(solved, true)) parameters.solve(param_lines);
+                    return parameters.evaluate(condition);
+                });
+            } catch (const std::runtime_error& e) {
+                throw LineError(e.what(), definition.line_of(i));
+            }
+        } else if (blocks.taken()) {
+            if (!is_directive(body[i], ".PARAM")) {
+                lines.push_back(i);
+            } else if (param_lines.insert(i).second) {
+                solved = false;
+            }
+        }
+    }
+    if (!solved) parameters.solve(param_lines);
+    parameters.require_all();
+    return lines;
+}
+
+}  // namespace
+
+std::vector<std::size_t> SubcircuitDefinition::lines_by_default(
+    const std::map<std::string, Real>& global_params, const std::map<std::string, std::string>& functions) const {
+    try {
+        InstanceParameters parameters(*this, {}, global_params, functions, {});
+        return decide_lines(*this, parameters);
+    } catch (const std::runtime_error&) {
+        // The values come from the instances
+        std::vector<std::size_t> all(internal_netlist_lines.size());
+        std::iota(all.begin(), all.end(), std::size_t{0});
+        return all;
+    }
+}
+
+std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
+    const std::map<std::string, Real>& instance_params,
+    const std::map<std::string, Real>& global_params,
+    const std::map<std::string, std::string>& functions,
+    const RandomNumbers& random) const {
+
+    InstanceParameters parameters(*this, instance_params, global_params, functions, random);
+    const auto evaluate = [&](const std::string& expression) { return parameters.evaluate(expression); };
+    const auto lines = decide_lines(*this, parameters);
+    const auto& scope = parameters.scope();
 
     std::vector<SubstitutedLine> substituted_lines;
-    substituted_lines.reserve(internal_netlist_lines.size());
+    substituted_lines.reserve(lines.size());
 
     // `line` with each {expression} replaced by its value
     const auto with_values = [&](const std::string& line, std::size_t line_number) {
@@ -456,12 +591,9 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         return replaced_line + line.substr(last_pos);
     };
 
-    for (std::size_t i = 0; i < internal_netlist_lines.size(); ++i) {
+    for (const std::size_t i : lines) {
         const std::string& line = internal_netlist_lines[i];
         const std::size_t line_number = line_of(i);
-        if (is_param_line(line)) {
-            continue;  // a .PARAM line is not an element
-        }
 
         // The expression of an element that is given by one (behavioral_lines)
         // is compiled with its node voltages when the line is read

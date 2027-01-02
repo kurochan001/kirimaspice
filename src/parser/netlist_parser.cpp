@@ -28,6 +28,7 @@
 #include "kirimaspice/parser/given_values.hpp"
 #include "kirimaspice/solvers/element_value.hpp"
 #include "kirimaspice/util/ascii.hpp"
+#include "kirimaspice/util/conditional_blocks.hpp"
 #include "kirimaspice/util/definition_order.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
@@ -316,6 +317,13 @@ void process_line(const std::string& raw_line, ParseState& state) {
 
     // Check for control cards (directives)
     if (line[0] == '.') {
+        // The .IF blocks of a body are decided by each instance
+        if (const auto directive = util::conditional_directive(line); directive && state.inside_subcircuit) {
+            if (directive->name == ".IF") ++state.open_blocks;
+            if (directive->name == ".ENDIF") --state.open_blocks;
+            state.current_subcircuit->add_line(line, state.line_number);
+            return;
+        }
         auto tokens = util::split_netlist_line(line);
         if (tokens.empty()) {
             return;
@@ -524,15 +532,18 @@ public:
         if (tokens.empty()) {
             return;
         }
+        if (instance_name != instance_) enter(instance_name);
         if (tokens[0][0] == '.') {
-            // A .MODEL line here is a card of this instance, in place of the
-            // one that the instance before it had (keep_card_for_instances).
-            // .PARAM lines are the parameters' (substitute_parameters); the
-            // other directives of a body are read with the netlist
+            // A .MODEL line here is a card of this instance
+            // (keep_card_for_instances). .PARAM lines are the parameters'
+            // (substitute_parameters); the other directives of a body are read
+            // with the netlist
             if (util::equals_icase(tokens[0], ".MODEL")) {
                 SimulationConfig& config = is_altered(instance_name) ? altered_config(subcircuit_name, instance_name)
                                                                      : own_config(subcircuit_name);
-                config.models.erase(tokens[1]);
+                const std::string card_name = util::to_upper_copy(tokens[1]);
+                if (cards_of_instance_.contains(card_name)) return;  // the first of a name counts
+                cards_of_instance_.emplace(card_name, HiddenCard{&config, config.models.extract(tokens[1])});
                 ParseState state;
                 state.config = &config;
                 state.evaluator = &evaluator_;
@@ -617,6 +628,23 @@ private:
         return it->second;
     }
 
+    /// A card that one of an instance hides, or none, and where it stands
+    struct HiddenCard {
+        SimulationConfig* config;
+        ModelTable::node_type card;
+    };
+
+    /// The lines that follow are those of another instance: the cards that the
+    /// one before it had of its own are gone
+    void enter(const std::string& instance_name) {
+        for (auto& [name, hidden] : cards_of_instance_) {
+            hidden.config->models.erase(name);
+            if (hidden.card) hidden.config->models.insert(std::move(hidden.card));
+        }
+        cards_of_instance_.clear();
+        instance_ = instance_name;
+    }
+
     /// Whether altermod has changed a card of this instance
     bool is_altered(const std::string& instance_name) const {
         return std::ranges::any_of(altered_, [&](const auto& one) { return util::equals_icase(one.instance, instance_name); });
@@ -637,6 +665,8 @@ private:
     std::map<std::string, SimulationConfig> scoped_configs_;
     std::map<std::string, SimulationConfig> altered_configs_;
     std::vector<AlteredModel> altered_;
+    std::string instance_;  ///< the one whose lines are read
+    std::map<std::string, HiddenCard> cards_of_instance_;  ///< by the names of its own cards
     std::set<std::string> warned_;  ///< over all bodies, so that each line warns once
     std::shared_ptr<const SourceLines> source_;  ///< of the netlist's lines
     bool inspecting_;

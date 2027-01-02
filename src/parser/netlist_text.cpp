@@ -6,6 +6,7 @@
 
 #include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/ascii_regex.hpp"
+#include "kirimaspice/util/conditional_blocks.hpp"
 #include "kirimaspice/util/string_utils.hpp"
 
 #include <fmt/format.h>
@@ -23,6 +24,12 @@
 #include <vector>
 
 namespace kirimaspice::parser {
+
+// The word that a line begins with, in capitals
+static std::string first_word(std::string_view line) {
+    const auto text = util::ltrim_view(line);
+    return util::to_upper_copy(text.substr(0, text.find_first_of(" \t")));
+}
 
 // The text of a netlist with each line ended by a line feed alone: the
 // carriage return of a CRLF line end is removed, as ngspice-47 reads such a
@@ -695,45 +702,6 @@ static LibraryReference read_library_reference(const std::string& text) {
     return reference;
 }
 
-// A directive of .IF preprocessing: its name in upper case, .IF, .ELIF, .ELSE
-// or .ENDIF, and the text after it with leading blanks removed
-struct ConditionalDirective {
-    std::string name;
-    std::string rest;
-};
-
-// The directive of .IF preprocessing that a line (without its comment and
-// surrounding blanks) holds, if any. As in ngspice-47, the name ends at a
-// blank or at the '(' of the condition (.if(0)), and .ELSEIF is another
-// spelling of .ELIF. .ELSE and .ENDIF stand alone on their lines.
-static std::optional<ConditionalDirective> conditional_directive(const std::string& trimmed) {
-    if (trimmed.empty() || trimmed[0] != '.') {
-        return std::nullopt;
-    }
-    std::size_t end = 1;
-    while (end < trimmed.size() && util::is_alpha(trimmed[end])) {
-        ++end;
-    }
-    std::string name = trimmed.substr(0, end);
-    std::transform(name.begin(), name.end(), name.begin(), util::to_upper);
-    if (name == ".ELSEIF") {
-        name = ".ELIF";
-    }
-    if (name != ".IF" && name != ".ELIF" && name != ".ELSE" && name != ".ENDIF") {
-        return std::nullopt;
-    }
-    if (end < trimmed.size() && trimmed[end] != ' ' && trimmed[end] != '\t' &&
-        trimmed[end] != '(') {
-        return std::nullopt;
-    }
-    std::string rest = trimmed.substr(end);
-    rest.erase(0, rest.find_first_not_of(" \t"));
-    if ((name == ".ELSE" || name == ".ENDIF") && !rest.empty()) {
-        return std::nullopt;
-    }
-    return ConditionalDirective{name, rest};
-}
-
 // The .MODEL cards that are like another one, .model new AKO:base [type]
 // (IS=2f), "a kind of" in PSpice, written out: the type and the parameters of
 // the base, then their own, of which the later ones count. ngspice-47 does so
@@ -874,166 +842,50 @@ std::string evaluate_directive_values(const std::string& content, parser::Expres
     return out;
 }
 
-// Preprocess .IF/.ELIF/.ELSE/.ENDIF conditional directives
-// @param content: netlist content (may contain conditional directives)
-// @param evaluator: expression evaluator for condition evaluation
-// @return: preprocessed netlist with conditional blocks resolved; the
-//          directives and the lines not taken are left empty, so that every
-//          line keeps its number
+// The netlist with the .IF blocks of its top level resolved: their directives
+// and the lines not taken are left empty, so that every line keeps its number.
+// The blocks inside a .SUBCKT stay. Each instance decides them with its own
+// parameters (SubcircuitDefinition::substitute_parameters); here only their
+// order is checked.
 std::string preprocess_conditionals(
     const std::string& content,
     parser::ExpressionEvaluator& evaluator)
 {
     std::istringstream input(content);
-    std::ostringstream output;
+    std::string output;
+    output.reserve(content.size());
     std::string line;
-    int line_number = 0;
-
-    // Stack to track nested conditionals
-    // Each entry: {condition_met, else_taken, inside_true_branch}
-    struct ConditionalState {
-        bool condition_met;  // True if any condition (.IF or .ELIF) was met
-        bool else_taken;     // True if we're in .ELSE block
-        bool inside_true_branch;  // True if we're currently in a true branch
-    };
-    std::vector<ConditionalState> cond_stack;
-
+    util::ConditionalBlocks blocks;
+    std::vector<util::ConditionalBlocks> bodies;  // the blocks of each .SUBCKT around the line
+    std::size_t number = 0;
     while (std::getline(input, line)) {
-        ++line_number;
-        if (line_number == 1) {
-            output << line << '\n';  // The title may look like a directive.
-            continue;
-        }
-
-        std::string trimmed = line;
-        trimmed.erase(0, trimmed.find_first_not_of(" \t"));
-        trimmed.erase(trimmed.find_last_not_of(" \t") + 1);
-
-        if (trimmed.empty()) {
-            // Empty line
-            output << '\n';
-            continue;
-        }
-
-        // Check for conditional directives (conditional_directive)
-        const std::optional<ConditionalDirective> directive = conditional_directive(trimmed);
-        const std::string directive_upper = directive ? directive->name : std::string();
-
-        if (directive_upper == ".IF") {
-            // .IF directive
-            const std::string& condition = directive->rest;
-
-            if (condition.empty()) {
-                throw ParseError(".IF directive missing condition", line_number);
-            }
-
-            // Evaluate condition only if parent branch is true
-            bool eval_result = false;
-            if (cond_stack.empty() || cond_stack.back().inside_true_branch) {
-                try {
-                    Real value = evaluator.evaluate(condition);
-                    eval_result = (value != 0.0);  // Non-zero is true
-                    spdlog::debug("Line {}: .IF {} evaluated to {}", line_number, condition, eval_result);
-                } catch (const std::exception& e) {
-                    throw ParseError(
-                        fmt::format("Failed to evaluate .IF condition '{}': {}", condition, e.what()),
-                        line_number);
+        ++number;
+        // The title may look like a directive
+        const bool may_be_one = number > 1 && util::ltrim_view(line).starts_with('.');
+        const auto directive = may_be_one ? util::conditional_directive(line) : std::nullopt;
+        try {
+            if (directive && blocks.taken() && !bodies.empty() &&
+                (directive->name == ".IF" || bodies.back().depth() > 0)) {
+                bodies.back().read(*directive, [](const std::string&) { return 0.0; });
+            } else if (directive) {
+                blocks.read(*directive, [&](const std::string& condition) { return evaluator.evaluate(condition); });
+                line.clear();
+            } else if (may_be_one && blocks.taken()) {
+                const std::string word = first_word(line);
+                if (word == ".SUBCKT") bodies.emplace_back();
+                if (word == ".ENDS" && !bodies.empty()) {
+                    if (bodies.back().depth() > 0) throw std::runtime_error("an .IF of the .SUBCKT has no .ENDIF before .ENDS");
+                    bodies.pop_back();
                 }
             }
-
-            // Push new conditional state
-            cond_stack.push_back({eval_result, false, eval_result});
-            output << '\n';  // in place of the .IF line
-            continue;
-
-        } else if (directive_upper == ".ELIF") {
-            // .ELIF directive (or .ELSEIF)
-            if (cond_stack.empty()) {
-                throw ParseError(".ELIF without matching .IF", line_number);
-            }
-
-            if (cond_stack.back().else_taken) {
-                throw ParseError(".ELIF after .ELSE", line_number);
-            }
-
-            const std::string& condition = directive->rest;
-
-            if (condition.empty()) {
-                throw ParseError(".ELIF directive missing condition", line_number);
-            }
-
-            // Evaluate only if no previous condition was met
-            bool eval_result = false;
-            if (!cond_stack.back().condition_met) {
-                // Only evaluate if parent branch is true
-                if (cond_stack.size() == 1 || cond_stack[cond_stack.size() - 2].inside_true_branch) {
-                    try {
-                        Real value = evaluator.evaluate(condition);
-                        eval_result = (value != 0.0);
-                        spdlog::debug("Line {}: .ELIF {} evaluated to {}", line_number, condition, eval_result);
-                    } catch (const std::exception& e) {
-                        throw ParseError(
-                            fmt::format("Failed to evaluate .ELIF condition '{}': {}", condition, e.what()),
-                            line_number);
-                    }
-                }
-            }
-
-            // Update state
-            if (eval_result) {
-                cond_stack.back().condition_met = true;
-                cond_stack.back().inside_true_branch = true;
-            } else {
-                cond_stack.back().inside_true_branch = false;
-            }
-            output << '\n';  // in place of the .ELIF line
-            continue;
-
-        } else if (directive_upper == ".ELSE") {
-            // .ELSE directive
-            if (cond_stack.empty()) {
-                throw ParseError(".ELSE without matching .IF", line_number);
-            }
-
-            if (cond_stack.back().else_taken) {
-                throw ParseError("Multiple .ELSE in same conditional block", line_number);
-            }
-
-            cond_stack.back().else_taken = true;
-
-            // Enter .ELSE branch only if no condition was met and the
-            // enclosing branch is active
-            const bool parent_active =
-                cond_stack.size() == 1 || cond_stack[cond_stack.size() - 2].inside_true_branch;
-            cond_stack.back().inside_true_branch = parent_active && !cond_stack.back().condition_met;
-            output << '\n';  // in place of the .ELSE line
-            continue;
-
-        } else if (directive_upper == ".ENDIF") {
-            // .ENDIF directive
-            if (cond_stack.empty()) {
-                throw ParseError(".ENDIF without matching .IF", line_number);
-            }
-
-            cond_stack.pop_back();
-            output << '\n';  // in place of the .ENDIF line
-            continue;
-
-        } else {
-            // Regular line - output if in true branch
-            const bool taken = cond_stack.empty() || cond_stack.back().inside_true_branch;
-            output << (taken ? line : std::string()) << '\n';
+        } catch (const std::runtime_error& e) {
+            throw ParseError(e.what(), number);
         }
+        if (blocks.taken()) output += line;
+        output += '\n';
     }
-
-    // Check for unclosed conditionals
-    if (!cond_stack.empty()) {
-        throw ParseError(
-            fmt::format("{} unclosed .IF directive(s)", cond_stack.size()),
-            line_number);
-    }
-
-    return output.str();
+    if (blocks.depth() > 0) throw ParseError(fmt::format("{} unclosed .IF directive(s)", blocks.depth()), number);
+    return output;
 }
 
 namespace {
@@ -1043,12 +895,6 @@ struct PlacedText {
     std::string text;
     std::vector<SourceLines::Line> lines;
 };
-
-// The word that a line begins with, in capitals
-std::string first_word(std::string_view line) {
-    const auto text = util::ltrim_view(line);
-    return util::to_upper_copy(text.substr(0, text.find_first_of(" \t")));
-}
 
 // The lines between .LIB <section> and .ENDL of a library
 PlacedText library_section(const PlacedText& library, const std::string& section) {
