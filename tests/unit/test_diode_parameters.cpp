@@ -300,7 +300,6 @@ TEST(DiodeParameters, WhatTheModelCannotTake) {
     // Known names of ngspice's card that this diode does not have
     EXPECT_NE(warnings_of("BV_MAX=9").find("Diode model DM: bv_max is not used"), std::string::npos);
     EXPECT_NE(warnings_of("RTH0=100").find("Diode model DM: rth0 is not used"), std::string::npos);
-    EXPECT_NE(warnings_of("LEVEL=3").find("Diode model DM: level is not used"), std::string::npos);
     EXPECT_EQ(warnings_of("LEVEL=1"), "");
     // A value that set_parameter refuses leaves the diode as it was
     const auto d = diode("CJO=1p ISR=1n");

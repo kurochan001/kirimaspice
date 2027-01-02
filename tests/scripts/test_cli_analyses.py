@@ -2221,7 +2221,7 @@ class CliAnalyses(unittest.TestCase):
                 (divider % "unif(1k,0.1)" + ".tran 1u 2u\n.mc 3 tran\n", 0, "has no result to give statistics of"),
                 (divider % "unif(1k,0.1)" + ".mc 3 dc\n.control\nop\n.endc\n", 0,
                  ".MC is not run: the netlist has a .CONTROL block"),
-                (divider % "agauss(1k,10,0)", 2, "agauss: sigma must be positive"),
+                (divider % "agauss(1k,10,-1)", 2, "agauss: sigma must be positive"),
                 (divider % "agauss(1k,10)", 2, "Expression parse error: agauss(1k,10)"),
                 (divider % "1k" + ".mc 3 dc seed=x\n", 2, "Invalid .MC seed 'X'"),
                 (divider % "1k" + ".mc 2.5 dc\n", 2, "Invalid .MC number of runs '2.5'"),

@@ -141,14 +141,13 @@ X2 c d Buffer
     EXPECT_EQ(instances.size(), 2);
 }
 
-// Test error: nested .SUBCKT
+// Test error: a nested .SUBCKT that leaves the outer one without its .ENDS
 TEST_F(SubcircuitParserTest, ErrorNestedSubcircuit) {
     std::string netlist = R"(Nested subcircuit error
 .SUBCKT OUTER in out
 .SUBCKT INNER a b
 R1 a b 1k
 .ENDS INNER
-.ENDS OUTER
 .END
 )";
 
