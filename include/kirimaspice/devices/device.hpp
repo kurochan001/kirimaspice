@@ -284,6 +284,29 @@ public:
     std::optional<std::uint32_t> own_branch() const { return own_branch_; }
     void set_own_branch(std::uint32_t index) { own_branch_ = index; }
 
+    /// What currents are asked for: those at DC, or also those that flow while
+    /// voltages change, through capacitances
+    enum class Flow { STEADY, CHANGING };
+    /// A way of a current through the device, in either direction. One that
+    /// comes back through the device on another way has that too: the same
+    /// current goes from `from` to `to`, and from `back->first` to `back->second`.
+    struct CurrentPath {
+        NodeId from, to;
+        std::optional<std::pair<NodeId, NodeId>> back = std::nullopt;
+    };
+    /// Between which nodes the device can carry a current, whatever the values
+    /// are now. The currents that it draws from nodes joined by its paths add
+    /// up to 0. From them floating_groups() finds the nodes that no path
+    /// connects to ground. Not here are a node whose voltage is only read, as
+    /// the control of a source, and the current of an independent source,
+    /// which nothing in the circuit determines. By default a current can flow
+    /// between all of nodes().
+    virtual std::vector<CurrentPath> current_paths(Flow /*flow*/) const {
+        std::vector<CurrentPath> paths;
+        for (std::size_t k = 1; k < nodes().size(); ++k) paths.push_back({nodes()[0], nodes()[k]});
+        return paths;
+    }
+
     /// Is device linear? (R, C, L, independent sources are true). The stamps of
     /// a linear device do not depend on the solution that they are given, and
     /// the matrix entries of its transient stamp only on the step's length and
@@ -362,6 +385,16 @@ public:
     std::uint32_t extra_node_base() const { return extra_node_base_; }
 
 protected:
+    /// The paths of a transistor with an insulated gate: between drain, source
+    /// and bulk, and to the gate if a current reaches it
+    static std::vector<CurrentPath> insulated_gate_paths(NodeId drain, NodeId gate, NodeId source,
+                                                         std::optional<NodeId> bulk, bool gate_current) {
+        std::vector<CurrentPath> paths{{drain, source}};
+        if (bulk) paths.push_back({source, *bulk});
+        if (gate_current) paths.push_back({gate, source});
+        return paths;
+    }
+
     // An unnamed ALTER value selects the primary instance parameter.
     static bool primary_parameter(std::string_view name, std::string_view full, std::string_view short_name) {
         return name.empty() || util::equals_icase(name, full) || util::equals_icase(name, short_name);

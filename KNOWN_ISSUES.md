@@ -348,6 +348,10 @@ document also lists differences not decided there.
   | `.CSPARAM` | not read | read |
 
   The fifth case is the body of the poly resistors of GF180MCU: in ngspice-47 only their contacts are left.
+- **A node that only capacitors reach has 0 V at the operating point here**, and ngspice-47 gives it another voltage
+  (run 2027-01-02): 0.990 V between two capacitors of 1 µF from 1 V to 1 kΩ. A BSIM4 transistor whose gate is
+  behind 10 fF is off here and on there. AC of linear circuits agrees. Give the voltage with `.IC` for a transient, or with a resistor.
+  [Rules](docs/spec/FLOATING_NODES.md)
 
 ## Analyses
 

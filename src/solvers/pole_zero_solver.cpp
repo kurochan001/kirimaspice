@@ -10,6 +10,7 @@
 #include "kirimaspice/devices/capacitor.hpp"
 #include "kirimaspice/devices/current_source.hpp"
 #include "kirimaspice/devices/finfet.hpp"
+#include "kirimaspice/devices/ground_path.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/jfet.hpp"
 #include "kirimaspice/devices/mesfet.hpp"
@@ -577,7 +578,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
     Port output = voltage(circuit.get_node_id(pz.node1), circuit.get_node_id(pz.node2));
     if (output.first == output.second)
         throw std::runtime_error("the two output terminals are the same node");
-    const auto fixed_branches = static_cast<BranchId>(circuit.number_branches());
+    const auto fixed_branches = static_cast<BranchId>(circuit.prepare());
+    circuit.tell_floating_nodes(false);
     BranchId branches = fixed_branches;
     Port drive;
     Port input_terminals;
@@ -685,6 +687,8 @@ void solve_transfer(const circuit::CircuitGraph& circuit, const SimulationConfig
             static_cast<const devices::MOSFET_Level3_N&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
         } else if (device->type() == DeviceType::MOSFET_LEVEL3_P) {
             static_cast<const devices::MOSFET_Level3_P&>(*device).stamp_small_signal(system.G, bias, add_capacitance);
+        } else if (device->type() == DeviceType::GROUND_PATH) {
+            static_cast<const devices::GroundPath&>(*device).stamp_small_signal(system);
         } else if (device->type() == DeviceType::BSIM4_ACCESS_RESISTANCE) {
             device->stamp_dc_nonlinear(system, bias);
         } else if (device->type() == DeviceType::MOSFET_BSIM3_N) {

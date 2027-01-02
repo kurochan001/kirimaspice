@@ -57,6 +57,12 @@ public:
         std::optional<NodeId> substrate = std::nullopt);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow) const override {
+        std::vector<CurrentPath> paths{{nodes_[0], nodes_[1]}, {nodes_[1], nodes_[2]},
+                                       {substrate_nodes_.first, substrate_nodes_.second}};
+        if (base_contact_) paths.push_back({*base_contact_, nodes_[1]});
+        return paths;
+    }
     NodeId collector() const { return nodes_[0]; }
     NodeId base() const { return nodes_[1]; }
     NodeId emitter() const { return nodes_[2]; }

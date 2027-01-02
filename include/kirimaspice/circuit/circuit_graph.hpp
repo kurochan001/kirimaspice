@@ -36,6 +36,7 @@ class Inductor;
 class VoltageSource;
 class CurrentSource;
 class BehavioralSource;
+class GroundPath;
 class Diode;
 struct DiodeParams;
 struct PiecewiseDiodeParams;
@@ -1227,9 +1228,21 @@ public:
 
     /// Gives the elements that need it a branch current of their own
     /// (devices::Device::needs_own_branch), and returns num_branches(). A solver
-    /// calls it before it sizes its system. These currents come after those of
-    /// get_voltage_sources(), and no output has them.
+    /// calls it before it sizes its system (prepare). These currents come after
+    /// those of get_voltage_sources(), and no output has them.
     std::uint32_t number_branches() const;
+
+    /// What an analysis needs besides the elements, for the values that they
+    /// have now: number_branches(), whose result it returns, and a path to
+    /// ground for the nodes that have none (devices::GroundPath)
+    std::uint32_t prepare() const;
+
+    /// That path; none in a circuit without such nodes
+    devices::GroundPath* ground_path() const { return ground_path_.get(); }
+
+    /// Warns of the nodes that get a path to ground in an analysis, once for
+    /// each of them
+    void tell_floating_nodes(bool at_dc) const;
 
     /// The number of branch currents among the unknowns
     std::uint32_t num_branches() const {
@@ -1378,7 +1391,8 @@ private:
     std::vector<std::string> node_names_;                  ///< NodeId → name mapping
     Real node_shunt_capacitance_ = 0.0;                    ///< .OPTIONS CSHUNT [F]
     std::size_t num_shunted_nodes_ = 1;                    ///< Nodes that add_node_shunts has seen; ground is the first
-    std::vector<std::shared_ptr<devices::Device>> devices_; ///< Device list
+    mutable std::vector<std::shared_ptr<devices::Device>> devices_; ///< Device list, with ground_path_ the last
+    mutable std::shared_ptr<devices::GroundPath> ground_path_;
     std::unordered_map<std::string, std::shared_ptr<devices::Device>> device_map_; ///< Device name → pointer
     std::set<std::string> probes_;                      ///< mark_probe: the sources' keys
     std::map<std::string, std::string> branch_labels_;  ///< label_branch: by the source's key, the label

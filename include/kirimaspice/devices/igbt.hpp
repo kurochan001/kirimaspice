@@ -134,6 +134,9 @@ public:
     ~IGBT() override = default;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        return insulated_gate_paths(nodes_[0], nodes_[1], nodes_[2], std::nullopt, flow == Flow::CHANGING && cge_ > 0.0);
+    }
     std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
 
     // DC analysis: Nonlinear device requires Newton-Raphson

@@ -290,6 +290,9 @@ TSTOP を取ります。
 - `unknown_name` は行の未知数を `V(<ノード>)` または `I(<電源>)` と名付けます。KLU が行列を特異と
   判定すると、ソルバーはその列を `solvers::factorization_failure` を通して
   `singular matrix: check V(b)` のように報告します。
+- `prepare` は、ソルバーのために枝に番号を付け、[グラウンドへの経路がないノード](spec/FLOATING_NODES.ja.md)を探します。
+  各デバイスが直流のときとそれ以外の `current_paths` を答え、`floating_groups` がつなぎ合わせます。浮いた組があるとき
+  だけ、回路の最後のデバイスとして `devices::GroundPath` が加わり、グラウンドへのコンダクタンスを受け持ちます。
 - デバイスは `std::shared_ptr<Device>` として、名前と順番で持ちます。
 - 電流が方程式の未知数になるデバイスは、`voltage_sources_` にも入れ、その中の位置を枝の番号にします。
   独立電圧源（DC と波形、`read_current_probes` の 0 V の電源）、電圧の形の `B` 電源、`E`、`H`、`A` の

@@ -17,6 +17,7 @@ public:
                           NodeId gate, NodeId bulk, BranchId branch, std::shared_ptr<const BSIM4Params> params,
                           bool source, Real polarity);
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow) const override { return {{nodes_[0], nodes_[1]}}; }
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }

@@ -52,7 +52,8 @@ RC 回路、電流の向き、特異行列の例は 2027-01-01 に `7c84adfe`（
 | 最初の素子が回路に入っていない | 1 行目は必ずタイトルになる | [答え](#最初の素子がなくなるのはなぜですか) |
 | `1M` がとても小さな値になる | `M` はミリ、メガは `MEG` | [答え](#1m-が-1-ミリオームになるのはなぜですか) |
 | 行末にコメントを書くには？ | `; load`、`$ load`、`//load` を空白の後に書く | [答え](#行の終わりにコメントを書くにはどうしますか) |
-| `singular matrix: check V(x)` | `x` の接地経路と制御電源を確認する | [答え](#動作点が収束しないときはどうすればよいですか) |
+| `no DC path to ground from x` | `x` の名前を確認する。キャパシタだけでつながるノードなら、直流では 0 V になる | [答え](USER_MANUAL.ja.md#no-dc-path-to-ground-from-ノード-1-tohm-to-ground-added-が出る) |
+| `singular matrix: check V(x)` | `x` につながる制御電源を確認する | [答え](#動作点が収束しないときはどうすればよいですか) |
 | `no capacitance holds V(x)` | 容量のないノードで過渡解析が止まった。負荷か `.OPTIONS CSHUNT` を足す | [答え](#過渡解析が-newton-iteration-limit-で止まるときはどうすればよいですか) |
 | `S` の行で `Undefined SCR model` | スイッチのモデル名の前にはノードが 4 つ要る。3 つなら SCR になる | [答え](#スイッチはどう書けばよいですか) |
 | `Undefined MOSFET model: NCH` | `.MODEL` がない | [答え](#undefined-bjt-modelまたは-mosfetdiodejfetmesfetが出るのはなぜですか) |
@@ -838,7 +839,8 @@ RC の充電（理想ステップの解析解 0.632121 V に対して 0.632105 V
 
 | メッセージ | 最初に確かめること |
 | --- | --- |
-| `singular matrix: check V(x)` | キャパシタを開放して `x` からグラウンドへの直流の経路をたどる。経路があれば制御電源の向きと符号を確認する |
+| `singular matrix: check V(x)` | `x` につながる制御電源の向きと符号を確認する。つながるのが `G`、`F`、電流の形の `B` 電源とキャパシタだけになっていないかも見る |
+| `1e-06 A flows into x, from where no DC path leads to ground` | 電流源がキャパシタを充電している。`UIC` で始めるか、`.IC` で `V(x)` を与える |
 | `singular matrix: check I(V2)` | 理想電圧源のループを探す。電圧の指定や、実際にある直列抵抗を省略していないかを確認する |
 | `DC analysis failed to converge` だけ | 下記のニュートン反復の警告を調べる |
 

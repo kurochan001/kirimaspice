@@ -47,7 +47,7 @@ std::vector<DeviceCurvature> curvatures(const circuit::CircuitGraph& circuit, co
         if (!device->is_linear()) nonlinear.push_back(device.get());
     }
     const std::uint32_t nodes = circuit.num_nodes() - 1;
-    const auto branches = circuit.number_branches();
+    const auto branches = circuit.prepare();
     std::vector<std::optional<DeviceCurvature>> found(nonlinear.size());
     std::vector<std::exception_ptr> errors(nonlinear.size());
     #pragma omp parallel if (nonlinear.size() > 1)

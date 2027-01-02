@@ -45,6 +45,13 @@ public:
     ~TLineLossless() override = default;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    /// At DC the current goes along one conductor and back on the other; waves
+    /// leave each port by themselves
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        const auto [ap, an, bp, bn] = std::tie(nodes_[0], nodes_[1], nodes_[2], nodes_[3]);
+        if (flow == Flow::STEADY) return {{ap, bp, {{bn, an}}}};
+        return {{ap, an}, {bp, bn}};
+    }
 
     // DC analysis: open circuit (infinite delay → no DC coupling)
     void stamp_dc_linear(MNASystem& mna,

@@ -93,7 +93,7 @@ TransientSolver::TransientSolver(const circuit::CircuitGraph& circuit, const Sim
     // One branch current variable per device to which CircuitGraph gave a
     // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources, and
     // elements that need their own.
-    num_branches = circuit_.number_branches();
+    num_branches = circuit_.prepare();
 
     // Check circuit size before allocation
     const std::uint32_t total_nodes = num_nodes + extra_nodes;
@@ -931,6 +931,7 @@ TransientResult TransientSolver::initialize_simulation(Real t_start, Real timest
     } else {
         initialize_dc_mode(result, t_start, solution);  // sets the status when it fails
     }
+    circuit_.tell_floating_nodes(false);
     return result;
 }
 

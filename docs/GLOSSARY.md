@@ -28,7 +28,7 @@ For practical questions see the [FAQ](FAQ.md).
 | <a id="directive"></a>directive | A line that starts with `.`: `.MODEL`, `.TRAN`, `.PARAM`. Some are read but not used by the program ([Reference Manual](REFERENCE_MANUAL.md#directives)) |
 | <a id="node"></a>node | A connection point named on element lines. Node names are not case-sensitive, and are written in lower case |
 | <a id="ground"></a>ground | The reference node, 0 V: `0`, or `gnd` in any case. Inside kirimaspice it is node 0, `NODE_GND` |
-| <a id="floating-node"></a>floating node | A node whose voltage the circuit fails to determine. A node connected only through capacitors can float at DC. Check its path to [ground](#ground) when a matrix is singular. |
+| <a id="floating-node"></a>floating node | A node whose voltage the circuit fails to determine. A node connected only through capacitors floats at DC. Without a path to [ground](#ground) it gets [0 V and a warning](spec/FLOATING_NODES.md). |
 | continuation line | A line that starts with `+` and continues the line before it |
 | <a id="include"></a>`.INCLUDE`, `.INC` | Reads lines from another file. Resolve each relative path from the directory containing the line that requests it. [Nested example](FAQ.md#include-location) |
 | <a id="model-card"></a>model card | A `.MODEL` line: a named set of device parameters. Its name is not case-sensitive, and it may stand after the `D`, `Q`, `M`, `J`, `Z` and `A` elements that use it |

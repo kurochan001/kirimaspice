@@ -4,10 +4,12 @@
 // Nodes, device registration, probes and subcircuit expansion.
 #include "kirimaspice/circuit/circuit_graph.hpp"
 #include "kirimaspice/circuit/behavioral_lines.hpp"
+#include "kirimaspice/circuit/floating_nodes.hpp"
 #include "kirimaspice/circuit/subcircuit.hpp"
 #include "kirimaspice/core/types.hpp"  // For SimulationConfig and ModelDefinition
 #include "kirimaspice/core/constants.hpp"  // For MAX_SUBCIRCUIT_ITERATIONS
 #include "kirimaspice/devices/device.hpp"
+#include "kirimaspice/devices/ground_path.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
 #include "kirimaspice/devices/self_heating.hpp"
 #include "kirimaspice/devices/switch.hpp"
@@ -144,6 +146,30 @@ std::uint32_t CircuitGraph::number_branches() const {
         if (!device->own_branch() && device->needs_own_branch()) device->set_own_branch(own_branches_++);
     }
     return num_branches();
+}
+
+std::uint32_t CircuitGraph::prepare() const {
+    using Flow = devices::Device::Flow;
+    auto steady = floating_groups(*this, Flow::STEADY);
+    // A node with a path at DC has one in every analysis
+    auto changing = steady.empty() ? steady : floating_groups(*this, Flow::CHANGING);
+    if (!ground_path_ && !steady.empty()) {
+        ground_path_ = std::make_shared<devices::GroundPath>(std::numeric_limits<DeviceId>::max());
+        devices_.push_back(ground_path_);
+    }
+    if (ground_path_) {
+        ground_path_->set_groups(Flow::STEADY, std::move(steady));
+        ground_path_->set_groups(Flow::CHANGING, std::move(changing));
+    }
+    return number_branches();
+}
+
+void CircuitGraph::tell_floating_nodes(bool at_dc) const {
+    if (!ground_path_) return;
+    using Flow = devices::Device::Flow;
+    const auto nodes = ground_path_->newly_held(at_dc ? Flow::STEADY : Flow::CHANGING);
+    if (nodes.empty()) return;
+    spdlog::warn("no {}path to ground from {}: 1 Tohm to ground added", at_dc ? "DC " : "", names_of(*this, nodes));
 }
 
 std::string CircuitGraph::unknown_name(std::uint32_t index) const {

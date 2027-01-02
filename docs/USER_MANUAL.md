@@ -980,6 +980,7 @@ that need more than a line, and the
 | `unknown directive ... is ignored` (warning) | The program has no such directive | [Directives](REFERENCE_MANUAL.md#directives) |
 | `.OPTIONS ... is not supported and is ignored` (warning) | A flag of another simulator that would change the computation | [Flags of other simulators](REFERENCE_MANUAL.md#flags-of-other-simulators) |
 | `Unknown .OPTION parameter` (warning) | A misspelled or unsupported option; the run goes on without it | [Options](REFERENCE_MANUAL.md#options) |
+| `no DC path to ground from ...` | Capacitors open, nothing connects the nodes to ground | [Below](#no-dc-path-to-ground-from-nodes-1-tohm-to-ground-added) |
 | `singular matrix: check ...` | The circuit equations have no unique solution | [Below](#singular-matrix-check-vnode-or-check-isource) |
 | `Newton iteration limit (ITL4=...) reached` | A step of the transient did not converge | [FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
 | `trying Gmin stepping` (warning) | Newton's method alone failed; the program goes on by itself | Nothing, when the run ends with exit code 0 |
@@ -1003,7 +1004,8 @@ in the [Reference Manual](REFERENCE_MANUAL.md#sources).
 ### `singular matrix: check V(<node>)` or `check I(<source>)`
 
 The message names the unknown where factorization failed. For `V(<node>)`, first check
-whether the node or its connected group has a DC path to ground. For `I(<source>)`, look for a
+whether only the output of a `G`, `F` or current-form `B` source and capacitors reach the node.
+For `I(<source>)`, look for a
 loop of ideal voltage sources, including `E`, `H` and voltage-form `B` sources.
 A controlled source can also cancel a conductance. See the [worked example](FAQ.md#singular-example)
 before adding a resistor.
@@ -1011,6 +1013,21 @@ before adding a resistor.
 `.AC` of a circuit with linear elements only goes on after this message,
 with a warning: the small signal of a linear circuit is the same at any
 bias. A filter with a node between two capacitors needs no resistor there.
+
+### `no DC path to ground from <nodes>: 1 Tohm to ground added`
+
+With capacitors open, no element connects the named nodes to ground: a node between two
+capacitors, the gate of a MOSFET behind a capacitor, or the isolated side of a transformer.
+The analysis goes on, and the first of the nodes has 0 V at DC.
+
+- **Check the name first.** A misspelled node in the netlist looks the same.
+- **For another voltage,** write `.IC V(<node>)=<value>` for a transient, or a resistor from
+  the node to where its voltage comes from.
+- In AC and in a transient capacitors hold the nodes, and the 1 TΩ does not discharge them.
+
+`<current> A flows into <nodes>, from where no DC path leads to ground` is an error: a current
+source charges a capacitor, so that there is no operating point. Start the transient with
+`UIC`, or give the voltage with `.IC`. [Rules](spec/FLOATING_NODES.md)
 
 ### A `B` source gives `cannot compile the expression`
 

@@ -44,6 +44,9 @@ public:
                  const BSIM3Params& params);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        return insulated_gate_paths(nodes_[0], nodes_[1], nodes_[2], nodes_[3], flow == Flow::CHANGING);
+    }
     std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return true; }

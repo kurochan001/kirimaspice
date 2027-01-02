@@ -64,6 +64,7 @@ public:
     FrequencyResponse(DeviceId id, const std::string& name, NodeId out, NodeId in, FrequencyTable table);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow) const override { return {{nodes_[0], NODE_GND}, {nodes_[1], NODE_GND}}; }
 
     void stamp_dc_linear(MNASystem& mna, const DenseVector& node_voltages) const override;
     void stamp_dc_nonlinear(MNASystem&, const DenseVector&) const override {}

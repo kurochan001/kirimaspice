@@ -349,6 +349,10 @@ up without regard to case.
   `I(<source>)`; when KLU finds a matrix singular, the solvers report its
   column through `solvers::factorization_failure` as `singular matrix:
   check V(b)`.
+- `prepare` numbers the branches for a solver and looks for [nodes without a path to
+  ground](spec/FLOATING_NODES.md): each device gives its `current_paths`, at DC and above,
+  and `floating_groups` joins them. Only when there is such a group does the circuit get a
+  `devices::GroundPath`, its last device, which carries the conductances to ground.
 - Devices are held as `std::shared_ptr<Device>`, by name and in order.
 - Every device whose current is an unknown of the equations is also kept
   in `voltage_sources_`, and its branch number is its position there:

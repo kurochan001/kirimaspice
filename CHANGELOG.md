@@ -20,6 +20,11 @@
   A resistor of 0 Ω is a short, and those below 1 mΩ take no digits from the voltages around them any more.
   An element or a subcircuit instance with `M=0` is left out with a warning. All of these stopped the program with an error.
 - **A MOSFET of `LEVEL` 1, 3 or 14 with `M=0` is left out now.** It counted as one transistor.
+- [Nodes without a DC path to ground](docs/spec/FLOATING_NODES.md) no longer stop an analysis with `singular matrix`:
+  a node between two capacitors, a gate behind a capacitor or the isolated side of a transformer.
+  Such a node has 0 V at DC, and a warning names it. In AC and in a transient its capacitors hold it.
+  Circuits without such nodes give the same results, bit by bit.
+- **A misspelled node name that was found by this error now gives the warning `no DC path to ground from ...` only.**
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.md#analyses) now reports `.PSS`
   in `analyses` with kind `pss`, the original text and its location for both file input and `--stdin`.
 - Building the tests now requires Python 3.12 or later. Use `-DBUILD_TESTS=OFF` to omit them.

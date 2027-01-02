@@ -96,6 +96,12 @@ public:
                const SlowNodes& slow, const JfetLevel2Card& card, Real area);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    /// The averages and h have conductances to ground of their own
+    std::vector<CurrentPath> current_paths(Flow) const override {
+        std::vector<CurrentPath> paths{{nodes_[0], nodes_[1]}, {nodes_[1], nodes_[2]}};
+        for (std::size_t k = kTerminals; k < nodes_.size(); ++k) paths.push_back({nodes_[k], NODE_GND});
+        return paths;
+    }
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return has_gate_charge() || card_.cds > 0.0 || nodes_.size() > kTerminals; }
     // Each current has conductances in the rows where it enters

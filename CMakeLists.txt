@@ -328,6 +328,7 @@ add_library(kirimaspice_lib STATIC
     src/circuit/add_elements.cpp
     src/circuit/add_semiconductors.cpp
     src/circuit/behavioral_lines.cpp
+    src/circuit/floating_nodes.cpp
     src/circuit/rational_function.cpp
     src/circuit/signal_expression.cpp
     src/circuit/subcircuit.cpp  # Subcircuit support
@@ -370,6 +371,7 @@ add_library(kirimaspice_lib STATIC
     src/devices/vcvs.cpp
     src/devices/cccs.cpp
     src/devices/frequency_response.cpp
+    src/devices/ground_path.cpp
     src/devices/rational_response.cpp
     src/devices/switch.cpp
     src/devices/vccs.cpp

@@ -93,6 +93,9 @@ public:
                 const PowerMosfetParams& card);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        return insulated_gate_paths(nodes_[0], nodes_[1], nodes_[2], std::nullopt, flow == Flow::CHANGING && is_dynamic());
+    }
 
     /// The drain current at the voltages of an N channel
     Value drain_current(Real vgs, Real vds) const;
@@ -164,6 +167,7 @@ public:
                     const PowerMosfetParams& card);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow) const override { return {{nodes_[0], nodes_[1]}}; }
 
     /// The resistance of the whole element at VDS of an N channel, with its derivative in it
     core::Dual<1> resistance(Real vds) const;

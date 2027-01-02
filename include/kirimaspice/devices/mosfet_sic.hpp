@@ -125,6 +125,9 @@ public:
 
     // Device interface
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        return insulated_gate_paths(nodes_[0], nodes_[1], nodes_[2], std::nullopt, flow == Flow::CHANGING && (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0));
+    }
     std::span<const NodeId> rhs_only_nodes() const override { return nodes_; }
     bool is_linear() const override { return false; }
     bool is_dynamic() const override { return (cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0 || cjo_ > 0.0); }

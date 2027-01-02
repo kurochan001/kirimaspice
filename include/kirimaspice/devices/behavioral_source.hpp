@@ -93,6 +93,12 @@ public:
     ~BehavioralSource() override = default;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        if (only_charge_ && flow == Flow::STEADY) return {};
+        return {{nodes_[0], nodes_[1]}};
+    }
+    /// The source is a capacitor whose C or Q is an expression
+    void set_only_charge() { only_charge_ = true; }
 
     // DC analysis: evaluate expression and stamp
     void stamp_dc_linear(MNASystem& mna,
@@ -220,6 +226,7 @@ private:
     Real multiplier_ = 1.0;
     ValueScaling coefficients_;
     bool reciprocal_ = false;
+    bool only_charge_ = false;
     Real factor_ = 1.0;  ///< multiplier_ and the coefficients at the present temperature
 
     std::vector<TimeCall> calls_;

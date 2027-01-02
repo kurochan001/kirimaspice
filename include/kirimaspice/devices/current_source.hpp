@@ -24,6 +24,7 @@ public:
     ~CurrentSource() override = default;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow) const override { return {}; }
 
     // DC analysis: stamp current source
     void stamp_dc_linear(MNASystem& mna,

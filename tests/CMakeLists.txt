@@ -1377,11 +1377,17 @@ add_executable(test_library_paths unit/test_library_paths.cpp)
 target_link_libraries(test_library_paths PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_library_paths PROPERTIES TIMEOUT 1200)
 
-# The input forms of the model libraries of process design kits
+# R, C and L of 0 and below, and M=0
 add_executable(test_zero_and_negative_values unit/test_zero_and_negative_values.cpp)
 target_link_libraries(test_zero_and_negative_values PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_zero_and_negative_values PROPERTIES TIMEOUT 1200)
 
+# Nodes without a DC path to ground
+add_executable(test_floating_nodes unit/test_floating_nodes.cpp)
+target_link_libraries(test_floating_nodes PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_floating_nodes PROPERTIES TIMEOUT 1200)
+
+# The input forms of the model libraries of process design kits
 add_executable(test_model_libraries unit/test_model_libraries.cpp)
 target_link_libraries(test_model_libraries PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_model_libraries PROPERTIES TIMEOUT 1200)

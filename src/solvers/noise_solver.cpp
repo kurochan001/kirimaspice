@@ -298,7 +298,7 @@ std::vector<Real> NoiseSolver::generate_frequency_points() const {
 }
 
 std::uint32_t NoiseSolver::count_branch_devices() const {
-    return circuit_.number_branches();
+    return circuit_.prepare();
 }
 
 ComplexDenseVector NoiseSolver::solve_adjoint_system(const ComplexSparseMatrix& Y,

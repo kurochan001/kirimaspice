@@ -43,6 +43,7 @@ public:
            const std::string& control_vsource_name, const SwitchParams& params);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow) const override { return {{nodes_[0], nodes_[1]}}; }
 
     void stamp_dc_linear(MNASystem&, const DenseVector&) const override {}
     void stamp_dc_nonlinear(MNASystem& mna, const DenseVector& x) const override;

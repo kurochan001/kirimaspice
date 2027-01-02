@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
 #include "kirimaspice/solvers/periodic_solver.hpp"
+#include "kirimaspice/circuit/floating_nodes.hpp"
 #include "kirimaspice/devices/current_source.hpp"
+#include "kirimaspice/devices/ground_path.hpp"
 #include "kirimaspice/devices/inductor.hpp"
 #include "kirimaspice/devices/self_heating.hpp"
 #include "kirimaspice/devices/voltage_source.hpp"
@@ -12,6 +14,7 @@
 #include <cmath>
 #include <limits>
 #include <ranges>
+#include <set>
 #include <utility>
 
 namespace kirimaspice::solvers {
@@ -38,6 +41,7 @@ bool supported(const devices::Device& device) {
         case POWER_MOSFET_P:
         case DRIFT_RESISTANCE:
         case HEAT_PATH:
+        case GROUND_PATH:
             return true;
         case HEATED_ELEMENT: {
             const auto& part = dynamic_cast<const devices::HeatedElement&>(device).element();
@@ -45,6 +49,21 @@ bool supported(const devices::Device& device) {
         }
         default: return false;
     }
+}
+
+// Nodes that capacitors connect to others and no direct current reaches keep
+// the charge they begin with, and each charge has a periodic solution of its own
+std::vector<NodeId> nodes_with_kept_charge(const circuit::CircuitGraph& circuit) {
+    circuit.prepare();
+    std::vector<NodeId> nodes;
+    const auto* path = circuit.ground_path();
+    if (!path) return nodes;
+    std::set<NodeId> without_capacitors;
+    for (const auto& group : path->groups(devices::Device::Flow::CHANGING)) without_capacitors.insert(group.node);
+    for (const auto& group : path->groups(devices::Device::Flow::STEADY)) {
+        if (!without_capacitors.contains(group.node)) nodes.insert(nodes.end(), group.nodes.begin(), group.nodes.end());
+    }
+    return nodes;
 }
 
 // Resolve omitted timing arguments under the requested period and step
@@ -163,6 +182,9 @@ PeriodicResult PeriodicSolver::solve(const PeriodicOptions& o) const {
         if (auto* coil = dynamic_cast<devices::Inductor*>(device.get())) coils.push_back(coil);
     }
     if (!driven) return finish(PeriodicStatus::unsupported, "PSS needs a periodic drive");
+    if (const auto nodes = nodes_with_kept_charge(circuit_); !nodes.empty())
+        return finish(PeriodicStatus::unsupported, "The steady state depends on the charge of " + circuit::names_of(circuit_, nodes) +
+                      ", from where no DC path leads to ground; a resistor gives one");
 
     // A failed trial, including a finite difference, must not leave the
     // caller's charge, flux or limiter history at a different phase.

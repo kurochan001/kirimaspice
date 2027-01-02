@@ -53,6 +53,13 @@ public:
 
     /// Those of the element, then the junction
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    /// The power enters the junction from nowhere, so that no law of the
+    /// currents is left for the nodes there
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        auto paths = element_->current_paths(flow);
+        paths.push_back({junction_, NODE_GND});
+        return paths;
+    }
 
     void stamp_dc_linear(MNASystem&, const DenseVector&) const override {}
     void stamp_dc_nonlinear(MNASystem& mna, const DenseVector& node_voltages) const override;
@@ -146,6 +153,7 @@ public:
              const HeatPathCard& card);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow) const override { return {{nodes_[0], NODE_GND}, {nodes_.back(), NODE_GND}}; }
 
     void stamp_dc_linear(MNASystem& mna, const DenseVector&) const override;
     void stamp_dc_nonlinear(MNASystem&, const DenseVector&) const override {}

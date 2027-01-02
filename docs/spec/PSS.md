@@ -15,7 +15,8 @@ zero-delay pulse train or an undamped, unbounded zero-delay sine. Each
 waveform must complete a positive integer number of cycles in `T`.
 Constant independent sources are allowed. Begin with resistors, capacitors,
 uncoupled inductors, diodes, the VDMOS power model and their thermal paths.
-Refuse other devices and waveforms. Autonomous oscillations are out of scope.
+Refuse other devices and waveforms, and nodes that only capacitors
+connect ([FLOATING_NODES](FLOATING_NODES.md), rule 4). Autonomous oscillations are out of scope.
 
 ## Netlist and command line
 

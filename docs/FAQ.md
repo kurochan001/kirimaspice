@@ -57,7 +57,8 @@ whole answer.
 | The first element is missing from the circuit | The first line is always the title | [Answer](#why-is-my-first-element-missing) |
 | `1M` gives a very small value | `M` is milli, `MEG` is mega | [Answer](#why-is-1m-one-milliohm) |
 | How do I add an end comment? | Write `; load`, `$ load` or `//load` after a space | [Answer](#how-do-i-write-a-comment-at-the-end-of-a-line) |
-| `singular matrix: check V(x)` | Check the DC path to ground and any controlled sources at `x` | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
+| `no DC path to ground from x` | Check the name of `x`. If only capacitors reach it, it has 0 V at DC | [Answer](USER_MANUAL.md#no-dc-path-to-ground-from-nodes-1-tohm-to-ground-added) |
+| `singular matrix: check V(x)` | Check the controlled sources at `x` | [Answer](#what-can-i-do-when-the-operating-point-does-not-converge) |
 | `no capacitance holds V(x)` | A transient stopped at a node without capacitance; add a load or `.OPTIONS CSHUNT` | [Answer](#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit) |
 | `Undefined SCR model` on an `S` line | A switch has four nodes before its model; three nodes make an SCR | [Answer](#how-do-i-write-a-switch) |
 | `Undefined MOSFET model: NCH` | The `.MODEL` card is missing | [Answer](#why-does-undefined-bjt-model-or-mosfet-diode-jfet-mesfet-appear) |
@@ -909,7 +910,8 @@ unknown involved in the failed factorization.
 
 | Message | What to check first |
 | --- | --- |
-| `singular matrix: check V(x)` | Trace the DC path from `x` to ground with capacitors open. If there is a path, check controlled sources and their signs. |
+| `singular matrix: check V(x)` | Check controlled sources at `x` and their signs, and whether only a `G`, `F` or current-form `B` source and capacitors reach `x`. |
+| `1e-06 A flows into x, from where no DC path leads to ground` | A current source charges a capacitor. Start with `UIC`, or give `V(x)` with `.IC`. |
 | `singular matrix: check I(V2)` | Look for a loop of ideal voltage sources. Check the specified voltages and whether a real series resistance is missing. |
 | Only `DC analysis failed to converge` | Check the Newton iteration warnings as described below. |
 

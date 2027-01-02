@@ -256,6 +256,7 @@ static void parse_behavioral_device(const std::vector<std::string>& tokens, cons
     const auto source = state.circuit->add_behavioral_source(
         dev_name, np, nn, type, expression, state.config->global_funcs,
         state.function_parameters ? *state.function_parameters : state.config->global_params);
+    if (form.kind == 'C' || form.kind == 'Q') source->set_only_charge();
     if (form.kind == 'L') source->set_dc_conductance(devices::Inductor::kDcConductance * state.copies);
     source->set_scaling(form.kind == 'V' ? 1.0 : form.kind == 'L' ? 1.0 / state.copies : state.copies, coefficients,
                         reciprocal);

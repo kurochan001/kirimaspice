@@ -113,6 +113,12 @@ public:
     ~Diode() override = default;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    /// The node of the charge with VP has a resistance to ground
+    std::vector<CurrentPath> current_paths(Flow) const override {
+        std::vector<CurrentPath> paths{{nodes_[0], nodes_[1]}};
+        if (has_recovery()) paths.push_back({nodes_[2], NODE_GND});
+        return paths;
+    }
 
     // DC analysis: Nonlinear device requires Newton-Raphson
     void stamp_dc_linear(MNASystem& mna,

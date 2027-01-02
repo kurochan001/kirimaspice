@@ -484,6 +484,20 @@ auto MOSFET_BSIM4<P>::overlap_gate() const -> Terminal {
     return at_electrode ? kElectrode : kGate;
 }
 
+// The gate tunnelling of IGCMOD and IGBMOD is a current at DC. With an
+// electrode the resistance of the channel's input lies behind it.
+template<Polarity P>
+std::vector<Device::CurrentPath> MOSFET_BSIM4<P>::current_paths(Flow flow) const {
+    const bool tunnelling = params_.igcmod != 0 || params_.igbmod != 0;
+    auto paths = insulated_gate_paths(drain_, gate_, source_, bulk_, flow == Flow::CHANGING || tunnelling);
+    if (gate_electrode_) paths.push_back({*gate_electrode_, gate_});
+    if (junction_bodies_) {
+        paths.push_back({junction_bodies_->drain, drain_});
+        paths.push_back({junction_bodies_->source, source_});
+    }
+    return paths;
+}
+
 template<Polarity P>
 auto MOSFET_BSIM4<P>::terminal_nodes() const -> std::array<NodeId, kTerminals> {
     const auto [drain_body, source_body] = junction_bodies_.value_or(JunctionBodies{bulk_, bulk_});

@@ -29,7 +29,7 @@ ACSolver::ACSolver(const circuit::CircuitGraph& circuit,
     , total_frequency_points_(0)
     , total_linear_solves_(0) {
 
-    circuit_.number_branches();
+    circuit_.prepare();
     spdlog::info("ACSolver created for circuit with {} devices", circuit_.get_devices().size());
 }
 

@@ -75,6 +75,9 @@ public:
 
     // Device interface
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        return insulated_gate_paths(nodes_[0], nodes_[1], nodes_[2], nodes_[3], flow == Flow::CHANGING);
+    }
     bool is_linear() const override { return false; }
     bool rhs_rows_covered_by_matrix() const override { return true; }
 

@@ -925,7 +925,7 @@ optional parallel device stamping does not make time steps independent.
 | Flat waveform | Initial operating point, waveform values, missing capacitance parameters, step size versus pulse width |
 | Wrong initial voltage | UIC versus DC hold, `.IC V(` spelling, waveform-at-zero versus explicit DC |
 | Too much damping or ringing | Step-size study and actual device integration method |
-| Singular matrix | Floating nodes, inconsistent ideal voltage constraints and unsupported topology |
+| Singular matrix | Inconsistent ideal voltage constraints, controlled sources that cancel a conductance and unsupported topology |
 | Nonlinear failure | First failing time, limiting, model parameters, initial state and `ITL4` |
 | Step-count exhaustion | `ITL5`, total interval including time before `TSTART`, repeated small accepted steps |
 | Library rejection exhaustion | LTE settings, startup/order combination, minimum step and model history handling |

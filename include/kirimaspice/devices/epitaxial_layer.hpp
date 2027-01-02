@@ -39,6 +39,11 @@ public:
                    bool pnp, const BJTParams& card);
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        std::vector<CurrentPath> paths{{nodes_[0], nodes_[1]}};
+        if (flow == Flow::CHANGING && is_dynamic()) paths.push_back({nodes_[2], nodes_[1]});
+        return paths;
+    }
 
     /// The layer at the voltages of an NPN transistor
     State evaluate(Real vbc, Real vbw) const;

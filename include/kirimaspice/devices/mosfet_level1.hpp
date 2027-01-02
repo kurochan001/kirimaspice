@@ -76,6 +76,9 @@ public:
     ~MOSFET_Level1() override = default;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        return insulated_gate_paths(nodes_[0], nodes_[1], nodes_[2], bulk_, flow == Flow::CHANGING && (gate_oxide_ || cgso_ > 0.0 || cgdo_ > 0.0 || cgbo_ > 0.0));
+    }
 
     // DC analysis: Nonlinear device requires Newton-Raphson
     void stamp_dc_linear(MNASystem& mna,

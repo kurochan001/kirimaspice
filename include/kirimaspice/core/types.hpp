@@ -117,6 +117,7 @@ enum class DeviceType {
     HEATED_ELEMENT,    ///< An element of a device with THERMAL, at the temperature of its junction
     HEAT_PATH,         ///< The thermal resistances and the heat capacity of such a device
     OSDI,              ///< An explicitly authorized external device model
+    GROUND_PATH,       ///< What holds the nodes that no element connects to ground
 };
 
 /// Numerical integration method

@@ -16,6 +16,7 @@
 #include "kirimaspice/devices/device.hpp"          // Base class for polymorphism
 #include "kirimaspice/devices/voltage_source.hpp"  // Source scaling/sweep
 #include "kirimaspice/devices/current_source.hpp"  // Source scaling
+#include "kirimaspice/devices/ground_path.hpp"
 #include "kirimaspice/devices/self_heating.hpp"
 #include "kirimaspice/util/quiet_log.hpp"
 #include "kirimaspice/solvers/temperature_utils.hpp"
@@ -59,7 +60,7 @@ DCSolver::DCSolver(const circuit::CircuitGraph& circuit, const SimulationConfig&
     // One branch current variable per device to which CircuitGraph gave a
     // branch id: voltage sources, VCVS, CCVS and voltage-mode B sources, and
     // elements that need their own.
-    num_branches = circuit_.number_branches();
+    num_branches = circuit_.prepare();
 
     // Check circuit size before allocation
     const std::uint32_t total_nodes = num_nodes + extra_nodes;
@@ -138,8 +139,15 @@ void DCSolver::build_mna_system(const DenseVector& node_voltages) {
     // Zero the MNA system
     mna_.zero();
 
+    if (auto* path = circuit_.ground_path()) {
+        path->leave_held([&](NodeId node) {
+            return std::ranges::any_of(held_nodes_, [&](const HeldNode& held) { return held.row + 1 == node; });
+        });
+    }
+
     // Stamp all devices
     stamp_devices(node_voltages);
+    circuit_.tell_floating_nodes(true);
 
     // Nodes held at a voltage (hold_node_voltages, solve_by_warming): a
     // Norton source to ground at the held value
@@ -537,9 +545,21 @@ ConvergenceStatus DCSolver::solve_standard(DenseVector& solution, SolverStats& s
     return ConvergenceStatus::MAX_ITERATIONS;
 }
 
+// Where a current charges a capacitor there is no operating point, and no aid
+// of the convergence finds one
+template<class Solve>
+static ConvergenceStatus unless_current_floats(Solve solve) {
+    try {
+        return solve();
+    } catch (const devices::FloatingCurrentError& e) {
+        spdlog::error("{}", e.what());
+        return ConvergenceStatus::SINGULAR_MATRIX;
+    }
+}
+
 ConvergenceStatus DCSolver::solve(DenseVector& solution, SolverStats& stats) {
     last_solution_.clear();
-    const auto status = solve_operating_point(solution, stats);
+    const auto status = unless_current_floats([&] { return solve_operating_point(solution, stats); });
     if (status == ConvergenceStatus::SUCCESS) last_solution_ = solution;
     return status;
 }
@@ -1616,7 +1636,7 @@ ConvergenceStatus DCSolver::solve_sweep(const DCSweepConfig& config, DCSweepResu
             if (!previous.empty()) previous.resize(swept.solver->mna_.size(), 0.0);
             DenseVector solution;
             SolverStats stats;
-            point.status = swept.solver->solve_sweep_point(previous, solution, stats);
+            point.status = unless_current_floats([&] { return swept.solver->solve_sweep_point(previous, solution, stats); });
             point.iterations = stats.total_iterations;
             point.parameters = swept.parameters;
             result.total_iterations += stats.total_iterations;

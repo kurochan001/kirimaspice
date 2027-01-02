@@ -43,6 +43,12 @@ public:
     ~TLineLossy() override = default;
 
     const std::vector<NodeId>& nodes() const override { return nodes_; }
+    /// As those of a lossless line. A conductance G also connects each port at DC.
+    std::vector<CurrentPath> current_paths(Flow flow) const override {
+        const auto [ap, an, bp, bn] = std::tie(nodes_[0], nodes_[1], nodes_[2], nodes_[3]);
+        if (flow == Flow::STEADY && !(g_per_m_ > 0.0)) return {{ap, bp, {{bn, an}}}};
+        return {{ap, an}, {bp, bn}};
+    }
 
     void stamp_dc_linear(MNASystem& mna,
                          const DenseVector& node_voltages) const override;
