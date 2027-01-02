@@ -175,6 +175,27 @@ inline bool reads_name(std::string_view text, std::string_view name) {
     return false;
 }
 
+/// Call visit(name) for each name that an expression reads the value of: every
+/// name as ExprTk delimits it (a.b is one), except that of a function before
+/// its parenthesis. The letters after a number belong to it, as in 10meg.
+template <typename Visit>
+void for_each_value_name(std::string_view expression, Visit visit) {
+    const auto word = [](char c) { return is_alnum(c) || c == '_'; };
+    for (std::size_t i = 0; i < expression.size();) {
+        if (!word(expression[i])) {
+            ++i;
+            continue;
+        }
+        std::size_t end = i + 1;
+        while (end < expression.size() && (word(expression[end]) || (expression[end] == '.' && end + 1 < expression.size() &&
+                                                                     word(expression[end + 1])))) ++end;
+        const auto next = expression.find_first_not_of(" \t", end);
+        if (!is_digit(expression[i]) && (next == std::string_view::npos || expression[next] != '('))
+            visit(expression.substr(i, end - i));
+        i = end;
+    }
+}
+
 /// A call in an expression: where its name begins, its opening parenthesis
 /// and the closing one, npos without it
 struct FunctionCall {

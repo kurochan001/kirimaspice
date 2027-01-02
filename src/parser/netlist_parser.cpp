@@ -28,6 +28,7 @@
 #include "kirimaspice/parser/given_values.hpp"
 #include "kirimaspice/solvers/element_value.hpp"
 #include "kirimaspice/util/ascii.hpp"
+#include "kirimaspice/util/definition_order.hpp"
 #include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
@@ -80,43 +81,14 @@ struct netlist : pegtl::seq<
 template<typename Rule>
 struct action {};
 
-// The value of a global .PARAM assignment, a number or an expression in
-// braces or not (util::read_parameter_value), with the constants of every
-// expression, the parameters given and the .FUNC functions
-static Real evaluate_param_value(const std::string& value_str, const std::map<std::string, Real>& params,
-                                 const SimulationConfig& config) {
-    // The constants of every expression, the parameters known so far and
-    // the .FUNC functions
-    const util::ThreadLocale plain;  // ExprTk folds names in the locale of the thread
-    exprtk::symbol_table<Real> symbol_table;
-    for (const auto& constant : util::kExpressionConstants) {
-        symbol_table.add_constant(constant.name, constant.value);
-    }
-    for (const auto& [name, value] : params) {
-        // Check ExprTk return value
-        if (!symbol_table.add_constant(name, value)) {
-            spdlog::warn(".PARAM: Failed to add constant '{}' to symbol table", name);
-        }
-    }
-
-    util::ExpressionFunctions functions(config.global_funcs, params, &config.random);
-    functions.add_to(symbol_table);
-
-    auto evaluate = [&](const std::string& expr) -> Real {
-        return functions.evaluate(expr, symbol_table, fmt::format("Failed to parse .PARAM expression '{}'", expr));
-    };
-    return util::read_parameter_value(value_str, evaluate);
-}
-
 // Helper function to process a single line
 // The global .FUNC and .PARAM lines, read before every other line, as
 // ngspice-47 reads them (run 2026-11-21): an element may use a parameter
 // defined after it; of two definitions of a name (in any case) the last is
 // used, also by the elements before it; and a parameter's expression takes
 // the values of the others, whatever their order, so `.param b={a*2}`
-// followed by `.param a=3k` gives b = 6k. The definitions are solved by
-// evaluating those whose names they use are known, until none is left; one
-// that is never solved (an undefined name, a definition by itself) is an
+// followed by `.param a=3k` gives b = 6k (util::solve_definitions).
+// One that is never solved (an undefined name, a definition by itself) is an
 // error at its line. The values set before parsing (initial_params, as a
 // sweep sets them) are kept, and what alterparam gave stands after all
 // lines and above those values. .PARAM lines in a .SUBCKT are its own
@@ -211,50 +183,45 @@ static void read_global_definitions(const std::string& content, ParseState& stat
         util::to_upper_inplace(key);
         fixed.insert(key);
     }
-    std::vector<std::size_t> pending;
+    std::set<std::size_t> pending;
     for (const auto& [key, index] : last) {
-        if (!fixed.count(key)) {
-            pending.push_back(index);
-        }
+        if (!fixed.count(key)) pending.insert(index);
     }
-    std::sort(pending.begin(), pending.end());
 
+    // The values by name, and what the expressions of the definitions see
     std::map<std::string, Real> known = state.config->global_params;
-    std::map<std::size_t, std::string> errors;
-    bool progress = true;
-    while (!pending.empty() && progress) {
-        progress = false;
-        std::vector<std::size_t> still;
-        for (const std::size_t index : pending) {
-            const Definition& d = definitions[index];
-            try {
-                known[d.name] = evaluate_param_value(d.value, known, *state.config);
-                if (state.config->random.normal) {
-                    const util::ExpressionFunctions functions(state.config->global_funcs, known,
-                                                              &state.config->random);
-                    if (const auto definition = functions.redrawn_definition(d.value)) {
-                        state.config->random.redrawn[util::to_upper_copy(d.name)] = *definition;
-                    }
-                }
-                progress = true;
-            } catch (const std::exception& e) {
-                errors[index] = e.what();
-                still.push_back(index);
-            }
+    util::KnownParameters names(state.config->global_funcs, state.config->random);
+    const auto add = [&](const std::string& name, Real value) {
+        if (!names.add(name, value)) spdlog::warn(".PARAM: Failed to add constant '{}' to symbol table", name);
+    };
+    for (const auto& [name, value] : known) add(name, value);
+    const auto evaluate = [&](const std::string& expression) {
+        return names.evaluate(expression, fmt::format("Failed to parse .PARAM expression '{}'", expression));
+    };
+    std::vector<util::NamedExpression> unsolved;
+    for (const std::size_t index : pending) unsolved.push_back({definitions[index].name, definitions[index].value});
+    const auto errors = util::solve_definitions(unsolved, [&](std::size_t k) {
+        const auto& [name, text] = unsolved[k];
+        const Real value = util::read_parameter_value(text, evaluate);
+        known[name] = value;
+        add(name, value);
+        if (const auto definition = names.functions().redrawn_definition(text)) {
+            const auto key = util::to_upper_copy(name);
+            state.config->random.redrawn[key] = names.functions().redrawn()[key] = *definition;
         }
-        pending = std::move(still);
-    }
-    if (!pending.empty()) {
+    });
+    if (!errors.empty()) {
         // The one at fault, not one that waits for another of them
-        const auto waits = [&](std::size_t index) {
-            return std::ranges::any_of(pending, [&](std::size_t other) {
-                return other != index && util::reads_name(definitions[index].value, definitions[other].name);
+        const auto waits = [&](const auto& failed) {
+            return std::ranges::any_of(errors, [&](const auto& other) {
+                return other.first != failed.first &&
+                       util::reads_name(unsolved[failed.first].text, unsolved[other.first].name);
             });
         };
-        const auto at_fault = std::ranges::find_if_not(pending, waits);
-        const std::size_t index = at_fault == pending.end() ? pending.front() : *at_fault;
-        const Definition& d = definitions[index];
-        throw ParseError(fmt::format("Error evaluating .PARAM {} = {}: {}", d.name, d.value, errors[index]), d.line);
+        const auto at_fault = std::ranges::find_if_not(errors, waits);
+        const auto& [k, message] = at_fault == errors.end() ? *errors.begin() : *at_fault;
+        throw ParseError(fmt::format("Error evaluating .PARAM {} = {}: {}", unsolved[k].name, unsolved[k].text, message),
+                         definitions[*std::next(pending.begin(), static_cast<std::ptrdiff_t>(k))].line);
     }
     for (const auto& [name, value] : known) {
         state.config->global_params[name] = value;

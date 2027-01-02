@@ -7,11 +7,10 @@
 #include "kirimaspice/core/constants.hpp"
 #include "kirimaspice/util/ascii.hpp"
 #include "kirimaspice/util/ascii_regex.hpp"
-#include "kirimaspice/util/expression_constants.hpp"
+#include "kirimaspice/util/definition_order.hpp"
 #include "kirimaspice/util/expression_functions.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/string_utils.hpp"
-#include "kirimaspice/util/thread_locale.hpp"
 #include "kirimaspice/util/units.hpp"
 #include <algorithm>
 #include <optional>
@@ -22,7 +21,6 @@
 #include <sstream>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
-#include <exprtk.hpp>
 
 namespace kirimaspice::circuit {
 
@@ -291,20 +289,10 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
 
     // The same constants and .FUNC functions as at the top level, added
     // first as there; the functions' bodies see this instance's parameters
-    util::ExpressionFunctions netlist_functions(functions, {}, &random);
+    util::KnownParameters known(functions, random);
+    auto& netlist_functions = known.functions();
     auto evaluate = [&](const std::string& expression) -> Real {
-        const util::ThreadLocale plain;  // ExprTk folds names in the locale of the thread
-        netlist_functions.set_parameters(scope);
-        exprtk::symbol_table<Real> symbol_table;
-        for (const auto& constant : util::kExpressionConstants) {
-            symbol_table.add_constant(constant.name, constant.value);
-        }
-        netlist_functions.add_to(symbol_table);
-        for (const auto& [param_name, value] : scope) {
-            symbol_table.add_constant(param_name, value);
-        }
-
-        return netlist_functions.evaluate(expression, symbol_table, fmt::format(
+        return known.evaluate(expression, fmt::format(
             "Failed to parse parameter expression '{{{}}}' in subcircuit '{}'", expression, name));
     };
 
@@ -410,40 +398,35 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
         scope.erase(entry.name);
         hide_global(entry.name);
     }
-    while (!pending.empty()) {
-        std::vector<Pending> waiting;
-        std::string error;
-        std::size_t error_line = definition_line;
-        for (auto& entry : pending) {
-            auto value = entry.before;
-            std::optional<std::string> redrawn;
-            std::size_t line = definition_line;
-            try {
-                for (const auto& step : entry.steps) {
-                    line = step.line;
-                    const std::string text = util::substitute_parameter_names(step.text, [&](const std::string& word) {
-                        return util::equals_icase(word, entry.name) ? value : std::nullopt;
-                    });
-                    // A number or an expression, in braces or not, as on a
-                    // global .PARAM line (util::read_parameter_value)
-                    value = util::read_parameter_value(text, evaluate);
-                    redrawn = netlist_functions.redrawn_definition(text);
-                }
-                scope[entry.name] = *value;
-                if (redrawn) netlist_functions.redrawn()[entry.name] = *redrawn;
-            } catch (const std::exception& e) {
-                if (error.empty()) {
-                    error = fmt::format("Error evaluating .PARAM {} in subcircuit '{}': {}",
-                                        entry.name, name, e.what());
-                    error_line = line;
-                }
-                waiting.push_back(std::move(entry));
-            }
+    for (const auto& [key, value] : scope) known.add(key, value);
+    std::vector<util::NamedExpression> unsolved;
+    for (const auto& entry : pending) {
+        unsolved.push_back({entry.name, {}});
+        for (const auto& step : entry.steps) unsolved.back().text += step.text + "\n";
+    }
+    std::vector<std::size_t> tried_line(pending.size(), definition_line);
+    const auto errors = util::solve_definitions(unsolved, [&](std::size_t k) {
+        const auto& entry = pending[k];
+        auto value = entry.before;
+        std::optional<std::string> redrawn;
+        for (const auto& step : entry.steps) {
+            tried_line[k] = step.line;
+            const std::string text = util::substitute_parameter_names(step.text, [&](const std::string& word) {
+                return util::equals_icase(word, entry.name) ? value : std::nullopt;
+            });
+            // A number or an expression, in braces or not, as on a
+            // global .PARAM line (util::read_parameter_value)
+            value = util::read_parameter_value(text, evaluate);
+            redrawn = netlist_functions.redrawn_definition(text);
         }
-        if (waiting.size() == pending.size()) {
-            throw LineError(error, error_line);
-        }
-        pending = std::move(waiting);
+        scope[entry.name] = *value;
+        known.add(entry.name, *value);
+        if (redrawn) netlist_functions.redrawn()[entry.name] = *redrawn;
+    });
+    if (!errors.empty()) {
+        const auto& [k, message] = *errors.begin();
+        throw LineError(fmt::format("Error evaluating .PARAM {} in subcircuit '{}': {}", pending[k].name, name, message),
+                        tried_line[k]);
     }
 
     std::vector<SubstitutedLine> substituted_lines;

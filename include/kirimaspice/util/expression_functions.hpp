@@ -4,6 +4,7 @@
 #pragma once
 
 #include "kirimaspice/core/types.hpp"
+#include "kirimaspice/util/expression_constants.hpp"
 #include "kirimaspice/util/expression_names.hpp"
 #include "kirimaspice/util/expression_operators.hpp"
 #include "kirimaspice/util/spice_functions.hpp"
@@ -97,7 +98,7 @@ class ExpressionFunction;
 /// function of ExprTk and no parameter has.
 struct ExpressionFunctionScope {
     std::vector<std::pair<std::string, std::unique_ptr<ExpressionFunction>>> functions;
-    std::map<std::string, Real> parameters;
+    std::map<std::string, Real, LessIcase> parameters;
     std::uint64_t version = 0;  ///< of the parameters: raised when they change
     RandomNumbers random;
     std::map<std::string, std::unique_ptr<RandomFunction>> random_functions;  ///< By their names in ExprTk
@@ -252,15 +253,18 @@ private:
         }
         table.add_constants();
         table.add_constant("e", 2.718281828459045);
-        for (const auto& [name, value] : scope_.parameters) {
-            if (!table.symbol_exists(name)) {
-                table.add_constant(name, value);
+        const std::string text = scope_.prepare(body_);
+        // Only the parameters that the body reads: a netlist may have thousands
+        for_each_value_name(text, [&](std::string_view word) {
+            const auto parameter = scope_.parameters.find(word);
+            if (parameter != scope_.parameters.end() && !table.symbol_exists(parameter->first)) {
+                table.add_constant(parameter->first, parameter->second);
             }
-        }
+        });
         scope_.add_to(table);
         expression.register_symbol_table(table);
         exprtk::parser<Real> parser;
-        if (!parser.compile(scope_.prepare(body_), expression)) {
+        if (!parser.compile(text, expression)) {
             throw std::runtime_error(fmt::format("Failed to compile .FUNC expression: {}: {}", body_,
                                                  ExpressionFunctionScope::as_written(parser.error())));
         }
@@ -314,11 +318,11 @@ class ExpressionFunctions {
 public:
     ExpressionFunctions() : scope_(std::make_shared<ExpressionFunctionScope>()) {}
     explicit ExpressionFunctions(const std::map<std::string, std::string>& definitions,
-                                 std::map<std::string, Real> parameters = {},
+                                 const std::map<std::string, Real>& parameters = {},
                                  const RandomNumbers* random = nullptr,
                                  SpiceFunctions::Use use = SpiceFunctions::Use::BRACES)
         : ExpressionFunctions() {
-        scope_->parameters = std::move(parameters);
+        for (const auto& parameter : parameters) scope_->parameters.insert(scope_->parameters.end(), parameter);
         scope_->spice_functions = SpiceFunctions(use);
         for (const auto& [name, data] : definitions) {
             try {
@@ -385,19 +389,18 @@ public:
         return substitute_names(expression, [&](const std::string& name) -> std::optional<std::string> {
             const auto redrawn = scope_->random.redrawn.find(to_upper_copy(name));
             if (redrawn != scope_->random.redrawn.end()) return "(" + redrawn->second + ")";
-            for (const auto& [parameter, value] : scope_->parameters) {
-                if (equals_icase(parameter, name)) return fmt::format("({:.17g})", value);
-            }
-            return std::nullopt;
+            const auto parameter = scope_->parameters.find(name);
+            return parameter == scope_->parameters.end() ? std::nullopt
+                                                         : std::optional(fmt::format("({:.17g})", parameter->second));
         });
     }
 
     /// The names that are evaluated anew at each use from now on
     std::map<std::string, std::string>& redrawn() { return scope_->random.redrawn; }
 
-    /// The parameters that the bodies see from now on
-    void set_parameters(std::map<std::string, Real> parameters) {
-        scope_->parameters = std::move(parameters);
+    /// The bodies see this parameter from now on
+    void set_parameter(const std::string& name, Real value) {
+        scope_->parameters.insert_or_assign(name, value);
         ++scope_->version;
     }
 
@@ -435,6 +438,38 @@ public:
 private:
     // Held where it does not move, as each function refers to it
     std::shared_ptr<ExpressionFunctionScope> scope_;
+};
+
+/// What an expression in braces sees while the parameters are being solved:
+/// the constants, the .FUNC functions and the parameters known so far. They
+/// stay in one table, so that a parameter costs the same however many there are.
+class KnownParameters {
+public:
+    KnownParameters(const std::map<std::string, std::string>& functions, const RandomNumbers& random)
+        : functions_(functions, {}, &random) {
+        const ThreadLocale plain;  // ExprTk folds names in the locale of the thread
+        for (const auto& constant : kExpressionConstants) table_.add_constant(constant.name, constant.value);
+        functions_.add_to(table_);
+    }
+
+    /// Add a parameter that is not known yet. False for a name that ExprTk
+    /// cannot take, or has already: the expressions do not see that one.
+    bool add(const std::string& name, Real value) {
+        const ThreadLocale plain;
+        functions_.set_parameter(name, value);
+        return table_.add_constant(name, value);
+    }
+
+    /// ExpressionFunctions::evaluate with what is known
+    Real evaluate(const std::string& expression, const std::string& what) {
+        return functions_.evaluate(expression, table_, what);
+    }
+
+    ExpressionFunctions& functions() { return functions_; }
+
+private:
+    ExpressionFunctions functions_;
+    exprtk::symbol_table<Real> table_;
 };
 
 }  // namespace kirimaspice::util
