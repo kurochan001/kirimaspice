@@ -103,6 +103,13 @@ static devices::HeatPathCard read_heat_path(const ModelDefinition& model, const 
     return card;
 }
 
+// Whether the W and L of the element line give the area and the perimeter of a
+// diode: LEVEL=3, whose junction is otherwise that of level 1
+static bool is_diode_of_size(const ModelDefinition& model) {
+    const auto level = model.params.find("level");
+    return level != model.params.end() && level->second == 3.0;
+}
+
 // The parameters of a diode's card. Every name that the diode does not use is
 // named in a warning. heated: with THERMAL on the element line
 static devices::DiodeParams read_diode_card(const ModelDefinition& model, const std::string& name, bool heated,
@@ -115,7 +122,8 @@ static devices::DiodeParams read_diode_card(const ModelDefinition& model, const 
         const auto parameter = P::named(key);
         if (parameter) {
             card.*parameter = parameter == &P::tnom ? core::celsius_to_kelvin(value) : value;
-        } else if ((key != "level" || value != 1.0) && !(heated && (key == "rth0" || key == "cth0"))) {
+        } else if ((key != "level" || (value != 1.0 && value != 3.0)) && !(key == "xw" && is_diode_of_size(model)) &&
+                   !(heated && (key == "rth0" || key == "cth0"))) {
             unused.push_back(key);
         }
     }
@@ -202,6 +210,7 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
     // D<name> <anode> <cathode> [<model> [<area>]] [IS=<v>] [N=<v>] [AREA=<v>] [PJ=<v>]
     // D<name> <anode> <cathode> [<tj>] <model> [<area>] THERMAL [AREA=<v>] [PJ=<v>]
     // The defaults of a line without a model are those of an empty card.
+    // With a card of LEVEL=3, W=<v> and L=<v> in place of AREA and PJ.
     if (tokens.size() < 3) {
         throw ParseError("Invalid diode syntax: D<name> <anode> <cathode> [model | parameters]", state.line_number);
     }
@@ -214,6 +223,9 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
     const std::size_t model_index = diode_model_index(tokens, *state.config);
     const bool heated = heats_itself(tokens, model_index);
     devices::HeatPathCard heat_path;
+    bool by_size = false;
+    Real xw = 0.0;
+    std::optional<Real> width, length;
     if (tokens.size() > model_index && tokens[model_index].find('=') == std::string::npos) {
         std::string name = tokens[model_index];
         std::transform(name.begin(), name.end(), name.begin(), util::to_upper);
@@ -228,6 +240,10 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
         }
         card = read_diode_card(*model, name, heated, state);
         if (heated) heat_path = read_heat_path(*model, dev_name, "rth0", "cth0", 0.0, state);
+        by_size = is_diode_of_size(*model);
+        if (const auto wider = model->params.find("xw"); by_size && wider != model->params.end()) {
+            xw = wider->second * state.config->size_scale;  // in the unit of the line, as in ngspice-47
+        }
         param_start = model_index + 1;
     }
 
@@ -251,6 +267,8 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
                     throw ParseError(fmt::format("{}: PJ must not be negative", dev_name), state.line_number);
                 }
                 card.pj = value;
+            } else if (by_size && (key == "w" || key == "l")) {
+                (key == "w" ? width : length) = value * state.config->size_scale;
             } else {
                 warn_unused_token(state, dev_name, tokens[i]);
             }
@@ -260,6 +278,16 @@ void parse_diode_device(const std::vector<std::string>& tokens, const std::strin
         } else if (!(heated && param == "thermal")) {
             warn_unused_token(state, dev_name, tokens[i]);
         }
+    }
+    if (width && length) {
+        const Real w = *width + xw, l = *length + xw;
+        if (!(w > 0.0 && l > 0.0)) {
+            throw ParseError(fmt::format("{}: W and L with XW of the card must be positive", dev_name), state.line_number);
+        }
+        card.area = w * l;
+        card.pj = 2.0 * (w + l);
+    } else if (width || length) {
+        warn_unused_token(state, dev_name, width ? "W without L" : "L without W");
     }
 
     // RS, as in SPICE: the junction sits between an internal node and the

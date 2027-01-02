@@ -398,6 +398,12 @@ TEST(ModelLibraries, TheOptionScale) {
     EXPECT_EQ(error_of(line + ".options scale=-1"), "5: .OPTIONS SCALE must be positive");
 }
 
+TEST(ModelLibraries, ScaleOfADiodeOfSize) {
+    const std::string line = "\nD1 a 0 dx w=2 l=3";
+    EXPECT_NEAR(current(".options scale=1e-6\n.model dx d level=3 is=1e3 n=2 rs=1e-9 jsw=1e-3 xw=0.5" + line), 3.32536e-3, 1e-8);
+    EXPECT_NEAR(current(".options scale=0.5\n.model dx d level=3 is=1e-9 n=2 rs=100 xw=1" + line), 7.20094e-3, 1e-8);
+}
+
 // Rule 7: cards
 
 TEST(ModelLibraries, ResistorCard) {
@@ -433,4 +439,23 @@ TEST(ModelLibraries, AResistorByAnExpressionMayNameACard) {
     // An expression of numbers is the value as on any line
     EXPECT_NEAR(resistance(".model rm r rsh=100 tc1=0\n.param q=2k\nR1 a 0 rm l=1u w=2u r='q*2'"), 4000.0, 1e-9);
     EXPECT_EQ(test::Commands("echo", "t\nR1 b 0 other " + value + rest).messages, "Line 2: R1: 'other' is not used\n");
+}
+
+TEST(ModelLibraries, DiodeOfLevel3) {
+    const auto of = [](const std::string& card, const std::string& line) {
+        return current(".model dx d is=1e-9 n=2 rs=100 " + card + "\nD1 a 0 dx " + line);
+    };
+    EXPECT_NEAR(of("level=3", "w=2 l=3"), 1.44019e-2, 1e-7);
+    EXPECT_NEAR(of("level=3 jsw=1e-9 xw=0.5", "w=2 l=3"), 2.42588e-2, 1e-7);
+    EXPECT_DOUBLE_EQ(of("level=3 jsw=1e-9 xw=0.5", "w=2 l=3 area=9 pj=50"), of("jsw=1e-9", "area=8.75 pj=12"));
+    // Without W and L the diode of level 1. M counts once; ngspice-47 applies it twice to W and L.
+    EXPECT_DOUBLE_EQ(of("level=3 jsw=1e-9", "area=2 pj=3"), of("level=1 jsw=1e-9", "area=2 pj=3"));
+    EXPECT_NEAR(of("level=3", "w=2 l=3 m=2"), 2.0 * of("level=3", "w=2 l=3"), 1e-9);
+    const auto messages = [](const std::string& card, const std::string& line) {
+        return test::Commands("echo", "t\nV1 a 0 1\n.model dx d " + card + "\nD1 a 0 dx " + line + "\n").messages;
+    };
+    EXPECT_EQ(messages("level=3 xw=0.1 rs=1", "w=2 l=3"), "");
+    EXPECT_EQ(messages("level=3 rs=1 xom=1 lm=1", "w=2 l=3"), "Diode model DX: lm is not used\nDiode model DX: xom is not used\n");
+    EXPECT_EQ(messages("level=3 rs=1", "w=2"), "Line 4: D1: 'W without L' is not used\n");
+    EXPECT_EQ(error_of(".model dx d level=3 xw=-3\nD1 a 0 dx w=2 l=3").substr(0, 39), "4: Error parsing device 'D1': D1: W and");
 }

@@ -69,10 +69,10 @@ document on 2027-01-02.
 
 - `SCALE=s` multiplies `W`, `L`, `PD` and `PS` of an `M` line by s and its `AD`
   and `AS` by s²; `L` and `W` of an `R` or `C` line by s; `W` and `L` of a diode
-  of `LEVEL=3` by s.
+  of `LEVEL=3`, and `XW` of its card, by s.
 - Not scaled, as in ngspice: default sizes (`DEFW`, and `W` and `L` that the
-  line omits), `NRD`, `NRS`, `SA`, `SB`, `SD`, `SC`, `AREA`, `PJ`, and all sizes
-  on model cards.
+  line omits), `NRD`, `NRS`, `SA`, `SB`, `SD`, `SC`, `AREA`, `PJ`, and all other
+  sizes on model cards.
 - s must be positive. Of two options the last is used, as with every option
   here, and a warning names it; ngspice uses the first `SCALE`.
 - **Before:** a warning, and the values unscaled.
