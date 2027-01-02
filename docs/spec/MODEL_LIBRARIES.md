@@ -54,6 +54,8 @@ document on 2027-01-02.
   and in the definitions inside it, and hides an outer one. Models and
   parameters of the outer body are visible; its nodes are not.
 - A definition inside an `.IF` of a body is an error.
+- A `.MODEL` of an unknown type in a body, as of a compact model that is not
+  loaded, is an error only for an instance of that subcircuit.
 
 ## 5. Spelling of values
 

@@ -420,6 +420,14 @@ TEST(ModelLibraries, ResistorCard) {
               "Resistor model RM: tref is not used\n");
 }
 
+// The type of a compact model that is not loaded
+TEST(ModelLibraries, ACardOfAnUnknownTypeInABody) {
+    const std::string body = "R9 a 0 1k\n.subckt s p\n.model mx some_cmc\nR1 p 0 1k\n.ends\n";
+    EXPECT_NEAR(resistance(body), 1000.0, 1e-9);
+    EXPECT_EQ(error_of(body + "X1 a s").substr(0, 38), "5: Unknown .MODEL device type: SOME_CM");
+    EXPECT_EQ(error_of("R9 a 0 1k\n.model mx some_cmc").substr(0, 38), "4: Unknown .MODEL device type: SOME_CM");
+}
+
 // Rule 3, on the lines of elements and .MODEL cards
 TEST(ModelLibraries, ExpressionsOfParametersWithoutBraces) {
     const auto of = [](const std::string& line, const std::string& card = "rsh=100") {

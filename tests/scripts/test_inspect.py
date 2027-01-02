@@ -482,6 +482,10 @@ Rt t2 0 1
             self.assertEqual(found[name]["model"]["location"]["column"], column)
             self.assertEqual(found[name]["value"]["text"], value)
 
+    def test_a_card_of_an_unknown_type_in_a_body(self):
+        document = self.inspect("t\nV1 a 0 1\nR1 a 0 1k\n.subckt s p\n.model mx some_cmc\n.model rx r rsh=1\nR1 p 0 rx l=1 w=1\n.ends\n.op\n.end\n")
+        self.assertEqual([m["name"] for m in document["circuits"][1]["models"]], ["rx"])
+
     def test_a_definition_inside_a_subcircuit(self):
         """It is named with the outer one, and its elements may name the models of that one"""
         self.write("inside.cir", "inside\n.subckt s p k=1\n.model dx d is=1e-9\n.model mx NMOS(LEVEL=1 VTO={k})\n"

@@ -96,7 +96,11 @@ bool keep_card_for_instances(const std::vector<std::string>& tokens, const std::
     const std::string name = util::to_upper_copy(tokens[1]);
     const bool in_block = state.open_blocks > 0;
     // Behind a card in a block only the instance knows whether it is the first of its name
-    if (!in_block && !state.cards_in_blocks.contains(name) && line.find('{') == std::string::npos) return false;
+    // One of an unknown type, as for a compact model that is not loaded, is an error for an instance only
+    if (!in_block && !state.cards_in_blocks.contains(name) && line.find('{') == std::string::npos &&
+        known_card_type(tokens)) {
+        return false;
+    }
     if (!warn_if_model_defined(tokens[1], state)) {
         if (in_block) {
             state.cards_in_blocks.insert(name);
@@ -129,8 +133,8 @@ static bool is_told_to_the_reader(DeviceType type, const std::string& key, const
     }
 }
 
-// The type of a .MODEL card, by the word behind its name
-DeviceType model_card_type(const std::vector<std::string>& tokens, std::size_t line_number) {
+// The type of a .MODEL card, by the word behind its name; nothing for an unknown one
+std::optional<DeviceType> known_card_type(const std::vector<std::string>& tokens) {
     // Extract device type (may have parameters attached like "NPN(IS=1e-14")
     std::string device_type_str = tokens[2];
     size_t paren_pos = device_type_str.find('(');
@@ -191,10 +195,15 @@ DeviceType model_card_type(const std::vector<std::string>& tokens, std::size_t l
     } else if (device_type_str == "PJF") {
         device_type = DeviceType::JFET_P;
     } else {
-        throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected R, C, L, NPN, PNP, D, NMOS, PMOS, VDMOS, NMF, PMF, NJF, PJF, SW, CSW, LTRA, DAC_BRIDGE, ADC_BRIDGE)",
-                                    device_type_str), line_number);
+        return std::nullopt;
     }
     return device_type;
+}
+
+static DeviceType model_card_type(const std::vector<std::string>& tokens, std::size_t line_number) {
+    if (const auto type = known_card_type(tokens)) return *type;
+    throw ParseError(fmt::format("Unknown .MODEL device type: {} (expected R, C, L, NPN, PNP, D, NMOS, PMOS, VDMOS, NMF, PMF, NJF, PJF, SW, CSW, LTRA, DAC_BRIDGE, ADC_BRIDGE)",
+                                 util::to_upper_copy(tokens[2].substr(0, tokens[2].find('(')))), line_number);
 }
 
 void parse_model_directive(const std::vector<std::string>& tokens, ParseState& state) {

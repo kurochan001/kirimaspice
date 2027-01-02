@@ -394,9 +394,11 @@ private:
                 for (const std::size_t k : body == &definition ? taken : lines_by_default(*body)) {
                     const auto tokens = util::split_netlist_line(body->internal_netlist_lines[k]);
                     if (tokens.size() < 3 || !util::equals_icase(tokens[0], ".MODEL")) continue;
+                    const auto type = known_card_type(tokens);
+                    if (!type) continue;  // in a body without an instance
                     ModelDefinition card;
                     card.name = tokens[1];
-                    card.device_type = model_card_type(tokens, body->internal_line_numbers[k]);
+                    card.device_type = *type;
                     card.of_subcircuit = true;
                     if (known.insert(util::to_upper_copy(tokens[1])).second) own.models.insert_or_assign(tokens[1], std::move(card));
                 }
