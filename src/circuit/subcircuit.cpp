@@ -15,6 +15,7 @@
 #include "kirimaspice/util/units.hpp"
 #include <algorithm>
 #include <optional>
+#include <ranges>
 #include <charconv>
 #include <numeric>
 #include <stdexcept>
@@ -63,6 +64,26 @@ InstanceLineParts split_instance_line(const std::vector<std::string>& tokens) {
 //==============================================================================
 // SubcircuitRegistry Implementation
 //==============================================================================
+
+bool SubcircuitRegistry::reads_parameter(const std::string& subcircuit, const std::string& param_name) const {
+    std::set<std::string> seen;
+    std::vector<const SubcircuitDefinition*> open{&get_subcircuit(subcircuit)};
+    while (!open.empty()) {
+        const SubcircuitDefinition& definition = *open.back();
+        open.pop_back();
+        if (definition.uses_parameter(param_name)) return true;
+        for (const auto& line : definition.internal_netlist_lines) {
+            const auto first = line.find_first_not_of(" \t");
+            if (first == std::string::npos || util::to_upper(line[first]) != 'X') continue;
+            const std::string type = util::to_upper_copy(split_instance_line(util::split_netlist_line(line)).type);
+            if (!has_subcircuit(type) || !seen.insert(type).second) continue;
+            // What the inner one has of its own it does not read from here
+            const auto& inner = get_subcircuit(type);
+            if (!inner.defines_parameter(param_name)) open.push_back(&inner);
+        }
+    }
+    return false;
+}
 
 void SubcircuitRegistry::register_subcircuit(const SubcircuitDefinition& def) {
     // Convert name to upper case for case-insensitive lookup
@@ -317,9 +338,10 @@ class InstanceParameters {
 public:
     InstanceParameters(const SubcircuitDefinition& definition, std::map<std::string, Real> instance_params,
                        const std::map<std::string, Real>& global_params,
-                       const std::map<std::string, std::string>& functions, const RandomNumbers& random)
+                       const std::map<std::string, std::string>& functions, const RandomNumbers& random,
+                       const InstanceScope* around)
         : definition_(definition), instance_params_(std::move(instance_params)), global_params_(global_params),
-          functions_(functions), repeated_(random), random_(repeated_.numbers()) {}
+          functions_(functions), around_(around), repeated_(random), random_(repeated_.numbers()) {}
 
     /// Solve the parameters with the .PARAM lines `lines` of the body. What
     /// cannot be solved is an error when a line needs it, or in the end
@@ -337,6 +359,15 @@ public:
 
     const std::map<std::string, Real>& scope() const { return scope_; }
 
+    /// Those of `scope` that the instance itself has
+    std::map<std::string, Real> own() const {
+        std::map<std::string, Real> out;
+        for (const auto& name : own_) {
+            if (const auto it = scope_.find(name); it != scope_.end()) out.insert(*it);
+        }
+        return out;
+    }
+
 private:
     /// A definition of a name, with its line
     struct Definition {
@@ -352,9 +383,11 @@ private:
     std::map<std::string, Real> instance_params_;
     const std::map<std::string, Real>& global_params_;
     const std::map<std::string, std::string>& functions_;
+    const InstanceScope* around_;
     RepeatedNumbers repeated_;
     RandomNumbers random_;  ///< the source, by way of `repeated_`
     std::map<std::string, Real> scope_;
+    std::set<std::string> own_;
     std::unique_ptr<util::KnownParameters> known_;
     std::optional<LineError> error_;
 };
@@ -389,6 +422,7 @@ InstanceParameters::definitions(const std::set<std::size_t>& lines) const {
 
 void InstanceParameters::solve(const std::set<std::size_t>& lines) {
     scope_.clear();
+    own_.clear();
     error_.reset();
     // The same constants and .FUNC functions as at the top level, added
     // first as there; the functions' bodies see this instance's parameters
@@ -400,22 +434,30 @@ void InstanceParameters::solve(const std::set<std::size_t>& lines) {
         std::erase_if(given, [&key = key](const auto& entry) { return util::equals_icase(entry.first, key); });
     }
 
-    // A parameter of the instance hides the global one of its name, with the
-    // definition from which that one draws its random numbers
+    // A parameter of the instance, or of one around it, hides the global one
+    // of its name, with the definition from which that one draws its random
+    // numbers
     const auto hide_global = [&](const std::string& key) { netlist_functions.redrawn().erase(key); };
     for (const auto& [key, value] : global_params_) {
         scope_[upper(key)] = value;
     }
-    for (const auto& [key, value] : definition_.default_params) {
-        if (!definition_.default_expressions.contains(key)) {
-            scope_[upper(key)] = value;
-            hide_global(upper(key));
+    std::vector<const InstanceScope*> scopes;
+    for (auto scope = around_; scope != nullptr; scope = scope->around.get()) scopes.push_back(scope);
+    for (const auto* scope : std::views::reverse(scopes)) {
+        for (const auto& [key, value] : scope->parameters) {
+            scope_[key] = value;
+            hide_global(key);
         }
     }
-    for (const auto& [key, value] : given) {
-        scope_[upper(key)] = value;
-        hide_global(upper(key));
+    const auto set_own = [&](const std::string& key, Real value) {
+        scope_[key] = value;
+        own_.insert(key);
+        hide_global(key);
+    };
+    for (const auto& [key, value] : definition_.default_params) {
+        if (!definition_.default_expressions.contains(key)) set_own(upper(key), value);
     }
+    for (const auto& [key, value] : given) set_own(upper(key), value);
 
     // What is left to evaluate of each name: its last definition, after those
     // it is written in terms of. The X line's value stands for every
@@ -457,6 +499,7 @@ void InstanceParameters::solve(const std::set<std::size_t>& lines) {
     // uses it waits for it and does not take a global value of that name
     for (const auto& entry : pending) {
         scope_.erase(entry.name);
+        own_.insert(entry.name);
         hide_global(entry.name);
     }
     for (const auto& [key, value] : scope_) known_->add(key, value);
@@ -543,7 +586,7 @@ std::vector<std::size_t> decide_lines(const SubcircuitDefinition& definition, In
 std::vector<std::size_t> SubcircuitDefinition::lines_by_default(
     const std::map<std::string, Real>& global_params, const std::map<std::string, std::string>& functions) const {
     try {
-        InstanceParameters parameters(*this, {}, global_params, functions, {});
+        InstanceParameters parameters(*this, {}, global_params, functions, {}, nullptr);
         return decide_lines(*this, parameters);
     } catch (const std::runtime_error&) {
         // The values come from the instances
@@ -557,11 +600,13 @@ std::vector<SubstitutedLine> SubcircuitDefinition::substitute_parameters(
     const std::map<std::string, Real>& instance_params,
     const std::map<std::string, Real>& global_params,
     const std::map<std::string, std::string>& functions,
-    const RandomNumbers& random) const {
+    const RandomNumbers& random, InstanceScope* instance_scope) const {
 
-    InstanceParameters parameters(*this, instance_params, global_params, functions, random);
+    InstanceParameters parameters(*this, instance_params, global_params, functions, random,
+                                  instance_scope != nullptr ? instance_scope->around.get() : nullptr);
     const auto evaluate = [&](const std::string& expression) { return parameters.evaluate(expression); };
     const auto lines = decide_lines(*this, parameters);
+    if (instance_scope != nullptr) instance_scope->parameters = parameters.own();
     const auto& scope = parameters.scope();
 
     std::vector<SubstitutedLine> substituted_lines;

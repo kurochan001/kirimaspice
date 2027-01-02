@@ -41,6 +41,8 @@ document on 2027-01-02.
   contains the `X` line, then outwards, and last among the global parameters,
   as in ngspice. **Before:** the global parameters only, so that a parameter of
   the caller was an error, or gave the global value of its name.
+- The names in a value of an `X` line are those around the line. ngspice takes
+  first the parameters of the subcircuit that the line calls.
 - `.PARAMS` is another spelling of `.PARAM`.
 
 ## 4. Definitions inside a subcircuit

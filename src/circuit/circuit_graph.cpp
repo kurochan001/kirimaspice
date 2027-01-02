@@ -607,9 +607,12 @@ void CircuitGraph::expand_subcircuit_instance(const std::string& instance_name) 
 
     // Perform parameter substitution
     // Merges instance parameters with default parameters and evaluates {expression} patterns
+    const auto scope = std::make_shared<InstanceScope>();
+    scope->around = instance.around;
     std::vector<SubstitutedLine> expanded_lines = definition.substitute_parameters(
         instance.instance_params, subcircuit_line_reader_->global_params(),
-        subcircuit_line_reader_->global_functions(), subcircuit_line_reader_->random_numbers());
+        subcircuit_line_reader_->global_functions(), subcircuit_line_reader_->random_numbers(), scope.get());
+    const std::size_t instances_before = instances.size();
 
     // The circuit's node for a node of the body: a pin's external node, a
     // global node, ground, or the node of this instance, X1.n1
@@ -638,6 +641,7 @@ void CircuitGraph::expand_subcircuit_instance(const std::string& instance_name) 
         subcircuit_line_reader_->read(*this, line, definition.name, instance_name, map_node,
                                       line_number, parameters, instance.copies);
     }
+    subcircuits_->set_scope(instances_before, scope);
 
     spdlog::info("Subcircuit instance '{}' expanded successfully ({} internal devices)",
                  instance_name, definition.internal_netlist_lines.size());

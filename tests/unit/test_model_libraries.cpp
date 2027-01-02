@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <random>
 #include <string>
 
@@ -150,4 +151,74 @@ TEST(ModelLibraries, BlocksAroundAndInsideOfADefinition) {
     EXPECT_EQ(error_of(".subckt s p\n.if (1)\nR1 p 0 1k\n.ends\n.endif\nR1 a 0 1"), "6: an .IF of the .SUBCKT has no .ENDIF before .ENDS");
     EXPECT_EQ(error_of(".subckt s p\n.if (1)\n.else\n.else\n.endif\n.ends\nR1 a 0 1"), "6: Multiple .ELSE in same conditional block");
     EXPECT_EQ(error_of(".subckt s p\n.else\n.ends\nR1 a 0 1"), "4: .ELSE without matching .IF");
+}
+
+// Rule 3: the parameters of subcircuits
+
+TEST(ModelLibraries, ValuesOfSubcircuitsAreExpressionsWithoutBraces) {
+    const auto with_default = [](const std::string& text, const std::string& values = "") {
+        return resistance(".subckt s p w=2 r=" + text + "\nR1 p 0 {r}\n.ends\nX1 a s " + values);
+    };
+    EXPECT_NEAR(with_default("w*1k"), 2000.0, 1e-9);
+    EXPECT_NEAR(with_default("w*1k", "w=3"), 3000.0, 1e-9);
+    EXPECT_NEAR(with_default("(w+1)*1k"), 3000.0, 1e-9);
+    EXPECT_NEAR(with_default("max(w,3)*1k"), 3000.0, 1e-9);
+    EXPECT_NEAR(with_default("w>1?2k:1k"), 2000.0, 1e-9);
+    EXPECT_NEAR(with_default("2*1k"), 2000.0, 1e-9);
+    EXPECT_NEAR(with_default("1e+3"), 1000.0, 1e-9);
+    EXPECT_NEAR(with_default("1e+3*w"), 2000.0, 1e-9);
+    EXPECT_NEAR(with_default("-w+4k"), 3998.0, 1e-9);
+    EXPECT_NEAR(with_default("w", "w=4k"), 4000.0, 1e-9);
+    // The values of an X line, at the top level and in a body
+    EXPECT_NEAR(with_default("1", "r=2*1k+1"), 2001.0, 1e-9);
+    EXPECT_NEAR(resistance(".param g=2\n.subckt t p r=1k\nR1 p 0 {r}\n.ends\n.subckt s p w=1\nX2 p t r=w*g*1k\n.ends\nX1 a s w=3"), 6000.0, 1e-9);
+    EXPECT_NEAR(resistance(".subckt t p w=1\nR1 p 0 {w}\n.ends\n.subckt s p w=1\nX2 p t w=w*2\n.ends\nX1 a s w=2k"), 4000.0, 1e-9);
+}
+
+// The names in a value of an X line are those around the line: w is the global
+// one here. ngspice-47 takes that of the subcircuit s, and gives 2000.
+TEST(ModelLibraries, AValueOfAnInstanceSeesWhatIsAroundIt) {
+    EXPECT_NEAR(resistance(".param w=3\n.subckt s p r=1 w=2\nR1 p 0 {r}\n.ends\nX1 a s r=w*1k"), 3000.0, 1e-9);
+}
+
+TEST(ModelLibraries, ADefaultIsEvaluatedWhenTheInstanceGivesNoValue) {
+    const std::string body = ".subckt s p r=nothing\nR1 p 0 {r}\n.ends\n";
+    EXPECT_NEAR(resistance(body + "X1 a s r=2k"), 2000.0, 1e-9);
+    EXPECT_NEAR(resistance(body + "R1 a 0 3k"), 3000.0, 1e-9);
+    EXPECT_EQ(error_of(body + "X1 a s").substr(0, 52), "3: Error evaluating .PARAM R in subcircuit 's': Fail");
+}
+
+// Before, the global value of rr was taken, or none
+TEST(ModelLibraries, ANameIsLookedUpInTheInstancesAround) {
+    const std::string outer = ".param rr=5k\n.subckt s p rr=1k\nX2 p u\n.ends\n.subckt u p\nX3 p t\n.ends\nX1 a s rr=3k\n.subckt t p\n";
+    EXPECT_NEAR(resistance(outer + "R1 p 0 {rr}\n.ends"), 3000.0, 1e-9);
+    EXPECT_NEAR(resistance(outer + ".if (rr==3k)\nR1 p 0 4k\n.else\nR1 p 0 1k\n.endif\n.ends"), 4000.0, 1e-9);
+    EXPECT_NEAR(resistance(outer + "B1 p 0 i=v(p)/rr\n.ends"), 3000.0, 1e-6);
+    EXPECT_NEAR(resistance(outer + ".model rm r r={rr}\nR1 p 0 rm\n.ends"), 3000.0, 1e-9);
+    EXPECT_NEAR(resistance(outer + ".param q={rr+1}\nR1 p 0 {q}\n.ends"), 3001.0, 1e-9);
+    // Its own name counts first, and the nearest instance around before the others
+    EXPECT_NEAR(resistance(outer + ".param rr=7k\nR1 p 0 {rr}\n.ends"), 7000.0, 1e-9);
+    EXPECT_NEAR(resistance(".subckt t p\nR1 p 0 {rr}\n.ends\n.subckt u p rr=2k\nX3 p t\n.ends\n.subckt s p rr=1k\nX2 p u\n.ends\nX1 a s"), 2000.0, 1e-9);
+    // One subcircuit in two places
+    const Solved both(".param rr=5k\n.subckt t p\nR1 p 0 {rr}\n.ends\n.subckt s p\n.param rr=3k\nX2 p t\n.ends\nI1 0 a 1\nX1 a s\nI2 0 b 1\nX2 b t");
+    EXPECT_NEAR(both("a"), 3000.0, 1e-9);
+    EXPECT_NEAR(both("b"), 5000.0, 1e-9);
+}
+
+// A name of an instance around hides the random definition of the global one:
+// it is one number, not a new one for each use
+TEST(ModelLibraries, ANameOfAnInstanceAroundIsNotDrawnAgain) {
+    Real next = 0.0;
+    RandomNumbers random;
+    random.normal = [&] { return next += 1.0; };
+    const Solved solved(".param rr={agauss(1k,1,1)}\n.subckt t p q\nR1 p q {rr}\nR2 q 0 {rr}\n.ends\n"
+                        ".subckt s p q rr=2k\nX2 p q t\n.ends\nI1 0 a 1\nX1 a b s\nI2 0 c 1\nX2 c d t", random);
+    EXPECT_NEAR(solved("a"), 4000.0, 1e-9);
+    EXPECT_NEAR(solved("b"), 2000.0, 1e-9);
+    EXPECT_GT(std::abs(solved("c") - 2.0 * solved("d")), 0.5);
+}
+
+TEST(ModelLibraries, ParamsIsAnotherSpellingOfParam) {
+    EXPECT_NEAR(resistance(".params g=2k\n.subckt s p\n  .Params h={g*2}\nR1 p 0 {h}\n.ends\nX1 a s"), 4000.0, 1e-9);
+    EXPECT_NEAR(resistance(".params f(x)='2*x'\nR1 a 0 {f(1k)}"), 2000.0, 1e-9);
 }

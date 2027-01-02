@@ -28,6 +28,15 @@ struct SubstitutedLine {
     std::size_t line_number = 0;  ///< of the body's line, for messages
 };
 
+/// The parameters of an instance, by their names in upper case, as the bodies
+/// of the instances inside of it see them: a name that such a body does not
+/// define is that of `parameters`, else that of the scopes `around` it, and
+/// last a global parameter (docs/spec/MODEL_LIBRARIES.md, rule 3)
+struct InstanceScope {
+    std::map<std::string, Real> parameters;
+    std::shared_ptr<const InstanceScope> around;
+};
+
 /// Subcircuit definition (.SUBCKT ... .ENDS)
 /// Contains the internal circuit structure and interface pins
 struct SubcircuitDefinition {
@@ -126,12 +135,16 @@ struct SubcircuitDefinition {
     ///        (SimulationConfig::global_funcs)
     /// @param random What the random functions draw from
     ///        (SimulationConfig::random)
+    /// @param scope Its `around` is the scope in which the instance stands,
+    ///        whose parameters hide the global ones; its `parameters` become
+    ///        those of this instance
     /// @return Netlist lines with parameter expressions replaced by values
     std::vector<SubstitutedLine> substitute_parameters(
         const std::map<std::string, Real>& instance_params,
         const std::map<std::string, Real>& global_params = {},
         const std::map<std::string, std::string>& functions = {},
-        const RandomNumbers& random = {}) const;
+        const RandomNumbers& random = {},
+        InstanceScope* scope = nullptr) const;
 
     /// The indices of the lines of elements and models that an instance takes
     /// that gives no parameter a value: where a condition cannot be decided
@@ -162,6 +175,10 @@ struct SubcircuitInstance {
     /// The equal instances in parallel that this one stands for: its M, times
     /// that of the instances around it
     Real copies = 1.0;
+
+    /// The parameters of the instance whose body holds the line of this one,
+    /// or none at the top level
+    std::shared_ptr<const InstanceScope> around;
 
     /// Line number where instance was defined (for error messages)
     std::size_t instance_line = 0;
@@ -256,6 +273,16 @@ public:
 
     /// Add a subcircuit instance
     void add_instance(const SubcircuitInstance& instance);
+
+    /// The instances from `first` on stand in the body of one with these
+    /// parameters
+    void set_scope(std::size_t first, const std::shared_ptr<const InstanceScope>& around) {
+        for (std::size_t i = first; i < instances_.size(); ++i) instances_[i].around = around;
+    }
+
+    /// Whether the body of a subcircuit, or one that it uses, reads this name
+    /// (upper case) from an instance of it
+    bool reads_parameter(const std::string& subcircuit, const std::string& param_name) const;
 
     /// Get all instances
     const std::vector<SubcircuitInstance>& get_instances() const {

@@ -374,13 +374,14 @@ std::string braces_for_quotes(const std::string& content) {
 
 // The netlist with each function that a .PARAM line defines, .param f(x)='2*x',
 // written as the .FUNC line it means, as ngspice reads it. The function stands
-// alone on its line.
+// alone on its line. .PARAMS, another spelling of .PARAM, is written as that.
 std::string functions_of_param_lines(const std::string& content) {
     std::istringstream input(content);
     std::string out;
     out.reserve(content.size());
     std::string line;
     for (bool title = true; std::getline(input, line); title = false) {
+        if (!title && first_word(line) == ".PARAMS") line[line.find_first_of("sS", line.find('.'))] = ' ';
         const auto text = util::trim_copy(line);
         const auto name = text.find_first_not_of(" \t", 6);
         const auto open = text.find('(');
@@ -448,6 +449,44 @@ std::vector<Word> single_names(const std::string& line, std::size_t begin, bool 
     return words;
 }
 
+// Whether the text of a value is an expression, not a number or something in
+// braces or quotes: a name, a parenthesis, or an operator behind a number
+bool is_bare_expression(std::string_view text) {
+    while (!text.empty() && (text[0] == '-' || text[0] == '+')) text.remove_prefix(1);
+    if (text.empty() || text[0] == '{' || text[0] == '"') return false;
+    if (!util::is_digit(text[0]) && text[0] != '.') return true;
+    for (std::size_t i = 1; i < text.size(); ++i) {
+        if (!std::strchr("+-*/^%()<>=!&|?:", text[i])) continue;
+        // The sign of an exponent, 1e-3
+        const bool exponent = (text[i] == '-' || text[i] == '+') && (text[i - 1] == 'e' || text[i - 1] == 'E') &&
+            i + 1 < text.size() && util::is_digit(text[i + 1]);
+        if (!exponent) return true;
+    }
+    return false;
+}
+
+// Puts braces around the expressions that stand without them for the values of
+// a .SUBCKT or an X line, r=w*1k. An expression ends at a blank.
+void brace_bare_expressions(std::string& line) {
+    for (std::size_t i = 0; i < line.size();) {
+        if (line[i] == '{') {
+            i = behind_braces(line, i);
+            continue;
+        }
+        if (line[i++] != '=') continue;
+        const std::size_t begin = std::min(line.find_first_not_of(" \t", i), line.size());
+        std::size_t end = begin;
+        while (end < line.size() && line[end] != ' ' && line[end] != '\t') {
+            end = line[end] == '{' ? behind_braces(line, end) : end + 1;
+        }
+        i = end;
+        if (begin == end || !is_bare_expression(std::string_view(line).substr(begin, end - begin))) continue;
+        line.insert(end, "}");
+        line.insert(begin, "{");
+        i += 2;
+    }
+}
+
 }  // namespace
 
 // The netlist with each parameter that stands alone for a value, R1 a b rv or
@@ -456,7 +495,8 @@ std::vector<Word> single_names(const std::string& line, std::size_t begin, bool 
 // the name of a parameter, it is the parameter, also if a .MODEL has the name;
 // a word that no parameter has stays, for the line's parser to name. In a
 // .SUBCKT its own parameters count too. Expressions need their braces or
-// quotes, and so do the values of the other directives.
+// quotes, and so do the values of the other directives; only the values of
+// .SUBCKT and X lines may be expressions without them.
 std::string braces_for_parameter_names(const std::string& content, const std::map<std::string, Real>& global_params) {
     static const std::set<std::string> kSourceWords = {"DC", "AC", "PULSE", "SIN", "EXP", "PWL", "SFFM", "AM", "TRNOISE",
                                                        "TRRANDOM", "DISTOF1", "DISTOF2", "PORTNUM", "Z0"};
@@ -473,8 +513,15 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
     };
     std::map<std::size_t, std::set<std::string>> own_names;
     std::vector<std::size_t> open;
+    bool inside_control = false;
     for (std::size_t i = 1; i < lines.size(); ++i) {
         const std::string directive = directive_of(lines[i]);
+        if (directive == ".CONTROL") inside_control = true;
+        if (directive == ".ENDC") inside_control = false;
+        const auto text = util::ltrim_view(lines[i]);
+        if (directive == ".SUBCKT" || (!inside_control && !text.empty() && util::to_upper(text[0]) == 'X')) {
+            brace_bare_expressions(lines[i]);
+        }
         if (directive == ".SUBCKT") open.push_back(i);
         if (directive == ".ENDS" && !open.empty()) open.pop_back();
         if (open.empty() || (directive != ".SUBCKT" && directive != ".PARAM")) continue;
@@ -484,8 +531,6 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
             }
         }
     }
-    if (global_params.empty() && own_names.empty()) return content;
-
     std::set<std::string> global_names;
     for (const auto& [name, value] : global_params) global_names.insert(util::to_upper_copy(name));
     const auto is_parameter = [&](const std::string& name) {
@@ -494,7 +539,7 @@ std::string braces_for_parameter_names(const std::string& content, const std::ma
     };
 
     open.clear();
-    bool inside_control = false;
+    inside_control = false;
     for (std::size_t i = 1; i < lines.size(); ++i) {
         std::string& line = lines[i];
         const std::size_t first = line.find_first_not_of(" \t");

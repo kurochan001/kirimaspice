@@ -1504,7 +1504,7 @@ static void parse_subcircuit_instance_device(const std::vector<std::string>& tok
     const auto& definition = state.circuit->subcircuits().get_subcircuit(subcircuit_type);
     const auto& functions = state.config->global_funcs;
     for (const auto& [param_name, value] : instance_params) {
-        const bool used = param_name == "M" || definition.uses_parameter(param_name) ||
+        const bool used = param_name == "M" || state.circuit->subcircuits().reads_parameter(subcircuit_type, param_name) ||
             std::any_of(functions.begin(), functions.end(), [&name = param_name](const auto& function) {
                 return util::reads_name(function.second, name);
             });
