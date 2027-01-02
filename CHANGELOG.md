@@ -25,6 +25,10 @@
   Such a node has 0 V at DC, and a warning names it. In AC and in a transient its capacitors hold it.
   Circuits without such nodes give the same results, bit by bit.
 - **A misspelled node name that was found by this error now gives the warning `no DC path to ground from ...` only.**
+- **Relaxation oscillators and comparators with hysteresis give other results now.** With fixed steps, the default, their output
+  could change after every step or two since v0.0.3: an oscillator with a period of 216 µs ran with 4 µs at a `TSTEP` of 1 µs, without a warning.
+  The iterations of a step [started at a wrong place](docs/spec/FIXED_STEPS.md) after a jump. Circuits without jumps
+  give the same results within the tolerance of the solver.
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.md#analyses) now reports `.PSS`
   in `analyses` with kind `pss`, the original text and its location for both file input and `--stdin`.
 - Building the tests now requires Python 3.12 or later. Use `-DBUILD_TESTS=OFF` to omit them.

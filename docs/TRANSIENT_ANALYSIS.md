@@ -530,7 +530,8 @@ flowchart TD
 ```
 
 The iterations start on the parabola through the last three accepted
-points, for TR-BDF2 at the time of each stage. At each Newton iteration, devices linearize their contributions and the
+points, for TR-BDF2 at the time of each stage, and after a jump at the last point
+([rule](spec/FIXED_STEPS.md#1-where-the-iterations-of-a-step-start)). At each Newton iteration, devices linearize their contributions and the
 sparse solver solves `G x_new = b`. KLU checks whether it can reuse the
 previous factors at each iteration.
 

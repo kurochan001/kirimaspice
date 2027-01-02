@@ -403,6 +403,22 @@ DenseVector TransientSolver::extrapolate(const std::vector<DenseVector>& points,
     return value;
 }
 
+DenseVector TransientSolver::start_of_iterations(Real dt) const {
+    // Behind a jump the parabola goes on as far again and further. Newton's
+    // method then ends at the other solution of a circuit with two, such as a
+    // comparator with hysteresis, and the output jumps to and fro.
+    const auto& points = solution_history_;
+    if (points.size() < 3) return points.back();
+    const Real ratio = timestep_history_.back() / timestep_history_[timestep_history_.size() - 2];
+    Real missed = 0.0, moved = 0.0;
+    for (std::size_t i = 0; i < mna_.num_nodes; ++i) {
+        const Real step = points[2][i] - points[1][i];
+        missed = std::max(missed, std::abs(ratio * (points[1][i] - points[0][i]) - step));
+        moved = std::max(moved, std::abs(step));
+    }
+    return missed < moved ? extrapolate(points, dt, 2) : points.back();
+}
+
 DenseVector TransientSolver::device_charges(const DenseVector& solution) const {
     const DenseVector node_voltages = accepted_vector(solution);
     DenseVector charges;

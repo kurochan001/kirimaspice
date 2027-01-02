@@ -80,6 +80,7 @@ AC の複素数 raw 出力と SSF からの移行については[リリースノ
 - [周期駆動回路の定常解](PERIODIC_ANALYSIS.ja.md)にコマンドラインと C++ での RC の例と[仕様](spec/PSS.ja.md)があります。
 - [PDK のモデルライブラリ](spec/MODEL_LIBRARIES.ja.md)を読むときの規則を記します。
 - [グラウンドへの直流経路がないノード](spec/FLOATING_NODES.ja.md)の電圧を、解析ごとに記します。
+- [固定刻みが粗すぎる場合](spec/FIXED_STEPS.ja.md)の警告の規則と、反復をどこから始めるかを記します。
 - [SCR と TRIAC の動作領域](spec/THYRISTOR.ja.md)に点弧、保持、ラッチの履歴を記します。
 - [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.ja.md)：SPICE の方言が分かれるところで、kirimaspice が
   ngspice に従う規則。規則 1〜5 は 2026-11-14 に承認されました。デジタル・アナログ混在の境界素子についての

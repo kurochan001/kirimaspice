@@ -397,6 +397,11 @@ private:
     /// points of solution_history_ or charge_history_, a time dt after the
     /// last one; of a lower degree while there are fewer points
     DenseVector extrapolate(const std::vector<DenseVector>& points, Real dt, std::uint32_t degree) const;
+    /// Where the iterations of a fixed step dt start (docs/spec/FIXED_STEPS.md, 1):
+    /// on the parabola through the last three points if the line through the
+    /// first two of them came nearer to the third than the second lies, by the
+    /// largest difference of all nodes, otherwise at the last point
+    DenseVector start_of_iterations(Real dt) const;
 
     /// The charges and fluxes of all devices at a solution that they have
     /// just been stamped for (Device::append_charges)

@@ -1387,6 +1387,11 @@ add_executable(test_floating_nodes unit/test_floating_nodes.cpp)
 target_link_libraries(test_floating_nodes PRIVATE kirimaspice_lib GTest::gtest_main)
 gtest_discover_tests(test_floating_nodes PROPERTIES TIMEOUT 1200)
 
+# Where the iterations of a fixed step start, and steps that are too long
+add_executable(test_fixed_steps unit/test_fixed_steps.cpp)
+target_link_libraries(test_fixed_steps PRIVATE kirimaspice_lib GTest::gtest_main)
+gtest_discover_tests(test_fixed_steps PROPERTIES TIMEOUT 1200)
+
 # The input forms of the model libraries of process design kits
 add_executable(test_model_libraries unit/test_model_libraries.cpp)
 target_link_libraries(test_model_libraries PRIVATE kirimaspice_lib GTest::gtest_main)

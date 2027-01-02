@@ -388,7 +388,7 @@ says otherwise.
   5 018 against 5 001 on the rings and 10 015 against 10 001 on the ladder.
   On the BSIM4 ring it needs 10 065 Newton iterations, kirimaspice 6 205
   (`fc9cb30`: 13 375).
-  - The iterations start on the parabola through the last three points, and end
+  - The iterations start on the parabola through the last three points where the waveforms are smooth, and end
     where the next one would change the solution by no more than 10<sup>−4</sup> of the tolerance
     ([rule](docs/SOLVER_ALGORITHMS.md#decide-that-the-iteration-has-converged)):
     1.2 for each step instead of 2.7. The check of Kirchhoff's current law

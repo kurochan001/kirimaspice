@@ -1119,9 +1119,8 @@ void TransientSolver::fixed_step(TransientResult& result, DenseVector& solution,
         const IntegrationMethod method = tried_backwards ? IntegrationMethod::BACKWARD_EULER
                                                         : startup_method(config_.transient.method);
 
-        // Solve for this timestep. The iterations start on the parabola through
-        // the last three points, after a failure at the last point
-        DenseVector next = from_last_point ? solution : extrapolate(solution_history_, dt_attempt, 2);
+        // Solve for this timestep, after a failure from the last point
+        DenseVector next = from_last_point ? solution : start_of_iterations(dt_attempt);
         status = solve_timestep(next, dt_attempt, iter_count, method);
         result.stats.total_iterations += iter_count;
 

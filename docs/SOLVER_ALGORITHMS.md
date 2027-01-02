@@ -348,8 +348,10 @@ At rest the supply current may be just leakage, yet it carries the rounding of a
 that are on, about 10⁻¹⁵ A for eighty of them. Further iterations cannot remove this rounding.
 [Tests](../tests/unit/test_transient_newton.cpp)
 
-**Fixed steps start close.** Newton's first guess is the parabola through the last three accepted points. After a
-corner of a source it is the last point, then the line through two; after a failed try it is the last point again.
+**Fixed steps start close.** Newton's first guess is the parabola through the last three accepted points. It is
+the last point instead where the waveforms do not go on smoothly: after a jump, a corner of a source or a failed try.
+There the parabola can lead to the other solution of a circuit with positive feedback
+([rule](spec/FIXED_STEPS.md#1-where-the-iterations-of-a-step-start)).
 Each stage of TR-BDF2 takes the value of the parabola at its own time.
 On smooth waveforms most steps take one iteration.
 

@@ -95,6 +95,7 @@ The documents under [spec/](spec/) are decisions; each gives its status.
 - [Driven periodic steady state](PERIODIC_ANALYSIS.md) includes command-line and C++ RC examples and a [specification](spec/PSS.md).
 - [Model libraries of process design kits](spec/MODEL_LIBRARIES.md) gives the rules for reading them.
 - [Nodes without a DC path to ground](spec/FLOATING_NODES.md) gives their voltages in each analysis.
+- [Fixed steps that are too long](spec/FIXED_STEPS.md) gives the rule behind a warning, and where the iterations of a step start.
 - [SCR and TRIAC operating regions](spec/THYRISTOR.md) covers breakover, holding and latch history.
 - [NETLIST_CONVENTIONS](spec/NETLIST_CONVENTIONS.md): where SPICE dialects
   differ, the rules in which kirimaspice follows ngspice. Rules 1–5 were
