@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 from pathlib import Path
+import re
 import shlex
 import subprocess
 import sys
@@ -67,7 +68,8 @@ class ToolEdgeCases(unittest.TestCase):
         self.assertEqual(float(data[-1].split(",")[0]), 10.0)
         simulator = next(line.removeprefix("# Simulator: ") for line in csv.splitlines()
                          if line.startswith("# Simulator: "))
-        self.assertIn(simulator + " - SPICE circuit simulator", result.stderr)
+        # The log names the commit too, where the source tree has one
+        self.assertRegex(result.stderr, re.escape(simulator) + r"( \([0-9a-f]+(-dirty)?\))? - SPICE circuit simulator")
 
     def test_failed_default_operating_point_returns_failure(self):
         # Contradictory ideal voltage sources have no operating point.

@@ -216,7 +216,8 @@ class CliOptions(unittest.TestCase):
     def test_version(self):
         result = self.run_cli("--version")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertRegex(result.stdout, r"^kirimaspice \d+\.\d+\.\d+\n$")
+        # -dev between releases, and the commit where the source tree has one
+        self.assertRegex(result.stdout, r"\Akirimaspice \d+\.\d+\.\d+(-dev)?( \([0-9a-f]{8,40}(-dirty)?\))?\n\Z")
 
 
 if __name__ == "__main__":
