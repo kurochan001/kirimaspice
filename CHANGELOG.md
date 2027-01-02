@@ -18,7 +18,8 @@
   Cards in ascending order of their sizes give the same results as before, except up to 1 nm below a limit.
 - [Resistors, capacitors and inductors](docs/REFERENCE_MANUAL.md#resistors-capacitors-and-inductors) may be 0 or negative, and `K` may be −1 to 1.
   A resistor of 0 Ω is a short, and those below 1 mΩ take no digits from the voltages around them any more.
-  All of these stopped the program with an error.
+  An element or a subcircuit instance with `M=0` is left out with a warning. All of these stopped the program with an error.
+- **A MOSFET of `LEVEL` 1, 3 or 14 with `M=0` is left out now.** It counted as one transistor.
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.md#analyses) now reports `.PSS`
   in `analyses` with kind `pss`, the original text and its location for both file input and `--stdin`.
 - Building the tests now requires Python 3.12 or later. Use `-DBUILD_TESTS=OFF` to omit them.

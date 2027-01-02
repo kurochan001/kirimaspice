@@ -1236,7 +1236,7 @@ static void parse_power_mosfet(const std::vector<std::string>& tokens, std::size
     const bool heated = heats_itself(tokens, model_index);
     for (std::size_t i = model_index + 1; i < tokens.size(); ++i) {
         if (util::starts_with_icase(tokens[i], "M=")) {
-            card.copies = require_positive_copies(read_element_value(tokens[i].substr(2), state), dev_name, state);
+            card.copies = require_copies(read_element_value(tokens[i].substr(2), state), dev_name, state);
         } else if (!util::equals_icase(tokens[i], "THERMAL")) {
             warn_unused_token(state, dev_name, tokens[i]);
         }

@@ -123,7 +123,10 @@ char element_letter(const std::string& name);
 Real read_element_value(const std::string& token, ParseState& state);
 bool is_positional_area(const std::string& token);
 Real read_area(const std::string& token, const std::string& name, ParseState& state);
-Real require_positive_copies(Real copies, const std::string& name, const ParseState& state);
+Real require_copies(Real copies, const std::string& name, const ParseState& state);
+/// Whether an element line with M=0 stands for no element, as in ngspice-47;
+/// says so once for a line
+bool is_left_out(Real copies, const std::string& name, ParseState& state);
 void warn_unused_token(ParseState& state, const std::string& dev_name, const std::string& token);
 void warn_unused_card_names(ParseState& state, const std::string& what,
                             const std::vector<std::string>& unused);

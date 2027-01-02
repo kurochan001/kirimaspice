@@ -519,7 +519,7 @@ the instance, `X1.R1` and `x1.n1`.
 
 | Parameter | Lines | Meaning |
 | --- | --- | --- |
-| `M=<n>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `I`, `F`, `G`, `B` with `I=`, `M` of levels 1, 3, 8, 14, 49 and 54, and `X` | n equal elements in parallel; above 0, not only whole numbers (1) |
+| `M=<n>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `I`, `F`, `G`, `B` with `I=`, `M` of levels 1, 3, 8, 14, 49 and 54, and `X` | n equal elements in parallel; not negative, and not only whole numbers (1). With 0 the circuit does not have the element |
 | `AREA=<a>`, or the number after the model | `D`, `Q`, `J`, `Z` | one device with a times the area; above 0 (1) |
 | `PJ=<p>` or `PERIM=<p>` | `D` | the perimeter, by which the card's sidewall values scale (that of the card, 0) |
 | `TEMP=<°C>` | `R`, `C`, `L`, `D`, `Q`, `J`, `Z`, `M`, and `B`, `E`, `G` with an expression | the temperature of this element (the circuit's) |
@@ -527,6 +527,8 @@ the instance, `X1.R1` and `x1.n1`.
 
 ![Three diodes in parallel for M=3, each with a third of the current, and one diode of three times the width for AREA=3.](figures/copies-and-area.svg)
 
+- An element with `M=0` is left out with a warning that names it, as if its line were not there. Its current
+  (`I(R1)`) and its parameters cannot be read, and a `K` line cannot couple it.
 - `X1 a b cell M=3` gives the currents, the charges and the noise of three
   instances written out. Where the body has instances with an `M` too, the
   two multiply. When the `.SUBCKT` line or a `.PARAM` in the body declares a

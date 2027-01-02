@@ -117,11 +117,20 @@ Real read_area(const std::string& token, const std::string& name, ParseState& st
     return area;
 }
 
-Real require_positive_copies(Real copies, const std::string& name, const ParseState& state) {
-    if (!(copies > 0.0) || !std::isfinite(copies)) {
+Real require_copies(Real copies, const std::string& name, const ParseState& state) {
+    if (!(copies >= 0.0) || !std::isfinite(copies)) {
         throw ParseError(fmt::format("{}: M must be positive", name), state.line_number);
     }
     return copies;
+}
+
+bool is_left_out(Real copies, const std::string& name, ParseState& state) {
+    if (copies != 0.0) return false;
+    // The instances of a subcircuit share the line: X1.R1 and X2.R1 are R1
+    if (state.warned_card_names.insert(fmt::format("Line {}: {}: M=0", state.line_number, name.substr(name.rfind('.') + 1))).second) {
+        spdlog::warn("Line {}: {}: M=0, so the circuit does not have this element", state.line_number, name);
+    }
+    return true;
 }
 
 // A word of an element line that its device does not use, named once however

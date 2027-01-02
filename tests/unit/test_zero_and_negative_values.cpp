@@ -1,7 +1,7 @@
 // Copyright (c) 2027 The kirimaspice Authors
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// Elements of 0 ohms, 0 F and 0 H, negative ones, and negative couplings.
+// Elements of 0 ohms, 0 F and 0 H, negative ones, negative couplings, and M=0.
 // The expected values are those of the circuit's own equations. ngspice-47
 // accepts all of these netlists (run 2027-01-02); with a resistance of 0,
 // which it writes as a conductance of 1e12 S, its voltages are off by about
@@ -265,6 +265,26 @@ TEST(ZeroAndNegativeValues, SweepOfAResistorThroughZero) {
     const auto parameter = sweep(".dc param q -500 500 500 r0 list 0 1k");
     ASSERT_EQ(parameter.size(), 6u);
     for (const auto& [q, r0, v] : parameter) EXPECT_NEAR(v, q / (1e3 + r0 + q), 1e-12) << r0 << " " << q;
+}
+
+// As in ngspice-47: so many copies of the element, and so none
+TEST(ZeroAndNegativeValues, MultiplierOfZeroLeavesTheElementOut) {
+    const std::string circuit = "t\n.model dm d\n.model qn npn\n.model mn nmos\n.model m3 nmos(level=3)\n.model jn njf\n.model zn nmf\n"
+                                ".model qm vdmos(vto=-1)\n.subckt s p n\nR1 p n 1k\n.ends\n"
+                                ".subckt own p n m=1\nR1 p n {1k+m}\n.ends\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\n";
+    for (const std::string line : {"R3 b 0 1k M=0", "C3 b 0 1u M={1-1}", "L3 b 0 1u M=0", "D3 b 0 dm M=0", "Q3 b b 0 qn M=0",
+                                   "M3 b b 0 0 mn W=1u L=1u M=0", "M3 b b 0 0 m3 M=0", "M3 b b 0 qm M=0", "J3 b 0 0 jn M=0",
+                                   "Z3 b 0 0 zn M=0", "I3 b 0 1m M=0", "G3 b 0 b 0 1m M=0", "F3 b 0 V1 1 M=0", "B3 b 0 I=1m M=0",
+                                   "R3 b 0 R='1k*(1+V(b))' M=0", "X3 b 0 s M=0"}) {
+        const test::Commands run("op\nlet w = v(b)\necho $&w", circuit + line + "\n");
+        EXPECT_NEAR(std::stod(run.text), 0.5, 1e-6) << line;
+        const auto name = line.substr(0, 2);
+        EXPECT_NE(run.messages.find(name + ": M=0, so the circuit does not have this element"), std::string::npos) << run.messages;
+        EXPECT_EQ(run.parsed.circuit->num_devices(), 3u) << line;
+    }
+    // A parameter M that the subcircuit declares is its own
+    EXPECT_NEAR(std::stod(test::printed("op\nlet w = v(b)\necho $&w", circuit + "X3 b 0 own M=0\n")), 1.0 / 3.0, 1e-5);
+    EXPECT_NE(error_of("V1 a 0 1\nR1 a 0 1k M=-1").find("R1: M must be positive"), std::string::npos);
 }
 
 TEST(ZeroAndNegativeValues, AlterBringsAnElementToZeroAndBack) {

@@ -1549,7 +1549,8 @@ static void parse_subcircuit_instance_device(const std::vector<std::string>& tok
     instance.copies = state.instance_copies;
     if (const auto m = instance_params.find("M");
         m != instance_params.end() && !definition.has_parameter("M")) {
-        instance.copies *= require_positive_copies(m->second, instance_name, state);
+        instance.copies *= require_copies(m->second, instance_name, state);
+        if (is_left_out(instance.copies, instance_name, state)) return;
     }
 
     // Add to circuit
@@ -1650,7 +1651,7 @@ static CommonOptions take_common_options(std::vector<std::string>& tokens, char 
     for (auto& token : tokens) {
         const auto value = [&] { return read_element_value(token.substr(token.find('=') + 1), state); };
         if (has_copies && util::starts_with_icase(token, "M=")) {
-            options.copies = require_positive_copies(value(), name, state);
+            options.copies = require_copies(value(), name, state);
         } else if (has_temperature && util::starts_with_icase(token, "TEMP=")) {
             options.temperature = core::celsius_to_kelvin(value());
             if (!(*options.temperature > 0.0)) {
@@ -1659,6 +1660,7 @@ static CommonOptions take_common_options(std::vector<std::string>& tokens, char 
         } else if (has_temperature && util::starts_with_icase(token, "DTEMP=")) {
             options.temperature_difference = value();
         } else {
+            if ((letter == 'M' || letter == 'Z') && util::starts_with_icase(token, "M=") && value() == 0.0) options.copies = 0.0;
             rest.push_back(std::move(token));
         }
     }
@@ -1692,6 +1694,7 @@ void parse_element(const std::vector<std::string>& line_tokens, char dev_type,
     try {
         std::vector<std::string> tokens = line_tokens;
         const CommonOptions options = take_common_options(tokens, dev_type, dev_name, state);
+        if (is_left_out(options.copies, dev_name, state)) return;
         state.copies = state.instance_copies * options.copies;
         const std::size_t first_added = state.circuit->get_devices().size();
         const auto behavioral = circuit::behavioral_form(tokens, dev_type);
