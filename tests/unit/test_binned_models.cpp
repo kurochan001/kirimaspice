@@ -62,9 +62,8 @@ TEST(BinnedModels, TheSizeChoosesTheCard) {
     EXPECT_DOUBLE_EQ(of_size("L=3u W=5u M=4"), 0.32);  // M does not count
 }
 
-// A size on a common limit takes the card that starts there. ngspice-47 takes
-// the card that the netlist gives last, which is the same card in the usual
-// order; here the order makes no difference.
+// A size on a common limit takes the card that the netlist gives last, as in
+// ngspice-47. In the usual order that is the card that starts there.
 TEST(BinnedModels, LimitsBelongToTheCardThatStartsThere) {
     EXPECT_DOUBLE_EQ(of_size("L=1u W=1u"), 0.31);
     EXPECT_DOUBLE_EQ(of_size("L=2u W=5u"), 0.32);
@@ -72,7 +71,7 @@ TEST(BinnedModels, LimitsBelongToTheCardThatStartsThere) {
     EXPECT_DOUBLE_EQ(of_size("L=4u W=5u"), 0.32);
     const std::string reversed = card("nch.2", "lmin=2u lmax=4u wmin=1u wmax=10u", 0.32) +
                                  card("nch.1", "lmin=1u lmax=2u wmin=1u wmax=10u", 0.31);
-    EXPECT_DOUBLE_EQ(of_size("L=2u W=5u", reversed), 0.32);
+    EXPECT_DOUBLE_EQ(of_size("L=2u W=5u", reversed), 0.31);
     // Ranges that overlap a little, as rounded limits do
     const std::string overlapping = card("nch.1", "lmin=1u lmax=2.01u wmin=1u wmax=10u", 0.31) +
                                     card("nch.2", "lmin=1.99u lmax=4u wmin=1u wmax=10u", 0.32);
@@ -120,8 +119,8 @@ TEST(BinnedModels, OrderOfCardsInASubcircuit) {
 TEST(BinnedModels, ANanometreOutsideIsAccepted) {
     EXPECT_DOUBLE_EQ(of_size("L=0.9995u W=5u"), 0.31);
     EXPECT_DOUBLE_EQ(of_size("L=4.0005u W=5u"), 0.32);
-    // Within the first card, and within a nanometre of the second
-    EXPECT_DOUBLE_EQ(of_size("L=1.9995u W=5u"), 0.31);
+    // Within the first card, and within a nanometre of the second, the last
+    EXPECT_DOUBLE_EQ(of_size("L=1.9995u W=5u"), 0.32);
     const std::string body = "M1 d g 0 0 nch L=0.998u W=5u\n" + kCards;
     EXPECT_NE(message(body).find("none of its cards (nch.1, nch.2, nch.3) is for L=9.98e-07 and W=5e-06"),
               std::string::npos) << message(body);
