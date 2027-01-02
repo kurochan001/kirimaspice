@@ -51,9 +51,8 @@ std::string comparator(const std::string& rest) {
            "R1 out p 10k\nR2 p 0 20k\nR3 p vr 20k\nV1 vr 0 5\nR4 o1 n 10k\nC1 n 0 10n\n.ic V(n)=0\n" + rest;
 }
 
-/// The median of the times between two rises through `level`. A single one may
-/// be off: GEAR3 and NDF2 overshoot where the whole step follows a much shorter one
-Real period(const Transient& run, const std::string& node, Real level) {
+/// The times between two rises through `level`, the shortest first
+std::vector<Real> periods_of(const Transient& run, const std::string& node, Real level) {
     const auto values = run.wave(node);
     std::vector<Real> rises, periods;
     for (std::size_t k = 1; k < values.size(); ++k) {
@@ -63,7 +62,7 @@ Real period(const Transient& run, const std::string& node, Real level) {
         if (rises.size() > 1) periods.push_back(rises.back() - rises[rises.size() - 2]);
     }
     std::ranges::sort(periods);
-    return periods.empty() ? 0.0 : periods[periods.size() / 2];
+    return periods;
 }
 
 /// A transient of 1 us steps whose nodes n1, n2, ... follow `waves` of the step
@@ -111,8 +110,13 @@ TEST(FixedSteps, ComparatorKeepsItsStateForEveryMethod) {
     for (const std::string method : {"trap", "be", "gear2", "gear3", "ndf2", "tr_bdf2"}) {
         for (const Real step : {1e-6, 2e-7}) {
             const Transient run(comparator(fmt::format(".options method={}\n.tran {} 2m", method, step)));
-            // Each of the two changes comes up to a step late
-            EXPECT_NEAR(period(run, "n", 2.5), expected, 2.0 * step + 2e-3 * expected) << method << " " << step;
+            const auto periods = periods_of(run, "n", 2.5);
+            ASSERT_GE(periods.size(), 7u) << method << " " << step;
+            // Each of the two changes comes up to a step late, and a single
+            // period also depends on how the output settles behind them
+            EXPECT_NEAR(periods[periods.size() / 2], expected, 2.0 * step + 2e-3 * expected) << method << " " << step;
+            EXPECT_NEAR(periods.front(), expected, 3.0 * step + 2e-3 * expected) << method << " " << step;
+            EXPECT_NEAR(periods.back(), expected, 3.0 * step + 2e-3 * expected) << method << " " << step;
             EXPECT_FALSE(run.long_steps()) << method << " " << step;
         }
     }
