@@ -906,11 +906,14 @@ The [runnable example](../examples/params_subckt.sp) includes `X1`.
 - `.INCLUDE <file>` reads another file in place. A relative path is taken
   from the directory of the file that holds the `.INCLUDE`.
 - `.LIB <file> <section>` reads the part of `<file>` between
-  `.LIB <section>` and `.ENDL`.
+  `.LIB <section>` and `.ENDL`. It may hold `.INCLUDE` and `.LIB` lines of its own.
 - A condition in `.IF` or `.ELSEIF` can use a global `.PARAM` defined anywhere
   in the netlist. Global definitions are read before branch selection, even
   inside a branch. An undefined name in a condition that is evaluated stops
   the run with a parse error.
+- In a `.SUBCKT`, each instance decides its `.IF` blocks with its own parameters.
+- For the libraries of open process design kits, see
+  [Porting](PORTING.md#model-libraries-of-open-process-design-kits).
 
 ## Help the operating point converge
 

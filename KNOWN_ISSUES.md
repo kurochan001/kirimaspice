@@ -87,8 +87,10 @@ document also lists differences not decided there.
   with R1 on node `a` and R2 on node `c`, both programs make `c_vmeas_0`
   and `a_vmeas_1` (run on 2026-12-06). For ngspice-45.2 this is not
   confirmed.
-- **The diode has no `LEVEL=3`,**
-  and names it in a warning. Where its other parameters give other
+- **A diode of `LEVEL=3`** has the area and the perimeter of its `W` and `L`, but not the
+  overlap capacitances, whose parameters are named in a warning. `M` counts
+  once; ngspice-47 applies it twice beside `W` and `L`, so that `M=2` gives four times
+  the current (run 2027-01-02). Where the diode's other parameters give other
   results than in ngspice-47 and PSpice is listed under
   [Diodes in ngspice and PSpice](docs/REFERENCE_MANUAL.md#diodes-in-ngspice-and-pspice).
   Its currents differ from ngspice-45.2's by 6·10<sup>−6</sup> at most with
@@ -325,6 +327,18 @@ document also lists differences not decided there.
   [Other differences](docs/REFERENCE_MANUAL.md#variables-and-functions-in-a-control-block) from ngspice-47 are in the manual. ngspice-47 runs the analysis lines of the netlist after the
   block in every case; here they are not run after a `run`, nor those of an
   analysis that the block has as a command.
+- **[Model libraries](docs/spec/MODEL_LIBRARIES.md) are read as in ngspice-47** (run 2027-01-02) but for:
+
+  | Case | kirimaspice | ngspice-47 |
+  | --- | --- | --- |
+  | a `.PARAM` in a branch of `.IF` that is not taken, in a subcircuit | does not count | counts |
+  | `X1 a s r=k`, where the subcircuit `s` has a parameter `k` too | the `k` around the line | the `k` of `s` |
+  | two `.OPTIONS SCALE` | the last, with a warning | the first |
+  | a `.SUBCKT` inside an `.IF` of another one | an error | read, whatever the condition |
+  | in a subcircuit, `R1 a b rm w=w r='<expression of voltages>'` | the expression | the value of `W` in ohms, almost a short circuit |
+  | `.CSPARAM` | not read | read |
+
+  The fifth case is the body of the poly resistors of GF180MCU: in ngspice-47 only their contacts are left.
 
 ## Analyses
 

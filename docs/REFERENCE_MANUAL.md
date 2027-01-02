@@ -144,18 +144,17 @@ alike.
 
 - Lines may end with LF or with CR LF; the CR of a CR LF is removed as
   each file is read.
-- The netlist is read in this order: `.INCLUDE` files are inserted, `.LIB`
-  sections are inserted, `+` continuation lines are joined to the line
-  before them and empty lines are dropped, `.IF` blocks are resolved, and
+- The netlist is read in this order: `.INCLUDE` files and `.LIB` sections
+  are inserted, `+` continuation lines are joined to the line
+  before them and empty lines are dropped, `.IF` blocks outside subcircuits are resolved, and
   `.CONTROL` blocks are taken out. The lines that remain are read one by
   one; a line that the grammar cannot read (one with a CR inside it) is a
   parse error.
 
   ```mermaid
   flowchart LR
-    F[netlist file] --> I[".INCLUDE / .INC: insert the files"]
-    I --> L[".LIB: insert the section"]
-    L --> C["join + lines, drop empty lines after the first"]
+    F[netlist file] --> I[".INCLUDE / .INC / .LIB: insert files and sections"]
+    I --> C["join + lines, drop empty lines after the first"]
     C --> IF[".IF / .ELIF / .ELSE: keep one branch"]
     IF --> CT[".CONTROL: take out"]
     CT --> T[first line: title]
@@ -163,14 +162,13 @@ alike.
     R --> D["elements whose model or subcircuit comes later: read again at the end"]
   ```
 
-- An included file is found relative to the directory of the file that
-  includes it; a `.LIB` file named in an included file, relative to that
-  file's directory when the library is there, and otherwise, as one named
-  in the netlist, relative to the netlist's directory. `.LIB <file>`
-  without a section inserts the whole file; an
-  `.INCLUDE` inside a `.LIB` section is not inserted, and the warning
-  `unknown directive <directive> is ignored` names it as written
-  (`.include`).
+- A file of `.INCLUDE` or `.LIB` is found relative to the directory of the file
+  that names it. If it is not there, the directories of the files around that one
+  are tried, from the inside out to the netlist's. ngspice-47 begins with the working
+  directory and the netlist's (run 2027-01-02). `.LIB <file>`
+  without a section inserts the whole file. Each of the two may stand in a
+  file or a section that the other inserts, up to 10 levels deep. A file or a
+  section that inserts itself is an error.
 - The first line is the title, also when it is empty, as in ngspice-47.
 - Keep the main title intact. In included files and libraries, comments
   apply from the first line. A line whose first non-blank character is `*`
@@ -283,8 +281,23 @@ of `.MODEL` and of `.SUBCKT`, as in ngspice-47 (run 2026-12-25):
 | the gain of `E`, `F`, `G`, `H`, the coupling of `K` | `E1 b 0 a 0 gain` |
 
 In a `.SUBCKT` its own parameters count before the global ones. On an `R`, `C` or `L`
-line the parameter counts before a `.MODEL` of the same name. An expression, `2*rv`, and
-the coefficients of `POLY` need their braces (`braces_for_parameter_names`).
+line the parameter counts before a `.MODEL` of the same name.
+
+Behind `=` an expression may stand without braces too (`braces_for_parameter_names`):
+
+| Line | Which expressions |
+| --- | --- |
+| `.SUBCKT`, `X` | any without a blank: `X1 a 0 filter r=rv*1k` |
+| other elements, `.MODEL` | those without a blank in which every name is a parameter or a function: `C1 a 0 cm l=len/2` |
+
+Elsewhere, as for the coefficients of `POLY` and the value of `R1 a b {2*rv}`, an
+expression needs its braces.
+
+Two more spellings are read, as in ngspice-47 (run 2027-01-02):
+
+- quotes around the whole expression in braces, `{"q*2"}`;
+- a comma behind a value, before the next `name=` or at the end of an element, `.PARAM` or
+  `.MODEL` line: `.model dx d(is=1e-15, n=1.1)`.
 
 The lines of the analyses, `.OPTIONS`, `.TEMP`, `.IC`, `.NODESET`, `.STEP`, `.MC`,
 `.WCASE` and `.OPTIMIZE` take an expression in braces or quotes wherever they take a
@@ -377,6 +390,9 @@ itself everywhere else:
 | `unif(nom, rvar)` | uniform from nom × (1 − rvar) to nom × (1 + rvar) | nom × rvar / √3 |
 | `aunif(nom, avar)` | uniform from nom − avar to nom + avar | avar / √3 |
 | `limit(nom, avar)` | nom − avar or nom + avar, each with probability ½ | avar |
+
+A `sigma` of 0 gives `nom` in every run, as libraries use it to switch the
+variation off; a negative one is an error.
 
 `gauss(1k, 0.05, 3)` is a 1 kΩ resistor of 5 % at three standard
 deviations. Which elements share a number depends on where the function is
@@ -559,11 +575,12 @@ value. What the line gives goes before the card.
 
 | Card | Parameters (default) |
 | --- | --- |
-| `R` or `RES` | `R` or `RES`, the resistance; `RSH`, the sheet resistance, with `L`, `W` and `DEFW` (1 µm), `SHORT`, `NARROW` (0); `TC1`, `TC2`, `TCE`, `TNOM`; `KF` (0), `AF`, `EF`, `WF`, `LF` (1) |
-| `C` | `CAP`, the capacitance; `CJ` (F/m²) and `CJSW` (F/m), or `THICK` (m) with `DI` (3.9), with `DEFL`, `DEFW` (1 µm), `SHORT`, `NARROW` (0); `TC1`, `TC2`, `TNOM` |
+| `R` or `RES` | `R` or `RES`, the resistance; `RSH`, the sheet resistance, with `L`, `W` and `DEFW` (1 µm), `SHORT`, `NARROW`, `DLR`, `DW` (0); `TC1` or `TC1R`, `TC2` or `TC2R`, `TCE`, `TNOM`; `KF` (0), `AF`, `EF`, `WF`, `LF` (1) |
+| `C` | `CAP`, the capacitance; `CJ` or `COX` (F/m²) and `CJSW` or `CAPSW` (F/m), or `THICK` (m) with `DI` (3.9), with `DEFL`, `DEFW` (1 µm), `SHORT`, `NARROW` (0); `TC1`, `TC2`, `TNOM` |
 | `L` | `IND`, the inductance; `TC1`, `TC2`, `TNOM` |
 
-With l = `L` − `SHORT` and w = `W` − `NARROW`:
+With l = `L` − `SHORT` and w = `W` − `NARROW`, and for a resistor also
+− 2 `DLR` and − 2 `DW`, which are lost on each of the two sides:
 
 - the resistance is `RSH`·l/w. A card without `RSH`, or a line and a card
   without a length, gives `R`;
@@ -864,7 +881,8 @@ R2 in out R='0.1*sqrt(1 + HERTZ/1e5)'       ; the skin effect in .AC, 0.1 ohm in
 - All of them are `B` sources to the program: the expression, `TC1`, `TC2`,
   `TEMP`, `DTEMP` and `M` mean what they mean there. `IC=`, `AC=`, `SCALE=` and
   a `.MODEL` card are named in a warning and not used. Such a resistor makes no
-  noise, as in ngspice.
+  noise, as in ngspice. Beside `R=` it may name its card, `L` and `W`
+  (`R1 a b rm l=2u w=1u r='1k*(1+V(a,b))'`), which change nothing, and give no warning.
 - Under `UIC` a capacitor starts from the voltages of `.IC`, and an inductor
   without a current.
 - Give a capacitor whose charge you know as `Q=`. Over a closed cycle `C=` keeps
@@ -1220,7 +1238,7 @@ three programs differ.
 | Junction capacitance | `CJO`, `CJ0` or `CJ` (0 F), `VJ` or `PB` (1 V), `M` or `MJ` (0.5), `FC` (0.5, below 1) |
 | Diffusion charge | `TT` (0 s), `VP` (0, at most 1) for a soft recovery |
 | Sidewall, by the perimeter `PJ` | `JSW` or `ISW` (0 A), `NS` (`N`), `IKP` (none), `JTUNSW` (0 A), `RSW` (0 Ω), `CJP` or `CJSW` (0 F), `PHP` or `VJSW` (1 V), `MJSW` (0.33), `FCS` (0.5, below 1) |
-| Size | `AREA` (1), `PJ` (0), for elements whose line gives none |
+| Size | `AREA` (1), `PJ` (0), for elements whose line gives none; `LEVEL=3` with `XW` (0 m), [below](#diodes-by-width-and-length) |
 | Noise | `KF` (0), `AF` (1) |
 | Temperature | `TNOM` or `TREF` (27 °C); the others [below](#diode-temperature) |
 
@@ -1259,6 +1277,19 @@ The current of the junction at the voltage V is
 `AREA` multiplies `IS`, `ISR`, `IKF`, `IKR`, `IBV`, `IBVL`, `JTUN` and `CJO` and
 divides `RS`. `PJ` does the same to `JSW`, `IKP`, `JTUNSW` and `CJP`, and to
 `RSW`. A sidewall needs a `PJ`, on the line or on the card.
+
+<a id="diodes-by-width-and-length"></a>
+**By width and length.** With `LEVEL=3` on the card, `W` and `L` of the line give both,
+in place of `AREA` and `PJ`:
+
+| Value | From `W`, `L` and the card's `XW` |
+| --- | --- |
+| area | (`W` + `XW`)(`L` + `XW`) |
+| perimeter | 2 (`W` + `L` + 2 `XW`) |
+
+`D1 a 0 DX W=2u L=3u` with `.MODEL DX D(LEVEL=3 IS=1m)` has an `IS` of 6 fA. Without `W`
+and `L` it is the diode of level 1. The overlap capacitances of ngspice's level 3 (`LM`, `WM`,
+`LP`, `WP`, `XOM`, `XOI`, `XM`, `XP`) are named in a warning and not used.
 
 ```spice
 Regions of a diode
@@ -2230,14 +2261,14 @@ parser stores it, but the program does not use it (the library can).
 | `.OPTIONS`, `.OPTION` | `.OPTIONS <name>=<value> ...` | used; see [Options](#options) |
 | `.IC` | `.IC V(<node>)=<value> ...` | used by a transient: with `UIC` it starts from these values, without `UIC` its operating point holds the nodes at them; `V` in either case |
 | `.NODESET` | `.NODESET V(<node>)=<value> ...` | used as in SPICE: the operating point is first solved with these nodes held at their values, then the hold is released and the solve goes on from there (with source or gmin stepping or continuation, the values are only the initial guess); `V` in either case |
-| `.PARAM` | `.PARAM <name>=<value> ...` or `.PARAM <name>(<a>, ...)=<expr>` | the second form is a `.FUNC` and stands alone on its line; the global lines are read before every other line, as in ngspice-47: an element may use a parameter defined after it, of two definitions of a name the last is used, and an expression takes the other parameters' final values; a definition that cannot be solved is an error |
+| `.PARAM`, `.PARAMS` | `.PARAM <name>=<value> ...` or `.PARAM <name>(<a>, ...)=<expr>` | the second form is a `.FUNC` and stands alone on its line; the global lines are read before every other line, as in ngspice-47: an element may use a parameter defined after it, of two definitions of a name the last is used, and an expression takes the other parameters' final values; a definition that cannot be solved is an error |
 | `.FUNC` | `.FUNC <name>([<a>[,<b>]...]) {<expr>}` | used in every expression in braces and in the [expressions of elements](#elements-given-by-an-expression), wherever the line is; up to 20 arguments; takes the place of a built-in function of its name; the last definition of a name holds. The body sees its arguments, ExprTk's constants and `e`, the parameters where it is called (in a subcircuit the instance's) and the other functions, as in ngspice-45.2; an argument hides a parameter of its name. In the expression of an element the body may also have `V()`, `I()`, `TIME`, `TEMPER` and `ddt()`, with the nodes of the place that calls it; the name in `V()` is a node, not an argument (ngspice-47). More than 100 nested calls, as of a function that calls itself without an end, are an error |
 | `.MODEL` | see [Models](#models) | used |
-| `.SUBCKT` / `.ENDS` | `.SUBCKT <name> <pins...> [PARAMS:] [NAME=<default> ...]` | used; no nesting of definitions; `PARAMS:` is optional, on `X` lines too; a `.SUBCKT` without `.ENDS` is an error. A default may be an expression of the other parameters (`q={2*r}`), which each instance evaluates with its own values. The `.PARAM` lines of the body are in no order: the last definition of a name counts, and every line and default sees the final values. A value on the `X` line comes before both, as in ngspice-42 (run 2026-12-18) |
+| `.SUBCKT` / `.ENDS` | `.SUBCKT <name> <pins...> [PARAMS:] [NAME=<default> ...]` | used; a definition may stand in the body of another, and is known there only: it sees the models and parameters around it, not the nodes; `PARAMS:` is optional, on `X` lines too; a `.SUBCKT` without `.ENDS` is an error. A default may be an expression of the other parameters (`q={2*r}` or `q=2*r`), which each instance that gives no value evaluates with its own values. A name that the body does not define is that of the instance around the `X` line, then outwards, and last the global one. The `.PARAM` lines of the body are in no order: the last definition of a name counts, and every line and default sees the final values. A value on the `X` line comes before both, as in ngspice-42 (run 2026-12-18) |
 | `.GLOBAL` | `.GLOBAL <node> ...` | used in subcircuit expansion |
 | `.INCLUDE`, `.INC` | `.INCLUDE <file>` | used; relative to the directory of the file that includes it |
 | `.LIB` / `.ENDL` | `.LIB <file> [<section>]` | used; without a section, the whole file. Blanks or tabs separate the two; a file name in quotes may hold blanks |
-| `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
+| `.IF` / `.ELIF` / `.ELSE` / `.ENDIF` | `.IF (<expr>)` or `.IF(<expr>)`; `.ELSEIF` for `.ELIF` | conditions use the final global `.PARAM` values. In a `.SUBCKT` each instance decides with its own parameters, and `.PARAM` and `.MODEL` lines of a branch count only where it is taken ([rules](spec/MODEL_LIBRARIES.md#2-conditions-in-a-subcircuit)). A condition that cannot be evaluated is a parse error. Use `.ELSEIF` for ngspice-47 compatibility |
 | `.END` | `.END` | ignored; lines after it are read, as in ngspice-47 |
 | `.PRINT`, `.SAVE` | `.PRINT OP\|DC\|TRAN\|AC\|DISTO\|NOISE <signals>`, `.SAVE <signals>` | `.PRINT DC`, `.PRINT TRAN`, `.PRINT AC` and `.PRINT DISTO` used: their signals are the table of their analysis on standard output (below); `.PRINT OP` prints one line for each signal behind each operating point; `.PRINT NOISE` is read, and the table of `.NOISE` has both spectra without it; `all` stands for every node voltage and branch current; `.SAVE` selects [signals](#output-signals) for operating point, DC sweep, transient, AC and periodic steady-state raw files (ASCII and binary). Node names alone work. Multiple lines combine. Both noise plots are independent of `.SAVE`. `.SAVE all` holds everything, and a signal that names nothing is left out with a warning; the WAV and AC CSV files are not changed. The command `save <signals>` of a `.control` block adds to them for the analyses after it, up to a `reset`; the commands still read every signal |
 | `.PROBE` | `.PROBE <signals>`, `.PROBE ALLI` | used, as in ngspice-47: adds the [currents of elements](#output-signals) to the output files, and to the signals of `.SAVE` where there is one. `i(Q1)` without a terminal is every terminal of the element, `ALLI` every terminal of every element of the top level. [`.OPTIONS SAVECURRENTS`](#save-the-currents-of-all-elements) takes the elements in instances too. `@m1[gm]` adds an [operating value](#operating-values-of-transistors-and-diodes); ngspice-47 records the currents of `m1` for it (run 2026-12-28). `p(...)` and `vd(...)` are named in a warning and left out |
@@ -3129,6 +3160,7 @@ number and a fraction for a whole number give a warning and are ignored.
 | `TEMP` | 27 | operating temperature in °C, also without `.TEMP`. A value at or below −273.15 °C is an input error |
 | `TNOM` | 27 | model reference temperature in °C, set at the top level. A model card can override it. |
 | `GMIN` | 1e-12 | parallel conductance (S) of each semiconductor junction: the diode, the gate junctions of the JFET and the Statz MESFET, the junctions of the bipolar transistor, and the bulk junctions of levels 1 and 3 and BSIM4; the MESFET and BSIM4 have one per parallel copy. Also the lower bound of the dynamic Gmin convergence aid. Other devices keep a fixed 1e-12 S between terminals where they have one |
+| `SCALE` | 1 | the unit (m) of the sizes on element lines: `W`, `L`, `PD`, `PS` of `M`, `L`, `W` of `R` and `C`, and `W`, `L` of a diode with `LEVEL=3`; `AD` and `AS` are in its square. Sizes that a line omits and those on cards stay in metres, but for the diode's `XW`. Above 0; set at the top level |
 | `WNFLAG` | 0 | 1 compares `W/NF`, not `W`, with the `WMIN` and `WMAX` of [binned model cards](#binning-of-bsim3-and-bsim4-cards); set at the top level |
 | `CSHUNT` | 0 | capacitance (F) from every node of the netlist to ground, those inside subcircuits included, as in ngspice; 0 adds none. The internal nodes of a device get none, nor does the node behind a [probe](#output-signals) of a current. It acts in every analysis as capacitors named `cshunt#<node>` do. For transients that stop at a node without capacitance ([FAQ](FAQ.md#what-can-i-do-when-a-transient-stops-with-newton-iteration-limit)) |
 | `SEED` | 1 | a positive integer from which the random waveforms of sources, [`TRNOISE` and `TRRANDOM`](#noise-and-random-levels-in-a-transient), draw their numbers. The numbers of `.MC` have a seed of their own, on its line |

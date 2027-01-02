@@ -4,6 +4,15 @@
 
 ## Unreleased
 
+- [Model libraries of open process design kits](docs/PORTING.md#model-libraries-of-open-process-design-kits) for ngspice are read unchanged:
+  SKY130, GF180MCU, and the capacitors and diodes of IHP SG13G2. New are
+  - `.INCLUDE` and `.LIB` inside each other, with files that are found from the netlist's directory, and `.SUBCKT` inside a `.SUBCKT`;
+  - `.IF` in a subcircuit, decided for each instance, and names of the instances around it;
+  - `.OPTIONS SCALE`, expressions without braces behind `=`, and commas between values;
+  - `DW`, `DLR`, `TC1R`, `TC2R` of resistors, `COX`, `CAPSW` of capacitors, and diodes of `LEVEL=3`.
+- **These netlists give other results now.** A condition of `.IF` in a subcircuit took the global parameter of a name that
+  the subcircuit has too, and so did a value that names a parameter of the calling subcircuit.
+  `.OPTIONS SCALE` changed nothing but for a warning. [Rules](docs/spec/MODEL_LIBRARIES.md)
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.md#analyses) now reports `.PSS`
   in `analyses` with kind `pss`, the original text and its location for both file input and `--stdin`.
 - Building the tests now requires Python 3.12 or later. Use `-DBUILD_TESTS=OFF` to omit them.

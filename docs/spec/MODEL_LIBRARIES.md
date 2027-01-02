@@ -105,14 +105,15 @@ document on 2027-01-02.
 ## Not in this change
 
 - VBIC and the bipolar transistor with five terminals (IHP SG13G2 `npn13G2`).
-- PSP103 for the MOSFETs of IHP SG13G2: through OSDI, not confirmed.
+- PSP103 for the MOSFETs and `r3_cmc` for the resistors of IHP SG13G2: through
+  OSDI, not confirmed.
 - BSIM4 always follows version 4.8.3, also for cards of 4.5 (GF180).
 - `.CSPARAM`, and resistors of zero or less.
 
 ## Checks
 
 - New tests with exact values, or values of ngspice-47, for each rule.
-- SKY130, GF180 and the passive devices and diodes of IHP SG13G2 are read
+- SKY130, GF180 and the capacitors and diodes of IHP SG13G2 are read
   unchanged and compared with ngspice-47 outside the repository. No text of a
   process design kit enters the repository.
 

@@ -4,6 +4,15 @@
 
 ## 未リリース
 
+- [公開 PDK の ngspice 用モデルライブラリ](docs/PORTING.ja.md#公開-pdk-のモデルライブラリ)を、書き換えずに読めるようになりました。
+  SKY130、GF180MCU と、IHP SG13G2 のキャパシタとダイオードです。新しく読めるものは次のとおりです。
+  - 互いの中に書いた `.INCLUDE` と `.LIB`、ネットリストのディレクトリを基準にしたそのファイル、`.SUBCKT` の中の `.SUBCKT`
+  - サブサーキットの中の `.IF`（インスタンスごとに決めます）と、外側のインスタンスの名前
+  - `.OPTIONS SCALE`、`=` の後の波かっこのない式、値の間のコンマ
+  - 抵抗の `DW`、`DLR`、`TC1R`、`TC2R`、キャパシタの `COX`、`CAPSW`、`LEVEL=3` のダイオード
+- **次のネットリストでは結果が変わります。** サブサーキットの中の `.IF` の条件は、サブサーキットにもある名前に、グローバルの値を
+  使っていました。呼び出し側のサブサーキットのパラメータを書いた値も同じです。`.OPTIONS SCALE` は、警告を出すだけで
+  何も変えていませんでした。[規則](docs/spec/MODEL_LIBRARIES.ja.md)
 - [#12](https://github.com/kurochan001/kirimaspice/issues/12) [`inspect`](docs/INSPECT.ja.md#解析) がファイル入力と
   `--stdin` の両方で、`.PSS` の種類（`pss`）、元の行と位置を `analyses` に返すようになりました。
 - テストのビルドには Python 3.12 以上が必要になりました。テストを省くには `-DBUILD_TESTS=OFF` を指定します。

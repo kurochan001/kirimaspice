@@ -271,7 +271,7 @@ the `.control` block changes it. The signals of `--probe` are there too, as a `.
 
 ```mermaid
 flowchart TD
-  A[preprocess_includes] --> B[preprocess_lib_sections] --> C[preprocess_continuations]
+  A[FileInsertion] --> C[preprocess_continuations]
   C --> P[read_global_definitions] --> D[preprocess_conditionals] --> E[preprocess_control_blocks]
   E --> R["read_current_probes, read_model_context"]
   R --> G["PEGTL pass: process_line for each line"]

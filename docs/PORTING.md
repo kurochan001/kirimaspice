@@ -290,6 +290,7 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
 - [ ] **Global parameters in `.IF`.** The last global definition of a name
   supplies its value, even if that definition is inside a branch or below the
   condition. An undefined name in a condition that is evaluated is an error.
+  In a subcircuit each instance decides with its own parameters.
 
 ### Models
 
@@ -341,6 +342,43 @@ writes is in the [Reference Manual](REFERENCE_MANUAL.md#how-the-program-chooses-
   temperature coefficients are read as in ngspice's level 1, and a card with
   `LEVEL=2` as its [other JFET model](REFERENCE_MANUAL.md#jfet-cards-of-level-2). `OFF` and `IC=` on the line are named in a warning and
   not used.
+
+### Model libraries of open process design kits
+
+The files of these kits for ngspice are read unchanged
+([rules](spec/MODEL_LIBRARIES.md), [differences](../KNOWN_ISSUES.md#netlist-input)):
+
+```text
+.lib "sky130A/libs.tech/ngspice/sky130.lib.spice" tt
+X1 d g 0 0 sky130_fd_pr__nfet_01v8 w=1 l=0.15
+```
+
+Both programs ran one circuit for each device below, in the typical corner at 27 °C, on 2027-01-02:
+
+| Kit | Device | kirimaspice | ngspice-47 |
+| --- | --- | --- | --- |
+| SKY130, open_pdks build of 2026-11-12 | `nfet_01v8`, drain current at 1.2 V and 1.8 V | 184.628 µA | 184.628 µA |
+| | inverter of `nfet_01v8` and `pfet_01v8`, delay | 36.00 ps | 35.95 ps |
+| | `pnp_05v5_W3p40L3p40`, voltage at 10 µA | 740.293 mV | 740.293 mV |
+| | `res_high_po_0p35`, divider with 10 kΩ at 1 V | 687.787 mV | 687.787 mV |
+| GF180MCU, without variation | `nmos_3p3`, drain current at 2 V and 3.3 V | 240.040 µA | 240.014 µA |
+| | `nplus_u`, divider with 10 kΩ at 1 V | 945.123 mV | 945.123 mV |
+| IHP SG13G2 | `cap_cmim`, magnitude behind 1 kΩ at 1 GHz | 0.905415 | 0.905415 |
+| | `schottky_nbl1`, voltage at 100 µA | 505.000 mV | 505.007 mV |
+
+- [ ] **Sizes on the limit of two cards.** In the SKY130 models of `libs.tech/combined`, W = 1, 3, 5 and 7 µm
+  are such limits. The two programs [take different cards](REFERENCE_MANUAL.md#binning-of-bsim3-and-bsim4-cards) there,
+  and the drain current of `nfet_01v8` in the corners `ss` and `ff` differed by up to 1.1 % at the sizes tried. Off the limits it was the same.
+- [ ] **Variation.** ngspice-47 draws the random numbers of `agauss` in every run, kirimaspice only in `.MC`.
+  For GF180MCU set `sw_stat_global` and `sw_stat_mismatch` to 0 before you compare.
+- [ ] **The poly resistors of GF180MCU** are almost short circuits in ngspice-47
+  ([why](../KNOWN_ISSUES.md#netlist-input)).
+- [ ] **Cards for BSIM4 4.5** are computed with version 4.8.3, and a warning says so.
+- [ ] **IHP SG13G2.** The MOSFETs (PSP103) and the resistors (`r3_cmc`) are
+  compact models for OSDI; whether they run here is not confirmed. The bipolar transistor
+  `npn13G2` is a VBIC model, which is not implemented.
+- [ ] **Most devices and corners** of these kits are not confirmed. Compare one device of each
+  kind that the circuit uses with ngspice first.
 
 ### Transient
 

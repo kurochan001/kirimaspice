@@ -231,7 +231,7 @@ v0.0.6 からは、固定刻みと可変刻みの両方が、最後の試行で�
 
 ```mermaid
 flowchart TD
-  A[preprocess_includes] --> B[preprocess_lib_sections] --> C[preprocess_continuations]
+  A[FileInsertion] --> C[preprocess_continuations]
   C --> P[read_global_definitions] --> D[preprocess_conditionals] --> E[preprocess_control_blocks]
   E --> R["read_current_probes、read_model_context"]
   R --> G["PEGTL による処理：行ごとに process_line"]
